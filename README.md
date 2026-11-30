@@ -3,7 +3,7 @@
 <!-- 输出：试用提示、开发命令和许可入口。 -->
 # ClipEX
 
-**早期测试版（Early Alpha）· `v0.1.0-alpha.1` · Windows 11**
+**早期测试版（Early Alpha）· `v0.1.0-alpha.2` · Windows 11**
 
 桌面端基于 **Rust + Tauri v2**，前端使用 React 和 TypeScript。
 
