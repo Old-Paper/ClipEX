@@ -11,6 +11,7 @@ pub mod library;
 pub(crate) mod mcp;
 pub(crate) mod media_specs;
 pub mod metadata;
+pub(crate) mod onboarding;
 pub(crate) mod portal;
 pub(crate) mod reveal_asset;
 pub(crate) mod rights;

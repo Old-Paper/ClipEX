@@ -99,6 +99,51 @@ fn rescan_removes_legacy_index_and_dependencies_without_touching_originals() {
     assert_eq!(lib.scan(false).removed_ignored, 0);
 }
 
+#[test]
+fn sidecar_preference_controls_scan_and_reconcile_but_not_junk() {
+    let lib = Library::new();
+    let sidecars = [
+        "one.XmP",
+        "two.PeK",
+        "three.CfA",
+        "four.pkf",
+        "five.sfk",
+        "six.sfap0",
+    ];
+    let junk = [
+        "clip.tmp",
+        "clip.crdownload",
+        "~$clip.mp4",
+        "Thumbs.DB",
+        ".bf/deep/test.png",
+    ];
+    for name in sidecars.into_iter().chain(junk) {
+        let path = lib.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, name).unwrap();
+    }
+    assert_eq!(lib.scan(false).files_seen, 0);
+
+    let mut requested = lib.state.settings.read().unwrap().clone();
+    requested.ignore_sidecar_files = false;
+    lib.state.update_settings(requested.clone()).unwrap();
+    let summary = lib.scan(false);
+    assert_eq!(summary.files_seen, sidecars.len() as u32);
+    assert_eq!(summary.indexed, sidecars.len() as u32);
+    assert_eq!(lib.card("one.XmP").media_type, Some(MediaType::Other));
+    let id = lib.card("one.XmP").asset_id;
+    fs::rename(lib.root.join("one.XmP"), lib.root.join("renamed.xmp")).unwrap();
+    assert_eq!(lib.scan(false).rebound, 1);
+    assert_eq!(lib.card("renamed.xmp").asset_id, id);
+
+    requested.ignore_sidecar_files = true;
+    lib.state.update_settings(requested).unwrap();
+    let summary = lib.scan(false);
+    assert_eq!((summary.files_seen, summary.marked_missing), (0, 0));
+    assert_eq!(summary.removed_ignored, sidecars.len() as u32);
+    assert_eq!(fs::read(lib.root.join("renamed.xmp")).unwrap(), b"one.XmP");
+}
+
 fn seed(lib: &Library, root_id: &str, root: &Path, name: &str, missing: bool) -> String {
     let file = root.join(name);
     fs::create_dir_all(file.parent().unwrap()).unwrap();

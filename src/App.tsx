@@ -1,9 +1,9 @@
-// 职责：组装工具栏、三栏素材界面、设置与全局单例预览层。
+﻿// 职责：组装工具栏、三栏素材界面、设置与全局单例预览层。
 // 输入：素材库、分页、快捷键与设置开关。
 // 输出：三栏暗色界面；唯一的媒体元素由 MediaStage 持有。
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps } from "react";
 import { listTrash } from "./api/ipc";
-import { GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
 import { AssetGrid } from "./components/AssetGrid";
 import { CardMenu, type MenuTarget } from "./components/CardMenu";
 import { FilterBar } from "./components/FilterBar";
@@ -41,10 +41,13 @@ import { cancelHover, openQuickLook, stopAllPreview } from "./preview/engine";
 import { useSelectedPreview } from "./hooks/useSelectedPreview";
 import { MediaStage } from "./preview/MediaStage";
 import { QuickLook } from "./preview/QuickLook";
+import { OnboardingDialog } from "./onboarding/OnboardingDialog";
+import { useOnboarding } from "./onboarding/useOnboarding";
 import type { PortalSite } from "./types/generated/PortalSite";
 
 export default function App() {
   const lib = useLibrary();
+  const onboarding = useOnboarding(lib.rootsReady ? lib.roots.length : null, lib.scanAfterOnboarding);
   const { preferences, setPreferences } = useBrowsePreferences();
   const { sort, layout, card: cardVisibility } = preferences;
   const counts = useInboxCounts(lib);
@@ -52,7 +55,7 @@ export default function App() {
   const { site, setSite } = portal;
   const actions = useFolderActions(lib);
   const [trashOpen, setTrashOpen] = useState(false);
-  const drop = useExternalDrop(lib);
+  const drop = useExternalDrop(lib, !onboarding.open);
   const inbox = useInboxOrganizer(lib, site !== null || trashOpen);
   const { rootId, folderRelPath, includeSubfolders, queryFilters, crossSearch, scopeEpoch, readScope } = lib;
   const filters = useMemo(() => ({
@@ -91,7 +94,10 @@ export default function App() {
   const [folderMenu, setFolderMenu] = useState<FolderMenuTarget | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
-  const { thumbSize, setThumbSize, root } = useSceneZoom(site === null && !trashOpen && !settingsTab, inboxActive ? "inbox" : "browse");
+  const { thumbSize, setThumbSize, root } = useSceneZoom(site === null && !trashOpen && !settingsTab && !onboarding.open, inboxActive ? "inbox" : "browse");
+  useLayoutEffect(() => {
+    if (root.current) root.current.inert = onboarding.open;
+  }, [onboarding.open, root]);
   const [detailVersion, bumpDetail] = useState(0);
   const rename = useAssetRename(scopeEpoch, readScope, (id, _oldName, newName) => {
     pages.patch([id], { file_name: newName });
@@ -128,7 +134,7 @@ export default function App() {
   }
   const closeMenu = useCallback(() => setMenu(null), []);
   const openPortal = (next: PortalSite) => {
-    if (menu || settingsTab) return;
+    if (menu || settingsTab || onboarding.open) return;
     if (site?.id === next.id) { setSite(null); return; }
     stopAllPreview();
     setSite(next);
@@ -177,7 +183,7 @@ export default function App() {
     },
     selectAll,
     rename: () => !!card && idList.length === 1 && rename.start(card, inspectorOpen ? "inspector" : inboxActive ? "inbox" : "browse"),
-    menuOpen: folderMenu !== null || site !== null || trashOpen || menu !== null || settingsTab !== null,
+    menuOpen: folderMenu !== null || site !== null || trashOpen || menu !== null || settingsTab !== null || onboarding.open,
   });
   const commonGrid = {
     hasRoots: lib.roots.length > 0, rootsLoaded: lib.rootsLoaded, scanning: lib.scanning !== null,
@@ -212,6 +218,7 @@ export default function App() {
         settingsTab={settingsTab}
         onOpenSettings={(tab) => { closeMenu(); setSettingsTab(tab); }}
         onCloseSettings={() => setSettingsTab(null)}
+        onReopenOnboarding={() => { stopAllPreview(); setSite(null); setSettingsTab(null); onboarding.reopen(); }}
       />
       <div className="flex min-h-0 flex-1">
         <Sidebar popup={folderMenu} setPopup={setFolderMenu} key={rootId ?? "empty"} lib={lib} dropTarget={drop.target} trashOpen={trashOpen} assetDrop={coverDrop.highlight} inboxDrop={inbox.target}
@@ -269,14 +276,11 @@ export default function App() {
         setSettingsTab("mcp");
       }} />
       <NoticeBar inline={site !== null} />
-      {!site && drop.hint && (
-        <div className="pointer-events-none fixed inset-1 z-[95] rounded-md border-2 border-sky-400/55 shadow-[inset_0_0_0_1px_#111827]" data-external-drop>
-          <p role="status" className="absolute bottom-3 left-1/2 max-w-[90vw] -translate-x-1/2 rounded-md bg-[#171e26] px-3 py-2 text-center text-xs text-sky-100 ring-1 ring-sky-400/35">
-            {drop.hint}
-          </p>
-        </div>
-      )}
+      {!site && drop.hint && <ExternalDropNotice hint={drop.hint} />}
     </div>
+    {onboarding.open && <OnboardingDialog settings={onboarding.settings} readError={onboarding.readError}
+      onReload={onboarding.reload} mount={lib.mountForOnboarding} onDismiss={onboarding.dismiss}
+      onSync={() => { onboarding.dismiss(); setSettingsTab("sync"); }} />}
     </AssetRenameContext.Provider>
     </UndoContext.Provider>
   );

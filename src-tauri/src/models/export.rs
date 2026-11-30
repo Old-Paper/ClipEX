@@ -23,6 +23,9 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     Note::export_all_to(out_dir)?;
     AssetCardView::export_all_to(out_dir)?;
     AppSettings::export_all_to(out_dir)?;
+    super::OnboardingPreferences::export_all_to(out_dir)?;
+    crate::commands::onboarding::OnboardingStatus::export_all_to(out_dir)?;
+    crate::commands::onboarding::OnboardingEnvironment::export_all_to(out_dir)?;
     GuardStatus::export_all_to(out_dir)?;
     SyncConfig::export_all_to(out_dir)?;
     SyncConfigView::export_all_to(out_dir)?;

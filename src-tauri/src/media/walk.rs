@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     fingerprint::Stamp,
-    ignore_rules::{is_ignored_name, is_ignored_path},
+    ignore_rules::{ignored_name_for_scan, is_ignored_path},
     paths::{is_reparse_point, path_key, resolve_current_file},
 };
 
@@ -26,6 +26,7 @@ pub(super) struct Observation {
 
 pub(super) fn walk(
     root: &Path,
+    ignore_sidecar_files: bool,
     cancel: &CancelToken,
 ) -> Result<(BTreeMap<String, Observation>, u32), IpcError> {
     if is_ignored_path(root, true) {
@@ -62,7 +63,9 @@ pub(super) fn walk(
                 deferred += 1;
                 continue;
             };
-            if is_reparse_point(&meta) || ignore(&item.file_name().to_string_lossy(), &meta) {
+            if is_reparse_point(&meta)
+                || ignore(&item.file_name().to_string_lossy(), &meta, ignore_sidecar_files)
+            {
                 continue;
             }
             if meta.is_dir() {
@@ -110,7 +113,7 @@ fn observe(root: &Path, path: &Path, meta: &fs::Metadata) -> Result<Observation,
     })
 }
 
-fn ignore(name: &str, meta: &fs::Metadata) -> bool {
+fn ignore(name: &str, meta: &fs::Metadata, ignore_sidecar_files: bool) -> bool {
     let junk = [
         "thumbs.db",
         "desktop.ini",
@@ -126,7 +129,6 @@ fn ignore(name: &str, meta: &fs::Metadata) -> bool {
             return true;
         }
     }
-    #[cfg(not(windows))]
-    let _ = meta;
-    is_ignored_name(name, meta.is_dir()) || junk.iter().any(|item| name.eq_ignore_ascii_case(item))
+    ignored_name_for_scan(name, meta.is_dir(), ignore_sidecar_files)
+        || junk.iter().any(|item| name.eq_ignore_ascii_case(item))
 }

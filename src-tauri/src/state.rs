@@ -9,7 +9,7 @@ use std::{
 use crate::db::AppDb;
 use crate::hooks::HookBus;
 use crate::media::color::ColorExtractHook;
-use crate::models::{AppSettings, IpcError};
+use crate::models::{AppSettings, IpcError, OnboardingPreferences};
 
 pub struct AppState {
     pub db: Arc<AppDb>,
@@ -59,7 +59,7 @@ impl AppState {
             data_dir.clone(),
             device_id.clone(),
         ));
-        let settings = crate::settings::load(&data_dir);
+        let settings = crate::settings::load_at_startup(&data_dir, &db);
         let guard = Arc::new(crate::guard::Guard::new(settings.clone()));
         let ai_guard = guard.clone();
         let settings = Arc::new(RwLock::new(settings));
@@ -114,6 +114,7 @@ impl AppState {
         next.blacklist_processes = requested.blacklist_processes;
         next.idle_secs = requested.idle_secs;
         next.close_to_tray = requested.close_to_tray;
+        next.ignore_sidecar_files = requested.ignore_sidecar_files;
         if let Some(mut proxy) = requested.network_proxy {
             proxy.extra = next
                 .network_proxy
@@ -127,6 +128,23 @@ impl AppState {
         self.guard.reconfigure(saved.clone());
         *settings = saved.clone();
         Ok(saved)
+    }
+
+    pub fn complete_onboarding(
+        &self,
+        preferences: Option<OnboardingPreferences>,
+    ) -> Result<(), IpcError> {
+        let mut settings = self.settings.write().unwrap();
+        let mut next = settings.clone();
+        next.onboarding_completed = true;
+        if let Some(preferences) = preferences {
+            next.close_to_tray = preferences.close_to_tray;
+            next.ignore_sidecar_files = preferences.ignore_sidecar_files;
+        }
+        if next != *settings {
+            *settings = crate::settings::save(&self.data_dir, &next)?;
+        }
+        Ok(())
     }
 
     pub fn register_color_hook(&mut self) {

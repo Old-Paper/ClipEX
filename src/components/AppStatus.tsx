@@ -10,10 +10,11 @@ import { useGuard } from "../hooks/useGuard";
 import { useSync } from "../hooks/useSync";
 import { dismissNotice, useNotice } from "../lib/notice";
 
-export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, ...props }: Omit<ComponentProps<typeof Toolbar>, "guard" | "sync" | "syncError" | "syncProgress" | "onOpenSettings" | "onOpenAiSettings" | "onOpenSync"> & {
+export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, onReopenOnboarding, ...props }: Omit<ComponentProps<typeof Toolbar>, "guard" | "sync" | "syncError" | "syncProgress" | "onOpenSettings" | "onOpenAiSettings" | "onOpenSync"> & {
   settingsTab: SettingsTab | null;
   onOpenSettings: (tab: SettingsTab) => void;
   onCloseSettings: () => void;
+  onReopenOnboarding: () => void;
 }) {
   // Polling updates the toolbar and dialog without re-rendering the asset grid.
   const guard = useGuard();
@@ -24,10 +25,18 @@ export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, .
         onOpenSettings={() => onOpenSettings("performance")} onOpenAiSettings={() => onOpenSettings("ai")}
         onOpenSync={() => onOpenSettings("sync")} />
       {settingsTab && <SettingsModal status={guard} sync={sync} roots={props.lib.roots} mcpBatches={props.lib.mcpBatches}
-        initialTab={settingsTab} onClose={onCloseSettings} />}
+        initialTab={settingsTab} onClose={onCloseSettings} onReopenOnboarding={onReopenOnboarding} />}
       {sync.trashModalOpen && <SyncTrashGuardModal onClose={sync.dismissTrashModal} />}
     </>
   );
+}
+
+export function ExternalDropNotice({ hint }: { hint: string }) {
+  return <div className="pointer-events-none fixed inset-1 z-[95] rounded-md border-2 border-sky-400/55 shadow-[inset_0_0_0_1px_#111827]" data-external-drop>
+    <p role="status" className="absolute bottom-3 left-1/2 max-w-[90vw] -translate-x-1/2 rounded-md bg-[#171e26] px-3 py-2 text-center text-xs text-sky-100 ring-1 ring-sky-400/35">
+      {hint}
+    </p>
+  </div>;
 }
 
 export function NoticeBar({ inline }: { inline: boolean }) {

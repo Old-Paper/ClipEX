@@ -1,11 +1,11 @@
 // 职责：启动期装配——定位本地应用数据目录、打开并迁移数据库、托管 AppState、恢复 asset scope。
 // 输入：Tauri App 句柄（路径解析器、asset 协议 scope）。
 // 输出：已 manage 的 AppState 与已验证挂载根的运行时放行；迁移失败返回错误，应用不开放 IPC。
-use tauri::{App, AppHandle, Manager, State};
+use tauri::{App, AppHandle, Manager, State, Webview};
 
 use crate::{
     commands::library::run_blocking,
-    models::{AppSettings, GuardStatus, IpcError},
+    models::{AppSettings, GuardStatus, IpcError, OnboardingPreferences},
     state::AppState,
 };
 
@@ -89,8 +89,8 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .find(|window| window.label == "main")
         .ok_or("missing main window configuration")?;
     let mut builder = tauri::WebviewWindowBuilder::from_config(app, window)?;
-    if let Some(paths) = isolation {
-        builder = builder.data_directory(paths.webview);
+    if let Some(paths) = &isolation {
+        builder = builder.data_directory(paths.webview.clone());
     }
     if portal_smoke || ai_smoke || mcp_smoke {
         // The smoke launch has already checked the temporary override. The two
@@ -109,6 +109,9 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let mcp =
         crate::mcp::McpService::for_app(&app.state::<AppState>(), app.handle().clone(), mcp_smoke);
     app.manage(mcp);
+    app.manage(crate::commands::onboarding::OnboardingStatus {
+        onboarding_suppressed: isolation.is_some(),
+    });
     builder.build()?;
     crate::tray::init(app.handle())?;
     let state = app.state::<AppState>();
@@ -149,6 +152,18 @@ pub async fn update_settings(
             .map(crate::sync::config::settings_view)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn complete_onboarding(
+    window: Webview,
+    app: AppHandle,
+    preferences: Option<OnboardingPreferences>,
+) -> Result<(), IpcError> {
+    if window.label() != "main" || window.window().label() != "main" {
+        return Err(IpcError::new("forbidden", "仅主窗口可保存首次引导。"));
+    }
+    run_blocking(app, move |state| state.complete_onboarding(preferences)).await
 }
 
 #[tauri::command]

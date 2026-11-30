@@ -15,6 +15,8 @@ pub struct AppSettings {
     #[ts(type = "number")]
     pub idle_secs: u64,
     pub close_to_tray: bool,
+    pub onboarding_completed: bool,
+    pub ignore_sidecar_files: bool,
     // 旧配置保留字段；迁移时并入 blacklist_processes。
     pub extra_editor_processes: Vec<String>,
     pub sync: SyncConfig,
@@ -22,6 +24,14 @@ pub struct AppSettings {
     #[serde(flatten)]
     #[ts(skip)]
     pub extra: ExtraJson,
+}
+
+/// Explicit onboarding choices. Omit the entire IPC argument to keep current settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OnboardingPreferences {
+    pub close_to_tray: bool,
+    pub ignore_sidecar_files: bool,
 }
 
 impl Default for AppSettings {
@@ -34,6 +44,8 @@ impl Default for AppSettings {
                 .collect(),
             idle_secs: u64::from(DEFAULT_IDLE_SECS),
             close_to_tray: true,
+            onboarding_completed: false,
+            ignore_sidecar_files: true,
             extra_editor_processes: Vec::new(),
             sync: SyncConfig::default(),
             network_proxy: None,

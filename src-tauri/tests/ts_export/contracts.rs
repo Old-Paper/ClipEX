@@ -39,6 +39,16 @@ pub(super) fn assert_contracts(out: &Path) {
     assert!(asset.contains("size_bytes: string"), "{asset}");
     assert!(asset.contains("updated_at: number"));
     let settings = std::fs::read_to_string(out.join("AppSettings.ts")).unwrap();
+    assert!(settings.contains("onboarding_completed: boolean"));
+    assert!(settings.contains("ignore_sidecar_files: boolean"));
+    let preferences = std::fs::read_to_string(out.join("OnboardingPreferences.ts")).unwrap();
+    assert!(preferences.contains("close_to_tray: boolean"));
+    assert!(preferences.contains("ignore_sidecar_files: boolean"));
+    let status = std::fs::read_to_string(out.join("OnboardingStatus.ts")).unwrap();
+    assert!(status.contains("onboarding_suppressed: boolean"));
+    let env = std::fs::read_to_string(out.join("OnboardingEnvironment.ts")).unwrap();
+    assert!(env.contains("ffmpeg_available: boolean"));
+    assert!(env.contains("rclone_available: boolean"));
     assert!(
         !settings.contains("extra:"),
         "flattened extra map must stay Rust-only"
@@ -64,6 +74,10 @@ pub(super) fn assert_contracts(out: &Path) {
         }
     }
     for name in [
+        "AppSettings",
+        "OnboardingPreferences",
+        "OnboardingStatus",
+        "OnboardingEnvironment",
         "SyncPhase",
         "SyncStatus",
         "ImportDropResult",

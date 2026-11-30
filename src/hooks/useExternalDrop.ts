@@ -46,12 +46,13 @@ function describe(target: DropTarget | null): string {
   return target.onRow ? `释放以导入到：${target.name}` : `释放以导入到当前文件夹：${target.name}`;
 }
 
-export function useExternalDrop(lib: LibraryDrop) {
+export function useExternalDrop(lib: LibraryDrop, enabled = true) {
   const current = useRef(lib);
   current.current = lib;
   const [drop, setDrop] = useState<{ target: DropTarget | null } | null>(null);
 
   useEffect(() => {
+    if (!enabled) { setDrop(null); return; }
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let release: (() => void) | null = null;
@@ -94,7 +95,7 @@ export function useExternalDrop(lib: LibraryDrop) {
       clear();
       unlisten?.();
     };
-  }, []);
+  }, [enabled]);
 
-  return { target: drop?.target ?? null, hint: drop ? describe(drop.target) : null };
+  return { target: enabled ? drop?.target ?? null : null, hint: enabled && drop ? describe(drop.target) : null };
 }

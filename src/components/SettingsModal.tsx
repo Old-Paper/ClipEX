@@ -30,13 +30,14 @@ const primary = "rounded bg-sky-600 px-3 py-1.5 text-white hover:bg-sky-500 disa
 
 export type SettingsTab = (typeof tabs)[number][0];
 
-export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "performance", onClose }: {
+export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "performance", onClose, onReopenOnboarding }: {
   status: GuardStatus | null;
   mcpBatches: McpBatches;
   sync: SyncControls;
   roots: RootInfo[];
   initialTab?: SettingsTab;
   onClose: () => void;
+  onReopenOnboarding: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -153,9 +154,12 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
     >
       <header className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
         <h2 id="settings-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100"><Settings size={15} aria-hidden="true" /> 设置</h2>
-        <button type="button" aria-label="关闭设置" disabled={saving} onClick={onClose} className={`${secondary} !px-1.5`}>
-          <X size={16} aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" data-onboarding-reopen disabled={saving} onClick={onReopenOnboarding} className={secondary}>重新打开新手引导</button>
+          <button type="button" aria-label="关闭设置" disabled={saving} onClick={onClose} className={`${secondary} !px-1.5`}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
       </header>
       <div role="tablist" aria-label="设置类别" className="flex gap-4 overflow-x-auto border-b border-white/[0.08] px-5">
         {tabs.map(([id, label], index) => (
@@ -189,6 +193,10 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
                 <label className="flex items-center gap-2 text-zinc-100">
                   <input type="checkbox" checked={settings.close_to_tray} className="accent-sky-500"
                     onChange={(e) => setSettings({ ...settings, close_to_tray: e.currentTarget.checked })} /> 关闭窗口时保留托盘
+                </label>
+                <label className="flex items-center gap-2 text-zinc-100">
+                  <input type="checkbox" checked={settings.ignore_sidecar_files} className="accent-sky-500"
+                    onChange={(e) => setSettings({ ...settings, ignore_sidecar_files: e.currentTarget.checked })} /> 自动忽略剪辑伴生文件
                 </label>
                 <label className="flex flex-wrap items-center gap-2 text-zinc-100">
                   键鼠空闲门槛

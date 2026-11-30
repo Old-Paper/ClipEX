@@ -18,9 +18,21 @@ pub(crate) struct MediaTools {
 
 impl MediaTools {
     pub(crate) fn discover(sidecar_dir: Option<&Path>, cancel: &CancelToken) -> Self {
+        Self::discover_with_path(
+            sidecar_dir,
+            &env::var_os("PATH").unwrap_or_default(),
+            cancel,
+        )
+    }
+
+    pub(crate) fn discover_with_path(
+        sidecar_dir: Option<&Path>,
+        path: &std::ffi::OsStr,
+        cancel: &CancelToken,
+    ) -> Self {
         Self {
-            ffprobe: Self::discover_ffprobe(sidecar_dir, cancel),
-            ffmpeg: Self::discover_ffmpeg(sidecar_dir, cancel),
+            ffprobe: find("ffprobe", sidecar_dir, path, cancel),
+            ffmpeg: find("ffmpeg", sidecar_dir, path, cancel),
         }
     }
 
@@ -60,7 +72,7 @@ impl MediaTools {
 fn find(
     name: &str,
     sidecar_dir: Option<&Path>,
-    path: &OsString,
+    path: &std::ffi::OsStr,
     cancel: &CancelToken,
 ) -> Option<PathBuf> {
     let exe = format!("{name}{}", env::consts::EXE_SUFFIX);

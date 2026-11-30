@@ -4,6 +4,10 @@
 use std::path::{Component, Path};
 
 pub(crate) fn is_ignored_name(name: &str, is_dir: bool) -> bool {
+    ignored_name_for_scan(name, is_dir, true)
+}
+
+pub(super) fn ignored_name_for_scan(name: &str, is_dir: bool, ignore_sidecar_files: bool) -> bool {
     if is_dir {
         return name.eq_ignore_ascii_case(".bf");
     }
@@ -12,29 +16,29 @@ pub(crate) fn is_ignored_name(name: &str, is_dir: bool) -> bool {
             .iter()
             .any(|junk| name.eq_ignore_ascii_case(junk))
         || name.rsplit_once('.').is_some_and(|(_, suffix)| {
-            [
-                "xmp",
-                "pek",
-                "cfa",
-                "pkf",
-                "sfk",
-                "sfap0",
-                "tmp",
-                "temp",
-                "part",
-                "crdownload",
-                "download",
-            ]
-            .iter()
-            .any(|junk| suffix.eq_ignore_ascii_case(junk))
+            ["tmp", "temp", "part", "crdownload", "download"]
+                .iter()
+                .any(|junk| suffix.eq_ignore_ascii_case(junk))
+                || (ignore_sidecar_files
+                    && ["xmp", "pek", "cfa", "pkf", "sfk", "sfap0"]
+                        .iter()
+                        .any(|sidecar| suffix.eq_ignore_ascii_case(sidecar)))
         })
 }
 
 pub(crate) fn is_ignored_path(path: &Path, is_dir: bool) -> bool {
+    ignored_path_for_scan(path, is_dir, true)
+}
+
+pub(super) fn ignored_path_for_scan(path: &Path, is_dir: bool, ignore_sidecar_files: bool) -> bool {
     let mut parts = path.components().peekable();
     while let Some(part) = parts.next() {
         if let Component::Normal(name) = part {
-            if is_ignored_name(&name.to_string_lossy(), is_dir || parts.peek().is_some()) {
+            if ignored_name_for_scan(
+                &name.to_string_lossy(),
+                is_dir || parts.peek().is_some(),
+                ignore_sidecar_files,
+            ) {
                 return true;
             }
         }

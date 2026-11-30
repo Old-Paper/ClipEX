@@ -8,14 +8,22 @@ use std::{
 
 use crate::db::index::Indexed;
 
-use super::ignore_rules::is_ignored_path;
+use super::ignore_rules::{ignored_path_for_scan, is_ignored_path};
 
-pub(super) fn ignored_candidates(history: &[Indexed], root_id: &str, root: &Path) -> Vec<String> {
+pub(super) fn ignored_candidates(
+    history: &[Indexed],
+    root_id: &str,
+    root: &Path,
+    ignore_sidecar_files: bool,
+) -> Vec<String> {
     let ignored_root = is_ignored_path(root, true);
     history
         .iter()
         .filter(|row| row.root_id == root_id && !crate::folders::is_trash_location(&row.rel_path))
-        .filter(|row| ignored_root || is_ignored_path(Path::new(&row.rel_path), false))
+        .filter(|row| {
+            ignored_root
+                || ignored_path_for_scan(Path::new(&row.rel_path), false, ignore_sidecar_files)
+        })
         .map(|row| row.id.clone())
         .collect()
 }
@@ -33,6 +41,7 @@ impl<'a> Reconcile<'a> {
     pub fn new(
         history: impl Iterator<Item = &'a Indexed>,
         lost_ids: &HashSet<&str>,
+        ignore_sidecar_files: bool,
         incoming: impl Iterator<Item = Content<'a>>,
     ) -> Self {
         let mut plan = Self {
@@ -43,7 +52,7 @@ impl<'a> Reconcile<'a> {
         };
         for row in history {
             if crate::folders::is_trash_location(&row.rel_path)
-                || is_ignored_path(Path::new(&row.rel_path), false)
+                || ignored_path_for_scan(Path::new(&row.rel_path), false, ignore_sidecar_files)
             {
                 continue;
             }

@@ -4,6 +4,22 @@
 pub(super) fn prepend(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     // Keep ts-rs declarations and its notice intact; prepend project headers on export.
     for (name, purpose, source) in [
+        ("AppSettings", "定义应用设置。", "Rust 应用配置契约。"),
+        (
+            "OnboardingPreferences",
+            "提交引导中的两项偏好。",
+            "Rust 首次引导 IPC 契约。",
+        ),
+        (
+            "OnboardingStatus",
+            "返回首次引导运行状态。",
+            "Rust 首次引导 IPC 契约。",
+        ),
+        (
+            "OnboardingEnvironment",
+            "返回环境工具可用性。",
+            "Rust 首次引导 IPC 契约。",
+        ),
         (
             "StillPreview",
             "返回静帧代理认证 URL。",

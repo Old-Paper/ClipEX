@@ -24,7 +24,7 @@ mod sync;
 
 pub use ai::*;
 pub use ai_search::*;
-pub use app_settings::AppSettings;
+pub use app_settings::{AppSettings, OnboardingPreferences};
 pub use asset::{Asset, AssetCardView, ExtraJson, MediaType, MemoryTier, Note, ThumbStatus};
 pub use export::export_bindings;
 pub use folders::{FolderMutationResult, TrashEntry, TrashKind, TrashMutationResult};

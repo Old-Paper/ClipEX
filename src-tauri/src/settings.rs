@@ -37,13 +37,17 @@ pub fn validate(settings: &mut AppSettings) -> Result<(), IpcError> {
     Ok(())
 }
 
-fn read(data_dir: &Path) -> Result<AppSettings, Box<dyn std::error::Error>> {
+fn read(data_dir: &Path) -> Result<(AppSettings, bool), Box<dyn std::error::Error>> {
     let bytes = match fs::read(data_dir.join(FILE_NAME)) {
         Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(AppSettings::default()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((AppSettings::default(), false));
+        }
         Err(err) => return Err(err.into()),
     };
     let mut settings: AppSettings = serde_json::from_slice(&bytes)?;
+    let raw: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let has_onboarding_marker = raw.get("onboarding_completed").is_some();
     settings.idle_secs = settings
         .idle_secs
         .clamp(*IDLE_RANGE.start(), *IDLE_RANGE.end());
@@ -58,15 +62,34 @@ fn read(data_dir: &Path) -> Result<AppSettings, Box<dyn std::error::Error>> {
     settings
         .extra
         .retain(|key, _| !crate::sync::config::sensitive_key(key));
-    Ok(settings)
+    Ok((settings, has_onboarding_marker))
 }
 
 pub fn load(data_dir: &Path) -> AppSettings {
-    match read(data_dir) {
-        Ok(settings) => settings,
-        Err(_) => {
+    read(data_dir)
+        .map(|(settings, _)| settings)
+        .unwrap_or_else(|_| {
             eprintln!("warning: ClipEX config.json ignored");
             AppSettings::default()
+        })
+}
+
+pub(crate) fn load_at_startup(data_dir: &Path, db: &crate::db::AppDb) -> AppSettings {
+    let has_roots = || db.list_roots().is_ok_and(|roots| !roots.is_empty());
+    match read(data_dir) {
+        Ok((settings, true)) => settings,
+        Ok((mut settings, false)) => {
+            // An explicit false distinguishes an interrupted new onboarding from a legacy library.
+            settings.onboarding_completed = has_roots();
+            save(data_dir, &settings).unwrap_or(settings)
+        }
+        Err(_) => {
+            // Do not overwrite an unreadable config during startup.
+            eprintln!("warning: ClipEX config.json ignored");
+            AppSettings {
+                onboarding_completed: has_roots(),
+                ..AppSettings::default()
+            }
         }
     }
 }

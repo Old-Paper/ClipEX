@@ -57,9 +57,10 @@ pub(super) fn scan_index(
     let root = current_root(&mount.display_path, &mount.path_key)?;
     reject_private_overlap(&root, &state.data_dir)?;
     let tools = MediaTools::discover(state.sidecar_dir.as_deref(), cancel);
-    let (observations, deferred) = walk(&root, cancel)?;
+    let ignore_sidecar_files = state.settings.read().unwrap().ignore_sidecar_files;
+    let (observations, deferred) = walk(&root, ignore_sidecar_files, cancel)?;
     let mut history = state.db.scan_snapshot()?;
-    let ignored = ignored_candidates(&history, root_id, &root);
+    let ignored = ignored_candidates(&history, root_id, &root, ignore_sidecar_files);
     if !ignored.is_empty() {
         current_root(&mount.display_path, &mount.path_key)?;
     }
@@ -122,6 +123,7 @@ pub(super) fn scan_index(
     let plan = Reconcile::new(
         history.iter(),
         &lost,
+        ignore_sidecar_files,
         candidates
             .iter()
             .filter(|c| {
