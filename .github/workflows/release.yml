@@ -73,6 +73,25 @@ jobs:
           $rclone = Join-Path $tools 'rclone-v1.76.0-windows-amd64/rclone.exe'
           & $rclone version
           "CLIPEX_TEST_RCLONE=$rclone" >> $env:GITHUB_ENV
+      - name: Normalize the temporary directory
+        # The hosted runner hands down %TEMP% spelled as an 8.3 alias, for example
+        # RUNNER~1 instead of the account's real profile name. Tests build fixtures
+        # there and then compare the canonical path with the raw one, so the two only
+        # agree once the alias is expanded to the long spelling.
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in @('TEMP', 'TMP')) {
+            $raw = [Environment]::GetEnvironmentVariable($name)
+            if (-not $raw) { throw "Missing $name" }
+            $full = [System.IO.DirectoryInfo]::new($raw).FullName
+            if (-not (Test-Path -LiteralPath $full -PathType Container)) {
+              throw "$name does not resolve to an existing directory: $full"
+            }
+            if ($full -match '~\d') { throw "$name is still an 8.3 alias: $full" }
+            "$name=$full" >> $env:GITHUB_ENV
+            Set-Item -Path "Env:$name" -Value $full
+            Write-Host "$name=$full"
+          }
       - name: Run the Rust test suite
         working-directory: src-tauri
         run: |
