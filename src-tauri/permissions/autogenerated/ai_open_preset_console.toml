@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-open-preset-console"
+description = "Enables the ai_open_preset_console command without any pre-configured scope."
+commands.allow = ["ai_open_preset_console"]
+
+[[permission]]
+identifier = "deny-ai-open-preset-console"
+description = "Denies the ai_open_preset_console command without any pre-configured scope."
+commands.deny = ["ai_open_preset_console"]

@@ -1,0 +1,175 @@
+// 职责：按媒体类型探测元数据，并安全发布可重建缩略图。
+// 输入：扫描器验证过的本地原件、素材 UUID、缓存根和取消令牌。
+// 输出：可提交的元数据、缩略图状态及相对于缓存根的路径。
+#[path = "probe_audio.rs"]
+mod audio;
+#[path = "probe_image.rs"]
+mod image_thumb;
+#[path = "probe_process.rs"]
+mod process;
+#[path = "probe_video.rs"]
+mod video;
+
+use std::fs;
+use std::path::Path;
+
+use crate::cancel::CancelToken;
+use crate::models::{MediaType, ThumbStatus};
+
+pub(crate) use process::{run as run_tool, MediaTools};
+pub(crate) use video::{input_args, local_file_arg};
+
+#[derive(Debug)]
+pub(crate) struct ProbeResult {
+    pub(crate) width: Option<u32>,
+    pub(crate) height: Option<u32>,
+    pub(crate) duration_ms: Option<i64>,
+    pub(crate) video_codec: Option<String>,
+    pub(crate) thumb_status: ThumbStatus,
+    pub(crate) thumb_rel_path: Option<String>,
+}
+
+impl ProbeResult {
+    fn new(thumb_status: ThumbStatus) -> Self {
+        Self {
+            width: None,
+            height: None,
+            duration_ms: None,
+            video_codec: None,
+            thumb_status,
+            thumb_rel_path: None,
+        }
+    }
+}
+
+pub(crate) fn classify(path: &Path) -> (MediaType, String) {
+    let ext = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let media_type = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif" | "tif" | "tiff" | "heic" | "heif"
+        | "avif" | "psd" | "exr" | "ico" | "svg" => MediaType::Image,
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "mpg" | "mpeg" | "wmv" | "flv" | "mts"
+        | "m2ts" | "ts" | "3gp" | "mxf" => MediaType::Video,
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aif" | "aiff" | "wma" => {
+            MediaType::Audio
+        }
+        _ => MediaType::Other,
+    };
+    (media_type, ext)
+}
+
+/// The caller supplies a validated canonical UUID. Reject noncanonical values defensively.
+pub(crate) fn thumbnail_rel_path(asset_id: &str) -> String {
+    if asset_id.len() != 36
+        || !asset_id.bytes().enumerate().all(|(index, ch)| match index {
+            8 | 13 | 18 | 23 => ch == b'-',
+            _ => matches!(ch, b'0'..=b'9' | b'a'..=b'f'),
+        })
+    {
+        return String::new();
+    }
+    format!("{}/{asset_id}.webp", &asset_id[..2])
+}
+
+pub(crate) fn probe(
+    path: &Path,
+    asset_id: &str,
+    cache_root: &Path,
+    media_type: MediaType,
+    ext: &str,
+    tools: &MediaTools,
+    cancel: &CancelToken,
+) -> ProbeResult {
+    let mut result = ProbeResult::new(ThumbStatus::Unsupported);
+    if cancel.is_cancelled() {
+        result.thumb_status = ThumbStatus::Pending;
+        return result;
+    }
+    if super::still_contract::is_still(ext) {
+        match super::still_http::scan_thumb(path, asset_id, cache_root, cancel) {
+            Ok(key) => {
+                result.thumb_status = ThumbStatus::Ready;
+                result.thumb_rel_path = Some(key);
+            }
+            Err(super::still_contract::StillError::Busy | super::still_contract::StillError::Unavailable) => {
+                result.thumb_status = ThumbStatus::Pending;
+            }
+            Err(_) => result.thumb_status = ThumbStatus::Failed,
+        }
+        return result;
+    }
+    let data = match media_type {
+        MediaType::Image => image_thumb::thumbnail(path, ext, &mut result, cancel),
+        MediaType::Video => video::thumbnail(path, media_type, tools, &mut result, cancel),
+        MediaType::Audio => audio::thumbnail(path, tools, &mut result, cancel),
+        MediaType::Other => None,
+    };
+    if let Some(data) = data {
+        let relative = thumbnail_rel_path(asset_id);
+        if !relative.is_empty() && publish(cache_root, &relative, &data, cancel).is_ok() {
+            result.thumb_status = ThumbStatus::Ready;
+            result.thumb_rel_path = Some(relative);
+        }
+    }
+    if cancel.is_cancelled() && result.thumb_status != ThumbStatus::Ready {
+        result.thumb_status = ThumbStatus::Pending;
+    }
+    result
+}
+
+fn publish(
+    cache_root: &Path,
+    relative: &str,
+    data: &[u8],
+    cancel: &CancelToken,
+) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write};
+
+    let output = cache_root.join(relative);
+    let shard = output.parent().expect("validated relative thumbnail path");
+    for dir in [cache_root, shard] {
+        match fs::create_dir(dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let meta = fs::symlink_metadata(dir)?;
+        if !meta.is_dir() || super::paths::is_reparse_point(&meta) {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "Unsafe thumbnail directory",
+            ));
+        }
+    }
+    let mut temp = tempfile::Builder::new()
+        .prefix(".thumb-")
+        .tempfile_in(shard)?;
+    temp.write_all(data)?;
+    temp.flush()?;
+    if cancel.is_cancelled() {
+        return Err(Error::new(ErrorKind::Interrupted, "thumbnail canceled"));
+    }
+    temp.persist(output)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_and_forms_only_canonical_cache_keys() {
+        assert_eq!(
+            classify(Path::new("A.MKV")),
+            (MediaType::Video, "mkv".into())
+        );
+        assert_eq!(classify(Path::new("README")), (MediaType::Other, "".into()));
+        assert_eq!(
+            thumbnail_rel_path("abcd1234-1234-1234-1234-123456789abc"),
+            "ab/abcd1234-1234-1234-1234-123456789abc.webp"
+        );
+        assert!(thumbnail_rel_path("../x").is_empty());
+    }
+}

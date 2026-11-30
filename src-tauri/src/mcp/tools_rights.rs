@@ -1,0 +1,187 @@
+// 职责：规划在线素材的基础版权补全与冲突安全撤销。
+// 输入：素材 ID 或带候选值的条目、在线挂载及单写者事务。
+// 输出：字段级补全与跳过原因；快照不读取或保存证书。
+use std::collections::HashSet;
+
+use rusqlite::{OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{
+    engine::invalid_args,
+    undo::{Change, Plan},
+};
+use crate::{
+    db::rights::fill::{self, conflict, Edit, Field},
+    identity::validate_uuid,
+    models::{AssetRights, IpcError, LicenseStatus},
+};
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Input {
+    Ids(Ids),
+    Items(Items),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ids {
+    asset_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Items {
+    items: Vec<Item>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Item {
+    asset_id: String,
+    source_platform: Option<String>,
+    author: Option<String>,
+    source_url: Option<String>,
+    rights_status: Option<LicenseStatus>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct RightsChange(pub(super) Vec<Snapshot>);
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct Snapshot {
+    id: String,
+    pub(super) root: String,
+    existed: bool,
+    edits: Vec<Edit>,
+}
+
+pub(super) fn asset_roots(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Option<String>> {
+    tx.query_row(
+        "SELECT root_id FROM locations WHERE asset_id=?1 AND missing=0",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+pub(super) fn plan(tx: &Transaction<'_>, args: Value, online: &[String]) -> Result<Plan, IpcError> {
+    let items: Vec<_> = match serde_json::from_value(args).map_err(|_| invalid_args())? {
+        Input::Ids(args) => args
+            .asset_ids
+            .into_iter()
+            .map(|asset_id| Item {
+                asset_id,
+                ..Item::default()
+            })
+            .collect(),
+        Input::Items(args) => args.items,
+    };
+    if !(1..=200).contains(&items.len()) {
+        return Err(IpcError::new("invalid_batch", "单批须为 1 至 200 项素材。"));
+    }
+    let mut seen = HashSet::new();
+    let mut snapshots = Vec::new();
+    let mut skipped = Vec::new();
+    let mut filled = Vec::new();
+    for item in items {
+        let id = item.asset_id;
+        validate_uuid(&id)?;
+        if !seen.insert(id.clone()) {
+            return Err(invalid_args());
+        }
+        let root = asset_roots(tx, &id)?
+            .filter(|r| online.contains(r))
+            .ok_or_else(conflict)?;
+        AssetRights {
+            source_platform: item.source_platform.clone().unwrap_or_default(),
+            author_name: item.author.clone().unwrap_or_default(),
+            source_url: item.source_url.clone().unwrap_or_default(),
+            ..AssetRights::default()
+        }
+        .validate_source_fields()?;
+        let mut edits = Vec::new();
+        let candidates = [
+            (Field::SourcePlatform, item.source_platform),
+            (Field::Author, item.author),
+            (Field::SourceUrl, item.source_url),
+            (
+                Field::RightsStatus,
+                item.rights_status.map(|status| status.as_str().to_owned()),
+            ),
+        ];
+        let ids_only = candidates.iter().all(|(_, value)| value.is_none());
+        for (field, candidate) in candidates {
+            let Some(after) = candidate else {
+                if ids_only {
+                    skipped.push(json!({"asset_id":id,"field":field,"reason":"no_value_supplied"}));
+                }
+                continue;
+            };
+            let before = field.read(tx, &id)?;
+            let reason = if !field.empty(before.as_deref()) {
+                "already_populated"
+            } else if field.empty(Some(&after)) {
+                "no_value_supplied"
+            } else {
+                filled.push(json!({"asset_id":id,"field":field,"value":after}));
+                edits.push(Edit {
+                    field,
+                    before,
+                    after,
+                });
+                continue;
+            };
+            skipped.push(json!({"asset_id":id,"field":field,"reason":reason}));
+        }
+        if !edits.is_empty() {
+            let existed = fill::clock(tx, &id)?.is_some();
+            snapshots.push(Snapshot {
+                id,
+                root,
+                existed,
+                edits,
+            });
+        }
+    }
+    Ok(Plan {
+        affected_count: snapshots.len() as u32,
+        summary: "补全基础版权字段".to_owned(),
+        preview: json!({"filled_fields":filled,"skipped_fields":skipped}),
+        change: Change::Rights(RightsChange(snapshots)),
+    })
+}
+
+pub(super) fn is_at(
+    tx: &Transaction<'_>,
+    change: &RightsChange,
+    after: bool,
+    online: &[String],
+) -> Result<bool, IpcError> {
+    for item in &change.0 {
+        if !online.contains(&item.root)
+            || asset_roots(tx, &item.id)?.as_ref() != Some(&item.root)
+            || !fill::matches(tx, &item.id, &item.edits, after, item.existed)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn apply(
+    tx: &Transaction<'_>,
+    change: &RightsChange,
+    reverse: bool,
+    online: &[String],
+    device: &str,
+) -> Result<(), IpcError> {
+    if !is_at(tx, change, reverse, online)? {
+        return Err(conflict());
+    }
+    for item in &change.0 {
+        fill::apply(tx, &item.id, &item.edits, reverse, item.existed, device)?;
+    }
+    Ok(())
+}

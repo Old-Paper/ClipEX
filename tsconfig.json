@@ -1,0 +1,24 @@
+// 职责：约束前端 React/TS 源码的严格类型检查。
+// 输入：src/ 下的 TS/TSX 与 ts-rs 生成的 src/types/generated/。
+// 输出：供 `npm run typecheck` 与 Vite 构建使用的编译选项（不产出 JS）。
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "useDefineForClassFields": true,
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src", "vite.config.ts"]
+}

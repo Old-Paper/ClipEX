@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-asset-cards"
+description = "Enables the list_asset_cards command without any pre-configured scope."
+commands.allow = ["list_asset_cards"]
+
+[[permission]]
+identifier = "deny-list-asset-cards"
+description = "Denies the list_asset_cards command without any pre-configured scope."
+commands.deny = ["list_asset_cards"]

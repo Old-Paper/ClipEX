@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-list-facets"
+description = "Enables the ai_list_facets command without any pre-configured scope."
+commands.allow = ["ai_list_facets"]
+
+[[permission]]
+identifier = "deny-ai-list-facets"
+description = "Denies the ai_list_facets command without any pre-configured scope."
+commands.deny = ["ai_list_facets"]

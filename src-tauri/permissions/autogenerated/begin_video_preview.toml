@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-begin-video-preview"
+description = "Enables the begin_video_preview command without any pre-configured scope."
+commands.allow = ["begin_video_preview"]
+
+[[permission]]
+identifier = "deny-begin-video-preview"
+description = "Denies the begin_video_preview command without any pre-configured scope."
+commands.deny = ["begin_video_preview"]

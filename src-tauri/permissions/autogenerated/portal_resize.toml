@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-resize"
+description = "Enables the portal_resize command without any pre-configured scope."
+commands.allow = ["portal_resize"]
+
+[[permission]]
+identifier = "deny-portal-resize"
+description = "Denies the portal_resize command without any pre-configured scope."
+commands.deny = ["portal_resize"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-move-uncategorized-assets"
+description = "Enables the move_uncategorized_assets command without any pre-configured scope."
+commands.allow = ["move_uncategorized_assets"]
+
+[[permission]]
+identifier = "deny-move-uncategorized-assets"
+description = "Denies the move_uncategorized_assets command without any pre-configured scope."
+commands.deny = ["move_uncategorized_assets"]

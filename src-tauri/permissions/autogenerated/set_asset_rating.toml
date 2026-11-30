@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-asset-rating"
+description = "Enables the set_asset_rating command without any pre-configured scope."
+commands.allow = ["set_asset_rating"]
+
+[[permission]]
+identifier = "deny-set-asset-rating"
+description = "Denies the set_asset_rating command without any pre-configured scope."
+commands.deny = ["set_asset_rating"]

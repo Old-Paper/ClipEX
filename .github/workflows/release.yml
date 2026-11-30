@@ -1,0 +1,192 @@
+# Purpose: verify ClipEX on Windows and prepare draft prereleases.
+# Inputs: the public source tree, lockfiles, and an existing v* tag for releases.
+# Outputs: CI results, unsigned x64 build artifacts, and an unpublished prerelease draft.
+name: Windows CI and draft releases
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to build (for example, v0.1.0-alpha.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Windows x64 checks
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Set up Rust MSVC
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Check Rust
+        working-directory: src-tauri
+        run: cargo check --locked
+      - name: Install media and sync test tools
+        # These third-party executables stay in the runner's temporary directory.
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP 'clipex-test-tools'
+          New-Item -ItemType Directory -Path $tools | Out-Null
+
+          $ffmpegArchive = Join-Path $tools 'ffmpeg.7z'
+          Invoke-WebRequest -Uri 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-full_build.7z' -OutFile $ffmpegArchive
+          if ((Get-FileHash $ffmpegArchive).Hash -ne '5df9759304b5714cc99ff46af8a73d83217a51726524516ffb25501e754a5873') {
+            throw 'FFmpeg archive SHA-256 mismatch'
+          }
+          7z x -y "-o$tools" $ffmpegArchive
+          $ffmpegBin = Join-Path $tools 'ffmpeg-8.1.1-full_build/bin'
+          $encoders = & (Join-Path $ffmpegBin 'ffmpeg.exe') -hide_banner -encoders | Out-String
+          foreach ($name in @('libx264', 'libx265', 'libmp3lame', 'libvorbis', 'prores_ks')) {
+            if ($encoders -notmatch "\b$name\b") { throw "FFmpeg encoder missing: $name" }
+          }
+          & (Join-Path $ffmpegBin 'ffprobe.exe') -version
+          $ffmpegBin >> $env:GITHUB_PATH
+
+          $rcloneArchive = Join-Path $tools 'rclone.zip'
+          Invoke-WebRequest -Uri 'https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-windows-amd64.zip' -OutFile $rcloneArchive
+          if ((Get-FileHash $rcloneArchive).Hash -ne '8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc') {
+            throw 'Rclone archive SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath $rcloneArchive -DestinationPath $tools
+          $rclone = Join-Path $tools 'rclone-v1.76.0-windows-amd64/rclone.exe'
+          & $rclone version
+          "CLIPEX_TEST_RCLONE=$rclone" >> $env:GITHUB_ENV
+      - name: Run the Rust test suite
+        working-directory: src-tauri
+        run: |
+          $exe = Join-Path $PWD.Path 'target/debug/clipex.exe'
+          # Two tests use differently cased Cargo binary names. The manifest target is clipex.
+          $env:CARGO_BIN_EXE_ClipEX = $exe
+          $env:CLIPEX_TEST_STATS_RELAY = $exe
+          cargo test --locked
+      - name: Check generated TypeScript bindings
+        run: |
+          git diff --exit-code -- src/types/generated
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (git ls-files --others --exclude-standard -- src/types/generated) {
+            throw 'New generated TypeScript bindings must be checked in'
+          }
+
+  windows-build:
+    name: Build Windows x64 release assets
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Select the release tag
+        id: tag
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $env:DISPATCH_TAG } else { $env:GITHUB_REF_NAME }
+          if ($tag -cnotmatch '^v[^/]*$') { throw 'Choose an existing v* tag' }
+          git check-ref-format "refs/tags/$tag"
+          "name=$tag" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.name }}
+          persist-credentials: false
+      - name: Record built commit
+        id: source
+        run: |
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Set up Rust MSVC
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Build NSIS installer
+        run: npm run tauri -- build --ci --no-sign --bundles nsis -- --locked
+      - name: Collect Windows assets
+        run: |
+          $installer = @(Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+          if ($installer.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          New-Item -ItemType Directory -Path 'artifacts' | Out-Null
+          Copy-Item -LiteralPath $installer[0].FullName -Destination 'artifacts/'
+          Copy-Item -LiteralPath 'src-tauri/target/release/ClipEX.exe' -Destination 'artifacts/ClipEX.exe'
+          $sums = Get-ChildItem -Path 'artifacts' -File | Sort-Object Name | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name
+          }
+          # Write LF explicitly so GNU sha256sum can read this on the Linux runner.
+          (($sums -join "`n") + "`n") | Set-Content -NoNewline -Encoding utf8NoBOM -LiteralPath 'artifacts/SHA256SUMS.txt'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ClipEX-windows-x64
+          path: artifacts/
+          if-no-files-found: error
+
+  draft:
+    name: Create unpublished prerelease draft
+    needs: windows-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: clipex-release-${{ needs.windows-build.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ClipEX-windows-x64
+          path: assets
+      - name: Attach verified assets to a new draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.windows-build.outputs.tag }}
+          BUILT_COMMIT: ${{ needs.windows-build.outputs.commit }}
+        working-directory: assets
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          # Confirm the tag still points to the built commit, peeling annotated tags.
+          encoded_tag=$(jq -rn --arg value "$RELEASE_TAG" '$value | @uri')
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$encoded_tag" --jq '.object')
+          while [[ $(jq -r '.type' <<< "$object") == tag ]]; do
+            object=$(gh api "repos/$GH_REPO/git/tags/$(jq -r '.sha' <<< "$object")" --jq '.object')
+          done
+          if [[ $(jq -r '.type' <<< "$object") != commit || $(jq -r '.sha' <<< "$object") != "$BUILT_COMMIT" ]]; then
+            echo 'The release tag no longer points to the build commit.' >&2
+            exit 1
+          fi
+          existing_tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$RELEASE_TAG" <<< "$existing_tags"; then
+            echo 'A release or draft already exists for this tag; review it manually.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" ./*-setup.exe ./ClipEX.exe ./SHA256SUMS.txt \
+            --verify-tag --draft --prerelease --latest=false --title "ClipEX $RELEASE_TAG" \
+            --notes 'Unsigned Windows x64 preview. FFmpeg, FFprobe and Rclone are not bundled. Review before publication.'

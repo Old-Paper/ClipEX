@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-backfill-missing-colors"
+description = "Enables the backfill_missing_colors command without any pre-configured scope."
+commands.allow = ["backfill_missing_colors"]
+
+[[permission]]
+identifier = "deny-backfill-missing-colors"
+description = "Denies the backfill_missing_colors command without any pre-configured scope."
+commands.deny = ["backfill_missing_colors"]

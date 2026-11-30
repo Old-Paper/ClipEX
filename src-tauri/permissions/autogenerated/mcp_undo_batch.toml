@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-undo-batch"
+description = "Enables the mcp_undo_batch command without any pre-configured scope."
+commands.allow = ["mcp_undo_batch"]
+
+[[permission]]
+identifier = "deny-mcp-undo-batch"
+description = "Denies the mcp_undo_batch command without any pre-configured scope."
+commands.deny = ["mcp_undo_batch"]

@@ -1,0 +1,4 @@
+# Normalize text files to LF. Preserve CRLF for Windows PowerShell scripts.
+* text=auto eol=lf
+src/types/generated/*.ts text eol=lf
+*.ps1 text eol=crlf

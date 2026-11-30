@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-archive-all"
+description = "Enables the portal_archive_all command without any pre-configured scope."
+commands.allow = ["portal_archive_all"]
+
+[[permission]]
+identifier = "deny-portal-archive-all"
+description = "Denies the portal_archive_all command without any pre-configured scope."
+commands.deny = ["portal_archive_all"]

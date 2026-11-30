@@ -1,0 +1,5 @@
+# 职责：排除 Rust 构建产物与 tauri-build 生成的 schema。
+# 输入：cargo / tauri-build 输出目录。
+# 输出：Git 忽略规则（不忽略 icons/、capabilities/ 与 Cargo.lock）。
+/target/
+/gen/schemas

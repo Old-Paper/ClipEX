@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-sleep"
+description = "Enables the portal_sleep command without any pre-configured scope."
+commands.allow = ["portal_sleep"]
+
+[[permission]]
+identifier = "deny-portal-sleep"
+description = "Denies the portal_sleep command without any pre-configured scope."
+commands.deny = ["portal_sleep"]

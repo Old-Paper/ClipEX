@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-control-queue"
+description = "Enables the ai_control_queue command without any pre-configured scope."
+commands.allow = ["ai_control_queue"]
+
+[[permission]]
+identifier = "deny-ai-control-queue"
+description = "Denies the ai_control_queue command without any pre-configured scope."
+commands.deny = ["ai_control_queue"]

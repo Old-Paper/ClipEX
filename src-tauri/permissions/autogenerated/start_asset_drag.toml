@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-asset-drag"
+description = "Enables the start_asset_drag command without any pre-configured scope."
+commands.allow = ["start_asset_drag"]
+
+[[permission]]
+identifier = "deny-start-asset-drag"
+description = "Denies the start_asset_drag command without any pre-configured scope."
+commands.deny = ["start_asset_drag"]

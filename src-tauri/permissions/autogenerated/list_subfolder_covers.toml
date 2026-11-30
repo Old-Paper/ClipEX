@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-subfolder-covers"
+description = "Enables the list_subfolder_covers command without any pre-configured scope."
+commands.allow = ["list_subfolder_covers"]
+
+[[permission]]
+identifier = "deny-list-subfolder-covers"
+description = "Denies the list_subfolder_covers command without any pre-configured scope."
+commands.deny = ["list_subfolder_covers"]

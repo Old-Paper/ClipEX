@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-set-default-directory"
+description = "Enables the portal_set_default_directory command without any pre-configured scope."
+commands.allow = ["portal_set_default_directory"]
+
+[[permission]]
+identifier = "deny-portal-set-default-directory"
+description = "Denies the portal_set_default_directory command without any pre-configured scope."
+commands.deny = ["portal_set_default_directory"]

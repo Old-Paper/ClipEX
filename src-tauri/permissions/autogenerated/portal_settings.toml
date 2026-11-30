@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-settings"
+description = "Enables the portal_settings command without any pre-configured scope."
+commands.allow = ["portal_settings"]
+
+[[permission]]
+identifier = "deny-portal-settings"
+description = "Denies the portal_settings command without any pre-configured scope."
+commands.deny = ["portal_settings"]

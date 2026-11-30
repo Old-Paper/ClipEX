@@ -1,0 +1,15 @@
+<!-- 职责：WebView 入口 HTML，挂载 React 根节点。 -->
+<!-- 输入：Vite 注入的 src/main.tsx 模块。 -->
+<!-- 输出：暗色基底的单页文档（不含业务内容）。 -->
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ClipEX</title>
+  </head>
+  <body class="bg-neutral-950">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

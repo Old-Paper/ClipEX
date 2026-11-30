@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-clear-directory-memory"
+description = "Enables the portal_clear_directory_memory command without any pre-configured scope."
+commands.allow = ["portal_clear_directory_memory"]
+
+[[permission]]
+identifier = "deny-portal-clear-directory-memory"
+description = "Denies the portal_clear_directory_memory command without any pre-configured scope."
+commands.deny = ["portal_clear_directory_memory"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-copy-client-config"
+description = "Enables the mcp_copy_client_config command without any pre-configured scope."
+commands.allow = ["mcp_copy_client_config"]
+
+[[permission]]
+identifier = "deny-mcp-copy-client-config"
+description = "Denies the mcp_copy_client_config command without any pre-configured scope."
+commands.deny = ["mcp_copy_client_config"]

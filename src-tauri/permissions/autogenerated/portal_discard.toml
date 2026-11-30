@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-discard"
+description = "Enables the portal_discard command without any pre-configured scope."
+commands.allow = ["portal_discard"]
+
+[[permission]]
+identifier = "deny-portal-discard"
+description = "Denies the portal_discard command without any pre-configured scope."
+commands.deny = ["portal_discard"]

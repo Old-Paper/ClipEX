@@ -1,0 +1,58 @@
+/* 职责：引入 Tailwind v4，设定暗色基底、波形底板与悬停蓄力条动画。 */
+/* 输入：Tailwind 扫描到的 src/ 类名。 */
+/* 输出：全局样式表（不含组件私有样式）。 */
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: #18181b;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a40 transparent;
+}
+
+#root { user-select: none; }
+#root :is(input, textarea, [contenteditable]:not([contenteditable="false"]), .selectable-text) { user-select: text; }
+
+#root [data-quicklook-zoom] {
+  translate: var(--quick-x, 0px) var(--quick-y, 0px);
+  scale: var(--quick-scale, 1);
+  touch-action: none;
+}
+
+.waveform-surface {
+  background: radial-gradient(ellipse at center, #172b36 0%, #171e26 60%, #18181b 100%);
+}
+
+/* The card supplies the preview delay; animation itself requires no JS frames. */
+@keyframes clipex-charge {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+.charge-bar {
+  width: 0%;
+  animation: clipex-charge var(--charge-duration) linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .charge-bar {
+    animation-duration: 1ms;
+    animation-delay: calc(var(--charge-duration) - 1ms);
+  }
+}

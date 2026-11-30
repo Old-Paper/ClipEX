@@ -1,0 +1,173 @@
+// 职责：连接原生素材网、下载暂存、归档工作线程及主窗口事件。
+// 输入：启动配置、已接管的下载、原生窗口事件与类型化 IPC。
+// 输出：会话队列和仅发送至 main 的脱敏通知。
+#[cfg(windows)]
+mod boot_gate;
+pub mod certificate;
+mod config;
+#[cfg(windows)]
+mod diagnostics;
+pub mod filing;
+#[cfg(windows)]
+mod filing_enrichment;
+#[cfg(windows)]
+pub(crate) mod lifecycle;
+pub mod metadata;
+mod pixabay_auto;
+pub mod pixabay_modal;
+pub mod pixabay_tags;
+mod runtime;
+pub mod sites;
+mod stage;
+pub mod transfer;
+mod url_policy;
+#[cfg(windows)]
+mod webview_proxy;
+#[cfg(windows)]
+mod webview_win;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc, Mutex},
+};
+
+use tauri::{AppHandle, Emitter, EventTarget, Manager};
+
+use crate::{
+    cancel::CancelToken,
+    models::{IpcError, NetworkProxyConfig, PortalChange, PortalMode, PortalTargets},
+};
+
+use config::PortalConfig;
+use filing::FilingService;
+use stage::Stage;
+
+#[derive(Clone)]
+struct Preferences {
+    mode: PortalMode,
+    targets: PortalTargets,
+    include_web_tags: bool,
+    include_certificate: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            mode: PortalMode::default(),
+            targets: PortalTargets::default(),
+            include_web_tags: true,
+            include_certificate: true,
+        }
+    }
+}
+
+pub(crate) struct Portal {
+    pub config: Arc<PortalConfig>,
+    stage: Mutex<Stage>,
+    filing: Mutex<FilingService>,
+    #[cfg(windows)]
+    enrichment: Mutex<filing_enrichment::Enrichment>,
+    preferences: Mutex<Preferences>,
+    monitoring: AtomicBool,
+    window_cancel: Mutex<CancelToken>,
+}
+
+impl Portal {
+    pub fn new(
+        data_dir: PathBuf,
+        isolated: bool,
+        proxy: impl FnOnce() -> NetworkProxyConfig,
+    ) -> std::io::Result<Self> {
+        let config = PortalConfig::new(data_dir.clone(), isolated, proxy)?;
+        let temp = if config.mock.is_some() {
+            data_dir
+                .parent()
+                .expect("isolated smoke root")
+                .join("stage-temp")
+        } else {
+            std::env::temp_dir()
+        };
+        Ok(Self {
+            config,
+            stage: Mutex::new(Stage::new(temp)),
+            filing: Mutex::default(),
+            #[cfg(windows)]
+            enrichment: Mutex::default(),
+            preferences: Mutex::default(),
+            monitoring: AtomicBool::new(false),
+            window_cancel: Mutex::new(CancelToken::new()),
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn allocate_stage(&self) -> Result<PathBuf, IpcError> {
+        self.stage.lock().unwrap().reserve()
+    }
+
+    #[cfg(windows)]
+    pub fn download_quarantine(&self) -> Result<PathBuf, IpcError> {
+        self.stage.lock().unwrap().quarantine()
+    }
+
+    pub fn window_cancel(&self) -> CancelToken {
+        self.window_cancel.lock().unwrap().clone()
+    }
+
+    fn preferences(&self) -> Preferences {
+        self.preferences.lock().unwrap().clone()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn automatic_certificate_enabled(&self) -> bool {
+        self.preferences.lock().unwrap().include_certificate
+    }
+
+    pub fn settings(
+        &self,
+        mode: PortalMode,
+        targets: PortalTargets,
+        include_web_tags: bool,
+        include_certificate: bool,
+    ) {
+        *self.preferences.lock().unwrap() = Preferences {
+            mode,
+            targets,
+            include_web_tags,
+            include_certificate,
+        };
+    }
+}
+
+#[cfg(windows)]
+pub(crate) use runtime::finished;
+pub(crate) use runtime::{archive, archive_all, discard, monitor, on_ui, view, worker};
+
+pub(crate) fn close(app: &AppHandle) {
+    let Some(portal) = app.try_state::<Portal>() else {
+        return;
+    };
+    #[cfg(windows)]
+    let _ = lifecycle::sleep(app);
+    portal.window_cancel.lock().unwrap().cancel();
+    #[cfg(windows)]
+    portal.enrichment.lock().unwrap().clear();
+    portal.filing.lock().unwrap().clear();
+    portal.stage.lock().unwrap().close();
+    *portal.window_cancel.lock().unwrap() = CancelToken::new();
+}
+
+#[cfg(windows)]
+pub(crate) fn abandoned(app: &AppHandle, path: &Path) {
+    let portal = app.state::<Portal>();
+    if portal.stage.lock().unwrap().release(path) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+pub(crate) fn notify(app: &AppHandle, change: PortalChange) {
+    let _ = app.emit_to(
+        EventTarget::webview_window("main"),
+        "portal-changed",
+        change,
+    );
+}

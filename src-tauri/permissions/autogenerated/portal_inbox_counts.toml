@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-inbox-counts"
+description = "Enables the portal_inbox_counts command without any pre-configured scope."
+commands.allow = ["portal_inbox_counts"]
+
+[[permission]]
+identifier = "deny-portal-inbox-counts"
+description = "Denies the portal_inbox_counts command without any pre-configured scope."
+commands.deny = ["portal_inbox_counts"]

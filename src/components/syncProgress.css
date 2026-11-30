@@ -1,0 +1,13 @@
+/* 职责：定义同步不确定进度的克制动画。 */
+/* 输入：同步进度条与系统减少动态效果偏好。 */
+/* 输出：进度未量化时往返移动的细条，减少动态效果时静止。 */
+@keyframes sync-progress-flow {
+  from { transform: translateX(0); }
+  to { transform: translateX(200%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-progress-flow {
+    animation: sync-progress-flow 1.4s ease-in-out infinite alternate;
+  }
+}

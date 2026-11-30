@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-forget"
+description = "Enables the portal_forget command without any pre-configured scope."
+commands.allow = ["portal_forget"]
+
+[[permission]]
+identifier = "deny-portal-forget"
+description = "Denies the portal_forget command without any pre-configured scope."
+commands.deny = ["portal_forget"]

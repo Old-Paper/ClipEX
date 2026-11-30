@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-billfish-import"
+description = "Enables the preview_billfish_import command without any pre-configured scope."
+commands.allow = ["preview_billfish_import"]
+
+[[permission]]
+identifier = "deny-preview-billfish-import"
+description = "Denies the preview_billfish_import command without any pre-configured scope."
+commands.deny = ["preview_billfish_import"]

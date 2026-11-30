@@ -1,0 +1,97 @@
+# 职责：声明 ClipEX Rust 主进程 crate 及其最小依赖集。
+# 输入：Tauri v2、rusqlite(bundled SQLite)、serde、ts-rs 等 crates.io 依赖。
+# 输出：clipex_lib 库与桌面可执行文件（产品可执行名由 tauri.conf.json 的 mainBinaryName 固定为 ClipEX）。
+[package]
+name = "clipex"
+version = "0.1.0-alpha.1"
+description = "ClipEX — 轻量本地素材管理器"
+authors = ["ClipEX contributors"]
+license = "MIT"
+edition = "2021"
+# The locked Tauri 2.12.7 toolchain requires Rust 1.90.
+rust-version = "1.90"
+
+[lib]
+name = "clipex_lib"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+serde_json_canonicalizer = "0.3"
+base64 = "0.22"
+crypto_secretbox = "0.1"
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "socks", "json"] }
+tokio = { version = "1", features = ["time", "net", "io-util", "macros", "rt", "sync", "fs"] }
+url = "2"
+zeroize = "1"
+subtle = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+rusqlite = { version = "0.32", features = ["bundled", "functions", "collation"] }
+unicode-normalization = "0.1"
+ts-rs = { version = "10", features = ["serde-compat"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+tempfile = "3"
+psd = "0.3"
+exr = { version = "1.74", default-features = false }
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[test]]
+name = "stage3_job"
+harness = false
+
+[[test]]
+name = "stage3_sync_engine"
+harness = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

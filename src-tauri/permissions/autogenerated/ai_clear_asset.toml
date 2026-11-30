@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-clear-asset"
+description = "Enables the ai_clear_asset command without any pre-configured scope."
+commands.allow = ["ai_clear_asset"]
+
+[[permission]]
+identifier = "deny-ai-clear-asset"
+description = "Denies the ai_clear_asset command without any pre-configured scope."
+commands.deny = ["ai_clear_asset"]

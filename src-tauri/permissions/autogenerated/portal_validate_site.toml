@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-validate-site"
+description = "Enables the portal_validate_site command without any pre-configured scope."
+commands.allow = ["portal_validate_site"]
+
+[[permission]]
+identifier = "deny-portal-validate-site"
+description = "Denies the portal_validate_site command without any pre-configured scope."
+commands.deny = ["portal_validate_site"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-open-youtube"
+description = "Enables the portal_open_youtube command without any pre-configured scope."
+commands.allow = ["portal_open_youtube"]
+
+[[permission]]
+identifier = "deny-portal-open-youtube"
+description = "Denies the portal_open_youtube command without any pre-configured scope."
+commands.deny = ["portal_open_youtube"]

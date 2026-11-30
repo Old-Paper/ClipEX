@@ -1,0 +1,53 @@
+// 职责：承载工具栏的独立轮询和全局短消息。
+// 输入：工具栏属性、设置状态、守护与同步服务。
+// 输出：工具栏、对应对话框及通知。
+import type { ComponentProps } from "react";
+import { X } from "lucide-react";
+import { Toolbar } from "./Toolbar";
+import { SettingsModal, type SettingsTab } from "./SettingsModal";
+import { SyncTrashGuardModal } from "./SyncTrashGuardModal";
+import { useGuard } from "../hooks/useGuard";
+import { useSync } from "../hooks/useSync";
+import { dismissNotice, useNotice } from "../lib/notice";
+
+export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, ...props }: Omit<ComponentProps<typeof Toolbar>, "guard" | "sync" | "syncError" | "syncProgress" | "onOpenSettings" | "onOpenAiSettings" | "onOpenSync"> & {
+  settingsTab: SettingsTab | null;
+  onOpenSettings: (tab: SettingsTab) => void;
+  onCloseSettings: () => void;
+}) {
+  // Polling updates the toolbar and dialog without re-rendering the asset grid.
+  const guard = useGuard();
+  const sync = useSync(props.lib.refreshLibrary);
+  return (
+    <>
+      <Toolbar {...props} guard={guard} sync={sync.status} syncError={sync.statusError} syncProgress={sync.progress}
+        onOpenSettings={() => onOpenSettings("performance")} onOpenAiSettings={() => onOpenSettings("ai")}
+        onOpenSync={() => onOpenSettings("sync")} />
+      {settingsTab && <SettingsModal status={guard} sync={sync} roots={props.lib.roots} mcpBatches={props.lib.mcpBatches}
+        initialTab={settingsTab} onClose={onCloseSettings} />}
+      {sync.trashModalOpen && <SyncTrashGuardModal onClose={sync.dismissTrashModal} />}
+    </>
+  );
+}
+
+export function NoticeBar({ inline }: { inline: boolean }) {
+  const notice = useNotice();
+  if (!notice) return null;
+  return (
+    <div
+      role="status"
+      className={`${inline ? "relative shrink-0 justify-center" : "fixed bottom-4 left-1/2 z-[90] max-w-[70vw] -translate-x-1/2 shadow-lg"} flex items-center gap-3 rounded-md px-3 py-2 text-[12px] ring-1 ${
+        notice.tone === "error"
+          ? "bg-[#2a1618] text-red-200 ring-red-500/30"
+          : notice.tone === "success"
+            ? "bg-emerald-950 text-emerald-100 ring-emerald-500/30"
+            : "bg-[#202024] text-zinc-200 ring-white/10"
+      }`}
+    >
+      <span className="break-all">{notice.text}</span>
+      <button type="button" aria-label="关闭提示" onClick={dismissNotice} className="text-zinc-500 hover:text-zinc-200">
+        <X size={13} />
+      </button>
+    </div>
+  );
+}

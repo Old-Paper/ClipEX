@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-directory-memory"
+description = "Enables the portal_directory_memory command without any pre-configured scope."
+commands.allow = ["portal_directory_memory"]
+
+[[permission]]
+identifier = "deny-portal-directory-memory"
+description = "Denies the portal_directory_memory command without any pre-configured scope."
+commands.deny = ["portal_directory_memory"]

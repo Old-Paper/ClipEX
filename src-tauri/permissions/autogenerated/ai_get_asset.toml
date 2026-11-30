@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-get-asset"
+description = "Enables the ai_get_asset command without any pre-configured scope."
+commands.allow = ["ai_get_asset"]
+
+[[permission]]
+identifier = "deny-ai-get-asset"
+description = "Denies the ai_get_asset command without any pre-configured scope."
+commands.deny = ["ai_get_asset"]

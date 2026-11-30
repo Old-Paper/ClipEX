@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-move-assets-recorded"
+description = "Enables the move_assets_recorded command without any pre-configured scope."
+commands.allow = ["move_assets_recorded"]
+
+[[permission]]
+identifier = "deny-move-assets-recorded"
+description = "Denies the move_assets_recorded command without any pre-configured scope."
+commands.deny = ["move_assets_recorded"]

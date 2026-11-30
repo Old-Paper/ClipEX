@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-assets-recorded"
+description = "Enables the edit_assets_recorded command without any pre-configured scope."
+commands.allow = ["edit_assets_recorded"]
+
+[[permission]]
+identifier = "deny-edit-assets-recorded"
+description = "Denies the edit_assets_recorded command without any pre-configured scope."
+commands.deny = ["edit_assets_recorded"]

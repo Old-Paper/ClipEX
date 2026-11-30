@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prepare-still-preview"
+description = "Enables the prepare_still_preview command without any pre-configured scope."
+commands.allow = ["prepare_still_preview"]
+
+[[permission]]
+identifier = "deny-prepare-still-preview"
+description = "Denies the prepare_still_preview command without any pre-configured scope."
+commands.deny = ["prepare_still_preview"]

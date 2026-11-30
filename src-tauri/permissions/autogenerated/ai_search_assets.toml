@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-search-assets"
+description = "Enables the ai_search_assets command without any pre-configured scope."
+commands.allow = ["ai_search_assets"]
+
+[[permission]]
+identifier = "deny-ai-search-assets"
+description = "Denies the ai_search_assets command without any pre-configured scope."
+commands.deny = ["ai_search_assets"]

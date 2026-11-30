@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ClipEX",
+  "mainBinaryName": "ClipEX",
+  "version": "0.1.0-alpha.1",
+  "identifier": "com.paperex.clipex",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "ClipEX",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 600,
+        "theme": "Dark",
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost http://127.0.0.1:*; media-src 'self' blob: asset: http://asset.localhost http://127.0.0.1:*; connect-src ipc: http://ipc.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": ["$APPLOCALDATA/thumbs/**"],
+          "deny": [
+            "$APPLOCALDATA/*.db",
+            "$APPLOCALDATA/*.db-wal",
+            "$APPLOCALDATA/*.db-shm",
+            "$APPLOCALDATA/*.db-journal",
+            "$APPLOCALDATA/device_id",
+            "$APPLOCALDATA/*.json",
+            "$APPLOCALDATA/sync/**",
+            "$APPLOCALDATA/*.conf",
+            "$APPLOCALDATA/ai_provider_key.dpapi",
+            "**/clipex_ai_stage/**",
+            "$APPLOCALDATA/EBWebView/**",
+            "$APPLOCALDATA/portal_webview/**",
+            "**/.clipex_trash",
+            "**/.clipex_trash/**"
+          ]
+        }
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
