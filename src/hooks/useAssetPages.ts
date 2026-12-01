@@ -4,6 +4,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { errorText, listAssetCards } from "../api/ipc";
 import { PAGE_SIZE } from "../lib/media";
+import { applyCardPatches, mergeCardPatches, planMediaUpdates, type CardPatch } from "../lib/mediaMetadataUpdates";
 import { collectSelectionIds } from "../lib/selection";
 import { isSearchTicketCurrent } from "../lib/searchMode";
 import { isCurrentScope, type ScopeReader } from "../lib/workspaceTabs";
@@ -12,9 +13,10 @@ import type { AiSearchHit } from "../types/generated/AiSearchHit";
 import type { AssetCardPage } from "../types/generated/AssetCardPage";
 import type { AssetCardQuery } from "../types/generated/AssetCardQuery";
 import type { AssetCardView } from "../types/generated/AssetCardView";
+import type { MediaMetadataUpdate } from "../types/generated/MediaMetadataUpdate";
+import { useMediaMetadataUpdates } from "./useMediaMetadataUpdates";
 
 export type CardFilters = Omit<AssetCardQuery, "offset" | "limit">;
-type MetadataPatch = Partial<Pick<AssetCardView, "has_note" | "rating" | "file_name">>;
 export type CardPageLoader = (query: AssetCardQuery) => Promise<{
   page: AssetCardPage;
   reasons?: readonly AiSearchHit[];
@@ -33,13 +35,14 @@ export interface AssetPages {
   epoch: number;
   loadMore: () => void;
   collectIds: (active: () => boolean) => Promise<Set<string> | null>;
-  patch: (ids: readonly string[], patch: MetadataPatch) => void;
+  patch: (ids: readonly string[], patch: CardPatch) => void;
   reconcile: () => void;
 }
 
 export function useAssetPages(
   filters: CardFilters, reloadToken: number, scopeEpoch: number, readScope: ScopeReader, enabled: boolean,
   loadPage: CardPageLoader = loadCards, searchRevision = 0, readSearchRevision?: () => number,
+  quietRevision = 0,
 ): AssetPages {
   const [items, setItems] = useState<AssetCardView[]>([]);
   const [reasons, setReasons] = useState(NO_REASONS);
@@ -54,19 +57,25 @@ export function useAssetPages(
   const nextOffset = useRef(0);
   const totalRef = useRef<number | null>(null);
   const query = useRef(filters);
+  const loaded = useRef<AssetCardView[]>([]);
+  const reconcileQueued = useRef(false);
   // Only patches newer than a page request can override that request. Keep no long-lived cache.
-  const pendingPatches = useRef(new Map<string, MetadataPatch>());
+  const pendingPatches = useRef<Map<string, CardPatch> | null>(null);
+  const currentQuery = useCallback(() => enabled && isCurrentScope(readScope, scopeEpoch)
+    && isSearchTicketCurrent({ revision: searchRevision, scopeEpoch },
+      { revision: readSearchRevision?.() ?? searchRevision, scopeEpoch }),
+  [enabled, readScope, scopeEpoch, searchRevision, readSearchRevision]);
 
-  const fetchPages = useCallback(async (offset: number, until: number, gen: number) => {
-    const valid = () => gen === generation.current && isCurrentScope(readScope, scopeEpoch)
-      && isSearchTicketCurrent({ revision: searchRevision, scopeEpoch },
-        { revision: readSearchRevision?.() ?? searchRevision, scopeEpoch });
-    if (!enabled || !valid()) return;
+  const fetchPages = useCallback(async function fetch(offset: number, until: number, gen: number, quiet = false) {
+    const valid = () => gen === generation.current && currentQuery();
+    if (!valid()) return;
     busy.current = true;
-    setLoading(true);
-    setError(null);
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     const conditions = query.current;
-    const patches = new Map<string, MetadataPatch>();
+    const patches = new Map<string, CardPatch>();
     pendingPatches.current = patches;
     let total = 0;
     let cursor = offset;
@@ -89,28 +98,30 @@ export function useAssetPages(
       setCompleted({ generation: gen, revision: searchRevision, conditions });
       if (offset === 0) setReasons(matches.size ? matches : NO_REASONS);
       else if (matches.size) setReasons((previous) => new Map([...previous, ...matches]));
-      setItems((previous) => {
-        const base = offset === 0 ? [] : previous;
-        const seen = new Set(base.map((card) => card.asset_id));
-        const next = fresh.filter((card) => {
-          if (seen.has(card.asset_id)) return false;
-          seen.add(card.asset_id);
-          return true;
-        });
-        return base.concat(next.map((card) => {
-          const patch = patches.get(card.asset_id);
-          return patch ? { ...card, ...patch } : card;
-        }));
+      const base = offset === 0 ? [] : loaded.current;
+      const seen = new Set(base.map((card) => card.asset_id));
+      const next = fresh.filter((card) => {
+        if (seen.has(card.asset_id)) return false;
+        seen.add(card.asset_id);
+        return true;
       });
+      loaded.current = base.concat(applyCardPatches(next, patches));
+      setItems(loaded.current);
+      if (quiet) setError(null);
     } catch (e) {
-      if (valid()) setError(errorText(e));
+      if (valid() && !quiet) setError(errorText(e));
     } finally {
       if (valid()) {
         busy.current = false;
-        setLoading(false);
+        pendingPatches.current = null;
+        if (!quiet) setLoading(false);
+        if (reconcileQueued.current) {
+          reconcileQueued.current = false;
+          void fetch(0, Math.max(PAGE_SIZE, nextOffset.current), gen, true);
+        }
       }
     }
-  }, [enabled, loadPage, readScope, scopeEpoch, searchRevision, readSearchRevision]);
+  }, [currentQuery, loadPage, searchRevision]);
 
   useLayoutEffect(() => {
     query.current = filters;
@@ -118,7 +129,10 @@ export function useAssetPages(
     cancelHover();
     nextOffset.current = 0;
     totalRef.current = null;
-    setItems([]);
+    loaded.current = [];
+    pendingPatches.current = null;
+    reconcileQueued.current = false;
+    setItems(loaded.current);
     setReasons(NO_REASONS);
     setTotal(null);
     setEpoch(gen);
@@ -147,21 +161,40 @@ export function useAssetPages(
     }, valid);
   }, [enabled, loadPage, readScope, scopeEpoch, searchRevision, readSearchRevision]);
 
-  const patch = useCallback((ids: readonly string[], change: MetadataPatch) => {
-    if (!isCurrentScope(readScope, scopeEpoch)) return;
-    const keys = new Set(ids);
-    if (busy.current) {
-      const patches = pendingPatches.current;
-      for (const id of keys) patches.set(id, { ...patches.get(id), ...change });
-    }
-    setItems((list) => list.map((card) => keys.has(card.asset_id) ? { ...card, ...change } : card));
-  }, [readScope, scopeEpoch]);
+  const applyPatches = useCallback((changes: ReadonlyMap<string, CardPatch>) => {
+    if (pendingPatches.current) mergeCardPatches(pendingPatches.current, changes);
+    const next = applyCardPatches(loaded.current, changes);
+    if (next === loaded.current) return;
+    loaded.current = next;
+    setItems(next);
+  }, []);
 
-  // Keep the loaded depth and the grid epoch for edits that change filter membership.
+  const patch = useCallback((ids: readonly string[], change: CardPatch) => {
+    if (currentQuery()) applyPatches(new Map(ids.map((id) => [id, change])));
+  }, [applyPatches, currentQuery]);
+
+  // Keep loaded depth and the visible grid epoch. Queue one replay behind an in-flight page.
   const reconcile = useCallback(() => {
-    if (!isCurrentScope(readScope, scopeEpoch)) return;
-    void fetchPages(0, Math.max(PAGE_SIZE, nextOffset.current), ++generation.current);
-  }, [fetchPages, readScope, scopeEpoch]);
+    if (!currentQuery()) return;
+    if (busy.current) reconcileQueued.current = true;
+    else void fetchPages(0, Math.max(PAGE_SIZE, nextOffset.current), generation.current, true);
+  }, [currentQuery, fetchPages]);
+
+  const appliedQuietRevision = useRef(quietRevision);
+  useLayoutEffect(() => {
+    if (quietRevision === appliedQuietRevision.current) return;
+    appliedQuietRevision.current = quietRevision;
+    reconcile();
+  }, [quietRevision, reconcile]);
+
+  const receiveMediaUpdates = useCallback((updates: MediaMetadataUpdate[]) => {
+    if (!currentQuery()) return;
+    const ids = new Set(loaded.current.map((card) => card.asset_id));
+    const { patches, reconcile: missing } = planMediaUpdates(query.current, ids, updates);
+    if (patches.size) applyPatches(patches);
+    if (missing) reconcile();
+  }, [applyPatches, currentQuery, reconcile]);
+  useMediaMetadataUpdates(enabled, receiveMediaUpdates);
 
   if (displayEpoch !== scopeEpoch) {
     return { items: [], reasons: NO_REASONS, total: null, loading: enabled, error: null, hasMore: false, currentResult: false, epoch, loadMore, collectIds, patch, reconcile };

@@ -16,12 +16,13 @@ import { GuardStatusDetails } from "./GuardStatusView";
 import { NetworkProxySettingsTab } from "./NetworkProxySettingsTab";
 import { PreviewSettingsTab } from "./PreviewSettingsTab";
 import { SyncSettingsTab } from "./SyncSettingsTab";
+import { UpdateSettingsTab } from "../update/UpdateSettingsTab";
 
 const McpSettingsTab = lazy(() => import("../mcp/McpSettingsTab").then((module) => ({ default: module.McpSettingsTab })));
 
 const tabs = [
   ["performance", "性能与避让"], ["network", "网络代理"], ["sync", "谷歌云盘同步"],
-  ["preview", "预览"], ["ai", "AI 识图听音"], ["mcp", "MCP 接入"],
+  ["preview", "预览"], ["ai", "AI 识图听音"], ["mcp", "MCP 接入"], ["update", "关于 / 更新"],
 ] as const;
 const tiers: [MemoryTier, string][] = [["one_gib", "1 GiB"], ["two_gib", "2 GiB"], ["unlimited", "不限制"]];
 const inputClass = "h-8 rounded border border-white/10 bg-[#18181b] px-2.5 text-zinc-100 outline-none focus:border-sky-500/60";
@@ -264,6 +265,9 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
         {tab === "mcp" && <Suspense fallback={<p role="status" className="p-5">正在加载 MCP 设置…</p>}>
           <McpSettingsTab batches={mcpBatches} />
         </Suspense>}
+      </section>
+      <section role="tabpanel" id="settings-panel-update" aria-labelledby="settings-tab-update" hidden={tab !== "update"}>
+        {tab === "update" && <UpdateSettingsTab />}
       </section>
     </dialog>
   );

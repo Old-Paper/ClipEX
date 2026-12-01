@@ -9,6 +9,7 @@ import { SyncTrashGuardModal } from "./SyncTrashGuardModal";
 import { useGuard } from "../hooks/useGuard";
 import { useSync } from "../hooks/useSync";
 import { dismissNotice, useNotice } from "../lib/notice";
+import { UpdateProvider } from "../update/UpdateProvider";
 
 export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, onReopenOnboarding, ...props }: Omit<ComponentProps<typeof Toolbar>, "guard" | "sync" | "syncError" | "syncProgress" | "onOpenSettings" | "onOpenAiSettings" | "onOpenSync"> & {
   settingsTab: SettingsTab | null;
@@ -20,14 +21,14 @@ export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, o
   const guard = useGuard();
   const sync = useSync(props.lib.refreshLibrary);
   return (
-    <>
+    <UpdateProvider>
       <Toolbar {...props} guard={guard} sync={sync.status} syncError={sync.statusError} syncProgress={sync.progress}
         onOpenSettings={() => onOpenSettings("performance")} onOpenAiSettings={() => onOpenSettings("ai")}
         onOpenSync={() => onOpenSettings("sync")} />
       {settingsTab && <SettingsModal status={guard} sync={sync} roots={props.lib.roots} mcpBatches={props.lib.mcpBatches}
         initialTab={settingsTab} onClose={onCloseSettings} onReopenOnboarding={onReopenOnboarding} />}
       {sync.trashModalOpen && <SyncTrashGuardModal onClose={sync.dismissTrashModal} />}
-    </>
+    </UpdateProvider>
   );
 }
 

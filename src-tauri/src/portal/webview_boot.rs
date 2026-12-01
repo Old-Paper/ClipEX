@@ -125,6 +125,7 @@ fn load_script(native: Native, ctx: Context) -> Result<(), PortalDiagnostic> {
         return Ok(());
     }
     let view = native.view.clone();
+    let probe = crate::portal::sniffer::native::script(&native.sniffer_token);
     let previous = STARTUP.with_borrow_mut(|pending| pending.replace((generation, native)));
     drop(previous);
     let callback =
@@ -151,7 +152,7 @@ fn load_script(native: Native, ctx: Context) -> Result<(), PortalDiagnostic> {
             lifecycle::ready(&ctx, outcome);
             Ok(())
         }));
-    let script: Vec<u16> = CLEANUP.encode_utf16().chain([0]).collect();
+    let script: Vec<u16> = format!("{CLEANUP};\n{probe}").encode_utf16().chain([0]).collect();
     if let Err(error) =
         unsafe { view.AddScriptToExecuteOnDocumentCreated(PCWSTR(script.as_ptr()), &callback) }
     {

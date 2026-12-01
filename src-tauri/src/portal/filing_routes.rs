@@ -16,6 +16,8 @@ pub(crate) struct ArchiveOptions {
     pub use_default: bool,
 }
 
+pub(in crate::portal) type FiledMedia = (String, Option<String>, std::path::PathBuf);
+
 impl FilingService {
     pub fn archive(
         &mut self,
@@ -41,7 +43,7 @@ impl FilingService {
             },
             portal_cancel,
         )
-        .map(|(asset, _)| asset)
+        .map(|(asset, _, _)| asset)
     }
 
     pub fn archive_remembered(
@@ -59,7 +61,7 @@ impl FilingService {
             },
             &CancelToken::new(),
         )
-        .map(|(asset, _)| asset)
+        .map(|(asset, _, _)| asset)
     }
 
     pub fn archive_default(
@@ -70,7 +72,7 @@ impl FilingService {
         cancel: &CancelToken,
     ) -> Result<String, IpcError> {
         self.archive_default_options(s, id, root_id, (true, true), true, cancel)
-            .map(|(asset, _)| asset)
+            .map(|(asset, _, _)| asset)
     }
 
     pub(crate) fn archive_default_options(
@@ -81,7 +83,7 @@ impl FilingService {
         fields: (bool, bool),
         silent: bool,
         cancel: &CancelToken,
-    ) -> Result<(String, Option<String>), IpcError> {
+    ) -> Result<FiledMedia, IpcError> {
         let item = self.queue[self.position(id)?].view.clone();
         let media = self.queue[self.position(id)?].pixabay_download.clone();
         let outcome = self.archive_options(
@@ -117,7 +119,7 @@ impl FilingService {
         request: PortalArchiveRequest,
         options: ArchiveOptions,
         cancel: &CancelToken,
-    ) -> Result<(String, Option<String>), IpcError> {
+    ) -> Result<FiledMedia, IpcError> {
         let pos = self.position(&request.id)?;
         let pending = &self.queue[pos];
         let root_id = request.destination.root_id.clone();

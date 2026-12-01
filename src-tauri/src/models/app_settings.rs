@@ -21,9 +21,22 @@ pub struct AppSettings {
     pub extra_editor_processes: Vec<String>,
     pub sync: SyncConfig,
     pub network_proxy: Option<NetworkProxyConfig>,
+    #[serde(default = "update_enabled")]
+    pub auto_check_updates: bool,
+    #[serde(default = "update_enabled")]
+    pub include_prerelease_updates: bool,
+    #[serde(default)]
+    pub ignored_update_version: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub last_update_check_ts: Option<i64>,
     #[serde(flatten)]
     #[ts(skip)]
     pub extra: ExtraJson,
+}
+
+fn update_enabled() -> bool {
+    true
 }
 
 /// Explicit onboarding choices. Omit the entire IPC argument to keep current settings.
@@ -49,6 +62,10 @@ impl Default for AppSettings {
             extra_editor_processes: Vec::new(),
             sync: SyncConfig::default(),
             network_proxy: None,
+            auto_check_updates: update_enabled(),
+            include_prerelease_updates: update_enabled(),
+            ignored_update_version: None,
+            last_update_check_ts: None,
             extra: ExtraJson::new(),
         }
     }

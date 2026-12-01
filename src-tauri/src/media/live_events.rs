@@ -1,0 +1,56 @@
+// 职责：将已提交的媒体元数据按 ID 合并后发送到主窗口。
+// 输入：单文件索引工作线程的提交结果。
+// 输出：不含绝对路径的主窗口批量事件。
+use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use ts_rs::TS;
+
+use crate::models::{MediaType, ThumbStatus};
+
+#[derive(Clone, Serialize, TS)]
+pub(crate) struct MediaMetadataUpdate {
+    pub asset_id: String,
+    pub root_id: String,
+    pub rel_path: String,
+    pub media_type: MediaType,
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<i64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub thumb_status: ThumbStatus,
+    pub thumb_rel_path: Option<String>,
+    #[ts(type = "number")]
+    pub indexed_at: i64,
+    pub inserted: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Updates(Mutex<BTreeMap<String, MediaMetadataUpdate>>);
+
+pub(super) fn publish(app: &AppHandle, update: MediaMetadataUpdate) {
+    let service = app.state::<super::live_queue::LiveMedia>();
+    let mut updates = service.updates.0.lock().unwrap();
+    let start = updates.is_empty();
+    let mut update = update;
+    update.inserted |= updates
+        .get(&update.asset_id)
+        .is_some_and(|old| old.inserted);
+    updates.insert(update.asset_id.clone(), update);
+    if start {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let service = app.state::<super::live_queue::LiveMedia>();
+            let batch = std::mem::take(&mut *service.updates.0.lock().unwrap());
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.emit_to(
+                    tauri::EventTarget::webview_window("main"),
+                    "media-metadata-updated",
+                    batch.into_values().collect::<Vec<_>>(),
+                );
+            }
+        });
+    }
+}

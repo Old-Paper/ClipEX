@@ -99,6 +99,11 @@ pub(super) fn prepend(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErro
             "报告外部文件拖入结果。",
             "Rust 拖入 IPC 契约。",
         ),
+        (
+            "MediaMetadataUpdate",
+            "更新单条素材媒体元数据。",
+            "Rust 主窗口事件契约。",
+        ),
     ] {
         let path = out_dir.join(format!("{name}.ts"));
         let mut generated = std::fs::read_to_string(&path)?;

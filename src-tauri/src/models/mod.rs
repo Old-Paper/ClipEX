@@ -20,6 +20,8 @@ mod metadata;
 mod network_proxy;
 mod portal;
 mod rights;
+mod sniffer;
+pub use sniffer::{SnifferDownloadRequest, SnifferItem, SnifferKind, SnifferPage};
 mod sync;
 
 pub use ai::*;

@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     fingerprint::Stamp,
-    ignore_rules::{ignored_name_for_scan, is_ignored_path},
+    ignore_rules::{ignored_name_for_scan, ignored_path_for_scan, is_ignored_path},
     paths::{is_reparse_point, path_key, resolve_current_file},
 };
 
@@ -64,7 +64,11 @@ pub(super) fn walk(
                 continue;
             };
             if is_reparse_point(&meta)
-                || ignore(&item.file_name().to_string_lossy(), &meta, ignore_sidecar_files)
+                || ignore(
+                    &item.file_name().to_string_lossy(),
+                    &meta,
+                    ignore_sidecar_files,
+                )
             {
                 continue;
             }
@@ -83,7 +87,11 @@ pub(super) fn walk(
     Ok((files, deferred))
 }
 
-fn observe(root: &Path, path: &Path, meta: &fs::Metadata) -> Result<Observation, IpcError> {
+pub(super) fn observe(
+    root: &Path,
+    path: &Path,
+    meta: &fs::Metadata,
+) -> Result<Observation, IpcError> {
     let invalid = || IpcError::new("invalid_path", "Unrepresentable file path");
     let rel = path.strip_prefix(root).map_err(|_| invalid())?;
     let canonical = resolve_current_file(root, rel)?;
@@ -113,7 +121,7 @@ fn observe(root: &Path, path: &Path, meta: &fs::Metadata) -> Result<Observation,
     })
 }
 
-fn ignore(name: &str, meta: &fs::Metadata, ignore_sidecar_files: bool) -> bool {
+pub(super) fn ignore(name: &str, meta: &fs::Metadata, ignore_sidecar_files: bool) -> bool {
     let junk = [
         "thumbs.db",
         "desktop.ini",
@@ -131,4 +139,31 @@ fn ignore(name: &str, meta: &fs::Metadata, ignore_sidecar_files: bool) -> bool {
     }
     ignored_name_for_scan(name, meta.is_dir(), ignore_sidecar_files)
         || junk.iter().any(|item| name.eq_ignore_ascii_case(item))
+}
+
+pub(super) fn ignore_live_path(path: &Path, ignore_sidecars: bool) -> bool {
+    ignored_path_for_scan(path, false, ignore_sidecars)
+        || path.components().any(|part| {
+            let part = part.as_os_str().to_string_lossy();
+            part.eq_ignore_ascii_case(crate::folders::TRASH_DIR)
+                || part.eq_ignore_ascii_case("$recycle.bin")
+                || part.eq_ignore_ascii_case("system volume information")
+                || part.to_ascii_lowercase().starts_with(".clipex-")
+        })
+}
+
+pub(super) fn pin_leaf(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        };
+        options
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(FILE_SHARE_READ);
+    }
+    options.open(path)
 }

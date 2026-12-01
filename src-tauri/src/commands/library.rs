@@ -30,12 +30,15 @@ pub(crate) fn run_blocking<T: Send + 'static>(
 #[tauri::command]
 pub async fn add_root(app: AppHandle, path: String) -> Result<RootInfo, IpcError> {
     let scope = app.asset_protocol_scope();
+    let handle = app.clone();
     run_blocking(app, move |s| {
-        serialized(s, || {
+        let result = serialized(s, || {
             let info = mount_root_locked(s, Path::new(&path))?;
             allow_root(&s.db, &s.data_dir, &info.root_id, &scope)?;
             Ok(info)
-        })
+        });
+        crate::media::live_queue::refresh_watches(&handle);
+        result
     })
     .await
 }
@@ -50,12 +53,15 @@ pub async fn remove_root(
         return Err(IpcError::new("forbidden", "只允许在主窗口取消挂载。"));
     }
     let scope = app.asset_protocol_scope();
+    let handle = app.clone();
     run_blocking(app, move |s| {
-        crate::folders::remove_root(s, &root_id, |path| {
+        let result = crate::folders::remove_root(s, &root_id, |path| {
             scope
                 .forbid_directory(path, true)
                 .map_err(|err| IpcError::new("scope_failed", err.to_string()))
-        })
+        });
+        crate::media::live_queue::refresh_watches(&handle);
+        result
     })
     .await
 }
@@ -80,12 +86,14 @@ pub async fn scan_root(
     force_rehash: bool,
 ) -> Result<ScanSummary, IpcError> {
     let scope = app.asset_protocol_scope();
+    let handle = app.clone();
     run_blocking(app, move |s| {
         let work = s.guard.begin_work()?;
         let summary = crate::media::scan_root(s, &root_id, force_rehash, &work.cancel)?;
         // Best effort: a root that was offline at startup becomes previewable after a
         // successful scan. Failure leaves the scope unchanged and does not void the scan.
         let _ = serialized(s, || allow_root(&s.db, &s.data_dir, &root_id, &scope));
+        crate::media::live_queue::refresh_watches(&handle);
         Ok(summary)
     })
     .await

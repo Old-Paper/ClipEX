@@ -22,7 +22,7 @@ pub(super) fn file_media(
     request: PortalArchiveRequest,
     options: ArchiveOptions,
     portal_cancel: &CancelToken,
-) -> Result<(String, Option<String>), IpcError> {
+) -> Result<super::routes::FiledMedia, IpcError> {
     let tags = archive_tags(request.tags)?;
     let id = uuid::Uuid::new_v4().to_string();
     let now = unix_ms();
@@ -82,7 +82,7 @@ pub(super) fn file_media(
             draft,
             tags,
         )?;
-        publication.commit();
+        let path = publication.commit();
         // Do not return a filing error after a durable commit: that would leave a retryable duplicate.
         let notice = memory.and_then(|(root, rel)| {
             let saved = DirectoryMemory::load(&s.data_dir).and_then(|mut saved| {
@@ -99,6 +99,7 @@ pub(super) fn file_media(
         Ok((
             id,
             notice.or_else(|| automatic.then(|| super::AUTO_CERTIFICATE_BOUND.into())),
+            path,
         ))
     })
 }

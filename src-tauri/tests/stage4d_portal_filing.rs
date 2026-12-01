@@ -82,7 +82,19 @@ fn certificate(filing: &mut FilingService, lib: &Library) -> Ingest {
 
 #[test]
 fn trusted_sites_have_stable_asset_keys_and_conservative_rights() {
-    assert_eq!(sites::builtins().len(), 7);
+    assert_eq!(sites::builtins().len(), 9);
+    for (id, url) in [
+        ("myinstants", "https://www.myinstants.com/en/index/us/"),
+        ("pinterest", "https://www.pinterest.com/"),
+    ] {
+        let site = sites::normalize_builtin(id).unwrap();
+        assert_eq!(site.url, url);
+        let view =
+            metadata::derive(&site, url, "sample.mp3", &PageMetadata::default(), false).unwrap();
+        assert_eq!(view.source_url, url);
+        assert_eq!(view.license_status, LicenseStatus::Unverified);
+        assert!(!view.has_certificate);
+    }
     for (site, url, id) in [
         ("pixabay", URL, "248192"),
         (

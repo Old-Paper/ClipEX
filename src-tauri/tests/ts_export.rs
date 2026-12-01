@@ -34,6 +34,9 @@ const EXPECTED: &[&str] = &[
     "MediaType",
     "ThumbStatus",
     "AppSettings",
+    "UpdateSettingsView",
+    "UpdateRelease",
+    "UpdateCheckResult",
     "OnboardingPreferences",
     "OnboardingStatus",
     "OnboardingEnvironment",
@@ -113,6 +116,11 @@ const EXPECTED: &[&str] = &[
     "PortalDirectoryMemory",
     "PortalInboxCount",
     "PortalChange",
+    "SnifferDownloadRequest",
+    "SnifferItem",
+    "SnifferKind",
+    "SnifferPage",
+    "MediaMetadataUpdate",
 ];
 
 #[test]

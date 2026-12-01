@@ -52,6 +52,8 @@ export function useLibrary() {
   const [feedback, setFeedback] = useState<Record<string, ScanFeedback>>({});
   const [lastScanRootId, setLastScanRootId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [portalRevision, setPortalRevision] = useState(0);
+  const [portalBrowseRevision, setPortalBrowseRevision] = useState(0);
   const scanBusy = useRef(false);
   const [changingRoots, setChangingRoots] = useState(false);
   const rootBusy = useRef(false);
@@ -106,6 +108,14 @@ export function useLibrary() {
     await Promise.all([refreshFolders(), refreshTags()]);
     setReloadToken((token) => token + 1);
   }, [refreshFolders, refreshTags]);
+  const refreshPortalArchive = useCallback(async (root: string) => {
+    clearPathCache();
+    const { activeRootId, crossSearch } = readScope();
+    setPortalRevision((revision) => revision + 1);
+    if (activeRootId === root || crossSearch) setPortalBrowseRevision((revision) => revision + 1);
+    await Promise.all([activeRootId === root ? refreshFolders() : undefined,
+      activeRootId === root || crossSearch ? refreshTags() : undefined]);
+  }, [readScope, refreshFolders, refreshTags]);
   const history = useUndoRedo(readScope, () => { void refreshLibrary(); });
   const mcpBatches = useMcpBatches(refreshLibrary, history, readScope);
 
@@ -254,7 +264,8 @@ export function useLibrary() {
     tags, refreshTags, backfillColors, backfillingColors,
     hasFilters: filters.hasContentFilters || crossSearch || folderRelPath !== null,
     clearFilters, scanning, feedback, lastScanRootId, reloadToken, scan, addFolder,
-    refreshFolders, refreshLibrary, importDrop, mcpBatches, history, mountForOnboarding, scanAfterOnboarding,
+    refreshFolders, refreshLibrary, refreshPortalArchive, portalRevision, portalBrowseRevision,
+    importDrop, mcpBatches, history, mountForOnboarding, scanAfterOnboarding,
   };
 }
 

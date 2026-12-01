@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import type { MouseEventHandler, ReactNode } from "react";
 import { AiQueueBadge } from "../ai/AiQueueBadge";
+import { UpdateBadge } from "../update/UpdatePopover";
 import { searchKey } from "../lib/searchMode";
 import { AiSemanticButton, runAiSearch } from "../ai/AiSearchPanel";
 import type { AiSearch } from "../ai/useAiSearch";
@@ -137,6 +138,7 @@ export function Toolbar({ lib, semanticSearch, browsePreferences, onBrowsePrefer
         <GuardBadge status={guard} />
         <AiQueueBadge root={lib.activeRoot} roots={lib.roots} scopeEpoch={lib.scopeEpoch} readScope={lib.readScope} />
         <SyncStatusBadge status={sync} progress={syncProgress} error={syncError} onOpen={onOpenSync} />
+        <UpdateBadge />
         <button
           type="button"
           onClick={onOpenSettings}

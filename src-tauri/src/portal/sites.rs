@@ -7,7 +7,7 @@ use super::url_policy;
 use crate::models::{IpcError, PortalSite};
 
 const PIXABAY_ZH: &str = "https://pixabay.com/zh/";
-const BUILTINS: [(&str, &str, &str); 7] = [
+const BUILTINS: [(&str, &str, &str); 9] = [
     ("pixabay", "Pixabay", "https://pixabay.com/"),
     ("pexels", "Pexels", "https://www.pexels.com/"),
     ("mixkit", "Mixkit", "https://mixkit.co/"),
@@ -15,6 +15,8 @@ const BUILTINS: [(&str, &str, &str); 7] = [
     ("freepd", "FreePD", "https://freepd.com/"),
     ("unsplash", "Unsplash", "https://unsplash.com/"),
     ("openverse", "Openverse", "https://openverse.org/"),
+    ("myinstants", "MyInstants", "https://www.myinstants.com/en/index/us/"),
+    ("pinterest", "Pinterest", "https://www.pinterest.com/"),
 ];
 
 pub fn builtins() -> Vec<PortalSite> {

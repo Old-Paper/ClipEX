@@ -64,13 +64,7 @@ jobs:
           & (Join-Path $ffmpegBin 'ffprobe.exe') -version
           $ffmpegBin >> $env:GITHUB_PATH
 
-          $rcloneArchive = Join-Path $tools 'rclone.zip'
-          Invoke-WebRequest -Uri 'https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-windows-amd64.zip' -OutFile $rcloneArchive
-          if ((Get-FileHash $rcloneArchive).Hash -ne '8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc') {
-            throw 'Rclone archive SHA-256 mismatch'
-          }
-          Expand-Archive -LiteralPath $rcloneArchive -DestinationPath $tools
-          $rclone = Join-Path $tools 'rclone-v1.76.0-windows-amd64/rclone.exe'
+          $rclone = & ./scripts/stage-release-rclone.ps1 -DestinationDirectory (Join-Path $tools 'rclone')
           & $rclone version
           "CLIPEX_TEST_RCLONE=$rclone" >> $env:GITHUB_ENV
       - name: Normalize the temporary directory
@@ -147,12 +141,15 @@ jobs:
           rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
           rustup default stable-x86_64-pc-windows-msvc
       - run: npm ci
+      - name: Stage pinned Rclone sidecar
+        run: ./scripts/stage-release-rclone.ps1
       - name: Build NSIS installer
-        run: npm run tauri -- build --ci --no-sign --bundles nsis -- --locked
-      - name: Collect Windows assets
+        run: npm run tauri -- build --config src-tauri/tauri.release.conf.json --ci --no-sign --bundles nsis -- --locked
+      - name: Verify and collect Windows assets
         run: |
           $installer = @(Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
           if ($installer.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          & ./scripts/assert-nsis-rclone.ps1 -Installer $installer[0].FullName
           New-Item -ItemType Directory -Path 'artifacts' | Out-Null
           Copy-Item -LiteralPath $installer[0].FullName -Destination 'artifacts/'
           Copy-Item -LiteralPath 'src-tauri/target/release/ClipEX.exe' -Destination 'artifacts/ClipEX.exe'
@@ -208,4 +205,4 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" ./*-setup.exe ./ClipEX.exe ./SHA256SUMS.txt \
             --verify-tag --draft --prerelease --latest=false --title "ClipEX $RELEASE_TAG" \
-            --notes 'Unsigned Windows x64 preview. FFmpeg, FFprobe and Rclone are not bundled. Review before publication.'
+            --notes 'Unsigned Windows x64 preview. The NSIS installer bundles Rclone; the standalone EXE does not. Neither bundles FFmpeg or FFprobe. Review before publication.'

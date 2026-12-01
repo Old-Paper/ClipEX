@@ -16,6 +16,7 @@ use std::path::Path;
 use crate::cancel::CancelToken;
 use crate::models::{MediaType, ThumbStatus};
 
+pub(super) use audio::MAX_WAVEFORM_SECONDS;
 pub(crate) use process::{run as run_tool, MediaTools};
 pub(crate) use video::{input_args, local_file_arg};
 

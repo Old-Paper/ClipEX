@@ -9,4 +9,4 @@ import type { SyncConfig } from "./SyncConfig";
 /**
  * 应用设置。缺失字段取兼容默认值。
  */
-export type AppSettings = { memory_tier: MemoryTier, blacklist_processes: Array<string>, idle_secs: number, close_to_tray: boolean, onboarding_completed: boolean, ignore_sidecar_files: boolean, extra_editor_processes: Array<string>, sync: SyncConfig, network_proxy: NetworkProxyConfig | null, };
+export type AppSettings = { memory_tier: MemoryTier, blacklist_processes: Array<string>, idle_secs: number, close_to_tray: boolean, onboarding_completed: boolean, ignore_sidecar_files: boolean, extra_editor_processes: Array<string>, sync: SyncConfig, network_proxy: NetworkProxyConfig | null, auto_check_updates: boolean, include_prerelease_updates: boolean, ignored_update_version: string | null, last_update_check_ts: number | null, };

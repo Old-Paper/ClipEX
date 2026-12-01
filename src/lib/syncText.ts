@@ -35,9 +35,20 @@ export const syncPhaseText: Record<SyncPhase, string> = {
 
 const manualProxyError = "手动代理地址无效。请输入带主机和端口的 HTTP(S) 或 SOCKS5(H) 地址（例如 http://127.0.0.1:7890），不要包含账号、密码、路径或查询参数。";
 export const REMOTE_ROOT_TRASHED = "remote_root_trashed";
+export const REMOTE_ROOT_MISSING = "remote_root_missing";
+const remoteMissingTitle = "无法访问云端备份目录。";
+// Only exact current headings are recognized; older or unknown text gets generic guidance.
+const remoteMissingTitles = new Set([
+  "无法访问云端备份目录（使用了已保存的目录绑定）。",
+  "无法访问云端备份目录（本次按名称查找或创建）。",
+]);
+const remoteMissingGuidance = [
+  "1. 检查回收站：用已连接的 Google 账号在 Drive 网页按原备份名称查找，确认目录是否改名，或目录及其上级是否在回收站；如在，请还原后重试。",
+  "2. 检查应用权限：网页能看到的目录，ClipEX 也可能因 drive.file 仅允许访问已向应用授权的项而看不到。不要手动新建同名目录；只有打算从头备份时，才在同步设置中换用新名称，由 ClipEX 创建并绑定。",
+].join("\n");
 const errors = new Map<string, string>(Object.entries({
-  [REMOTE_ROOT_TRASHED]: "云端备份目录已被移入 Google Drive 回收站，已中止同步以防数据在 30 天后被永久清空。请先在 Google Drive 网页版「回收站」中右键还原该文件夹后再重试。",
-  remote_root_missing: "无法找到或访问云端备份目录或其上级目录。请确认授权；若目录已永久删除，请在同步设置中更改备份目录名称以重新选择或创建目录。",
+  [REMOTE_ROOT_TRASHED]: "云端备份目录或其某个上级目录在 Google Drive 回收站中，已中止同步。请在 Google Drive 网页版「回收站」还原被移入回收站的目录后重试；回收站内的内容将在 30 天后被永久删除。",
+  [REMOTE_ROOT_MISSING]: remoteMissingTitle,
   guard_paused: "资源守护已拦截同步：剪辑软件正在运行，或内存压力触发了降载。请退出避让软件或等待内存压力解除后重试。",
   rclone_missing: "未检测到 rclone.exe。请将它放入应用 sidecar/ 目录，或加入系统 PATH 后重启应用。",
   bisync_review_required: "双向同步工作状态尚未初始化或需要复核。请先人工核验两端列表并试运行；ClipEX 不会自动执行强制 resync。",
@@ -142,6 +153,11 @@ function allowedErrorCode(error: unknown): string | null {
 
 export function syncErrorText(error: unknown): string {
   const code = allowedErrorCode(error);
+  if (code === REMOTE_ROOT_MISSING) {
+    const message = typeof error === "object" && error !== null && "message" in error ? error.message : null;
+    const title = typeof message === "string" && remoteMissingTitles.has(message) ? message : remoteMissingTitle;
+    return `${title} Drive 返回 404：当前授权无法访问，或目录不存在。\n${remoteMissingGuidance}`;
+  }
   return (code && errors.get(code)) || "操作未完成。请核对连接、同步目录及代理设置后重试。";
 }
 

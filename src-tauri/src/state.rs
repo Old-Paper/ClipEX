@@ -107,7 +107,7 @@ impl AppState {
     }
 
     pub fn update_settings(&self, requested: AppSettings) -> Result<AppSettings, IpcError> {
-        // Writers serialize replacement; never accept changes to the deferred sync fields.
+        // Writers serialize replacement; sync and update fields have dedicated mutators.
         let mut settings = self.settings.write().unwrap();
         let mut next = settings.clone();
         next.memory_tier = requested.memory_tier;

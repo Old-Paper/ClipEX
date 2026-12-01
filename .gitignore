@@ -62,6 +62,7 @@ portal_webview/
 sidecar/*.exe
 /sidecar/
 /src-tauri/sidecar/
+/src-tauri/release-sidecar/
 /src-tauri/binaries/
 /artifacts/
 /release/

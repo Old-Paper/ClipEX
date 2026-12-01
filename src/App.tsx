@@ -71,7 +71,8 @@ export default function App() {
   const [expanded, setExpanded] = useSubfolderPreference(SUBFOLDERS_EXPANDED_KEY);
   const coverDrop = useCoverDrop(lib, !crossSearch && !trashOpen && site === null);
   const inboxFilters = useMemo(() => ({ root_id: rootId, folder_rel_path: INBOX_PATH, include_subfolders: false, media_type: null }), [rootId]);
-  const inboxPages = useAssetPages(inboxFilters, lib.reloadToken, scopeEpoch, readScope, inbox.open);
+  const inboxPages = useAssetPages(inboxFilters, lib.reloadToken, scopeEpoch, readScope, inbox.open,
+    undefined, undefined, undefined, lib.portalBrowseRevision);
   const browseSelection = useAssetSelection(pages);
   const inboxSelection = useAssetSelection(inboxPages);
   const browseEdits = useAssetEdits(pages, filters, lib.refreshTags, scopeEpoch, readScope, lib.history);
@@ -256,7 +257,7 @@ export default function App() {
             thumbsRoot={lib.thumbsRoot}
             selectedIds={idList}
             tags={lib.tags}
-            reloadToken={lib.reloadToken + detailVersion}
+            reloadToken={lib.reloadToken + lib.portalBrowseRevision + detailVersion}
             onCancelMulti={cancelMulti}
             onColor={lib.setColorLab}
             noteFocus={noteFocus}

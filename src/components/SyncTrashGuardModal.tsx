@@ -32,7 +32,7 @@ export function SyncTrashGuardModal({ onClose }: { onClose: () => void }) {
       <h2 id="sync-trash-title" className="font-semibold text-amber-300">云端备份目录在回收站</h2>
       <div id="sync-trash-detail" className="mt-3 space-y-2">
         <p>{syncErrorText({ code: REMOTE_ROOT_TRASHED })}</p>
-        <p>打开 Google Drive 左侧「回收站」 → 右键备份文件夹选择「还原」 → 返回 ClipEX 重试同步。</p>
+        <p>打开 Google Drive 左侧「回收站」 → 右键被移入回收站的目录选择「还原」 → 返回 ClipEX 重试同步。</p>
       </div>
       <div className="mt-4 flex justify-end">
         <button type="button" autoFocus onClick={onClose} className="rounded bg-amber-300 px-3 py-1.5 font-medium text-zinc-950 hover:bg-amber-200">

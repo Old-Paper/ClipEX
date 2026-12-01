@@ -3,7 +3,7 @@
 // 输出：同步设置页与中文操作反馈；仅在标签页打开时读取表单和归档。
 import { useEffect, useRef, useState } from "react";
 import { syncIsActive, type SyncControls } from "../hooks/useSync";
-import { maskedAccount, REMOTE_ROOT_TRASHED, syncErrorDetail, syncErrorText, syncPhaseText, syncStateText, syncTime } from "../lib/syncText";
+import { maskedAccount, REMOTE_ROOT_MISSING, REMOTE_ROOT_TRASHED, syncErrorDetail, syncErrorText, syncPhaseText, syncStateText, syncTime } from "../lib/syncText";
 import type { RootInfo } from "../types/generated/RootInfo";
 import type { SyncAction } from "../types/generated/SyncAction";
 import type { SyncConfigUpdate } from "../types/generated/SyncConfigUpdate";
@@ -96,7 +96,12 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
         {status?.rclone_available === false && <p className="text-zinc-500">请将 rclone.exe 放入应用 sidecar/ 目录，或加入系统 PATH 后重启应用。</p>}
         {statusError && <p role="alert" className="text-amber-300">读取同步状态失败，正在重试：{statusError}</p>}
         {sync.trashWarning && <p role="alert" className="rounded border border-amber-400/30 bg-amber-400/[0.08] p-2 font-medium text-amber-200">{syncErrorText({ code: REMOTE_ROOT_TRASHED })}</p>}
-        {((status?.last_error && status.last_error.code !== REMOTE_ROOT_TRASHED) || needsGuardNotice) && (
+        {status?.last_error?.code === REMOTE_ROOT_MISSING && (
+          <p role="alert" className="whitespace-pre-line rounded border border-amber-400/30 bg-amber-400/[0.08] p-2 text-amber-200">
+            {syncErrorDetail(status.last_error, status.last_error_phase)}
+          </p>
+        )}
+        {((status?.last_error && status.last_error.code !== REMOTE_ROOT_TRASHED && status.last_error.code !== REMOTE_ROOT_MISSING) || needsGuardNotice) && (
           <details className="rounded bg-amber-400/[0.07] px-2 py-1.5 text-amber-200">
             <summary className="cursor-pointer">{needsGuardNotice ? "查看守护暂停原因" : "查看最近一次同步错误"}</summary>
             <p className="mt-1">{status?.last_error ? syncErrorDetail(status.last_error, status.last_error_phase) : syncErrorText({ code: "guard_paused" })}</p>

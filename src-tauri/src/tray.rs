@@ -94,6 +94,9 @@ fn stop(app: &AppHandle) {
         state.sync.stop();
         state.guard.stop();
     }
+    if let Some(live) = app.try_state::<crate::media::live_queue::LiveMedia>() {
+        live.stop();
+    }
 }
 
 fn quit_app(app: &AppHandle) {

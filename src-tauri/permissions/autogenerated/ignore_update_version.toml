@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ignore-update-version"
+description = "Enables the ignore_update_version command without any pre-configured scope."
+commands.allow = ["ignore_update_version"]
+
+[[permission]]
+identifier = "deny-ignore-update-version"
+description = "Denies the ignore_update_version command without any pre-configured scope."
+commands.deny = ["ignore_update_version"]

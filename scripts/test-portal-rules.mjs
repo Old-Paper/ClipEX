@@ -119,8 +119,12 @@ test('Pixabay 英文根、中文及合法语言前缀共用素材编号和内容
   }
 });
 
-test('七站点入口与实际资产 ID', () => {
-  assert.deepEqual(sites.map(({ id, url }) => [id, url]), presets.map((preset) => preset.slice(0, 2)));
+test('九站点入口与已有认证站点的实际资产 ID', () => {
+  const shortcuts = [
+    ['myinstants', 'https://www.myinstants.com/en/index/us/'],
+    ['pinterest', 'https://www.pinterest.com/'],
+  ];
+  assert.deepEqual(sites.map(({ id, url }) => [id, url]), [...presets.map((preset) => preset.slice(0, 2)), ...shortcuts]);
   for (const [index, item] of siteMedia.entries()) {
     assert.equal(item.source_asset_id, presets[index][3], presets[index][0]);
     if (index !== 3 && index !== 6) assert.equal(item.license_status, 'royalty_free');

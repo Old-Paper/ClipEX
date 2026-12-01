@@ -103,11 +103,7 @@ impl DriveError {
         let (code, message) = match self {
             Self::RootTrashed => return IpcError::new(
                 "remote_root_trashed",
-                "云端备份目录已被移入 Google Drive 回收站，已中止同步以防数据在 30 天后被永久清空。请先在 Google Drive 网页版「回收站」中右键还原该文件夹后再重试。",
-            ),
-            Self::NotFound if matches!(step, DriveStep::Inspect) => return IpcError::new(
-                "remote_root_missing",
-                "无法找到或访问云端备份目录或其上级目录。请确认授权；若目录已永久删除，请在同步设置中更改备份目录名称以重新选择或创建目录。",
+                "云端备份目录或其某个上级目录在 Google Drive 回收站中，已中止同步。请在 Google Drive 网页版「回收站」还原被移入回收站的目录后重试；回收站内的内容将在 30 天后被永久删除。",
             ),
             Self::Cancelled => return IpcError::new("sync_cancelled", "同步已取消。"),
             Self::Proxy(error) => return proxy_error(error),
@@ -171,7 +167,7 @@ impl DriveError {
         let step = match step {
             DriveStep::List => "查找备份目录",
             DriveStep::Create => "创建备份目录",
-            DriveStep::Inspect => "核查备份目录及其上级目录",
+            DriveStep::Inspect => "核查备份目录",
         };
         IpcError::new(code, format!("{step}失败：{message}"))
     }

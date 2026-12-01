@@ -24,9 +24,11 @@ const INITIAL: PortalWorkspaceView = {
   diagnostic: null, guard_process: null, mode: "archive",
 };
 
-type PortalLibrary = Pick<Library, "rootsLoaded" | "rootId" | "scopeEpoch" | "readScope" | "reloadToken" | "refreshLibrary">;
+type PortalLibrary = Pick<Library, "rootsLoaded" | "rootId" | "scopeEpoch" | "readScope" | "reloadToken"
+  | "portalRevision" | "refreshPortalArchive">;
 
-export function usePortalWorkspace({ rootsLoaded, rootId, scopeEpoch, readScope, reloadToken, refreshLibrary }: PortalLibrary, counts: PortalInboxCount[] | null) {
+export function usePortalWorkspace(lib: PortalLibrary, counts: PortalInboxCount[] | null) {
+  const { rootsLoaded, rootId, scopeEpoch, readScope, reloadToken, portalRevision, refreshPortalArchive } = lib;
   const [presets, setPresets] = useState<PortalSite[]>([]);
   const [customSites, setCustomSites] = useState(readCustomSites);
   const [openTabIds, setOpenTabIds] = useState(readOpenTabs);
@@ -79,7 +81,7 @@ export function usePortalWorkspace({ rootsLoaded, rootId, scopeEpoch, readScope,
     const listener = portal.changed((change) => {
       if (!live) return;
       if (change.notice) notify(change.notice, change.asset_id ? "success" : "info");
-      if (change.root_id) void refreshLibrary().catch(report);
+      if (change.root_id) void refreshPortalArchive(change.root_id).catch(report);
       void refresh().catch(report);
     });
     void listener.then(() => { if (live) return refresh(); }).catch(report);
@@ -88,7 +90,7 @@ export function usePortalWorkspace({ rootsLoaded, rootId, scopeEpoch, readScope,
       stateRequest.current++;
       void listener.then((stop) => stop()).catch(() => {});
     };
-  }, [refresh, refreshLibrary]);
+  }, [refresh, refreshPortalArchive]);
 
   const routingRootId = rootId ?? (counts?.length === 1 ? counts[0].root_id : null);
   const effectiveTargets = useMemo((): PortalTargets => ({
@@ -104,21 +106,23 @@ export function usePortalWorkspace({ rootsLoaded, rootId, scopeEpoch, readScope,
   }, [rootsLoaded, mode, effectiveTargets, includeWebTags, includeCertificate, sequence, portalOpened]);
 
   const [snapshot, setMemory] = useState<{
-    rootId: string; epoch: number; revision: number; reloadToken: number; rows: PortalDirectoryMemory[] | null; error?: string;
+    rootId: string; epoch: number; revision: number; reloadToken: number; portalRevision: number;
+    rows: PortalDirectoryMemory[] | null; error?: string;
   } | null>(null);
   useEffect(() => {
     if (!portalOpened || !routingRootId) return;
     let live = true;
-    const key = { rootId: routingRootId, epoch: scopeEpoch, revision: memoryRevision, reloadToken };
+    const key = { rootId: routingRootId, epoch: scopeEpoch, revision: memoryRevision, reloadToken, portalRevision };
     void portal.directoryMemory(routingRootId).then((rows) => {
       if (live && readScope().scopeEpoch === scopeEpoch) setMemory({ ...key, rows });
     }).catch((error: unknown) => {
       if (live && readScope().scopeEpoch === scopeEpoch) setMemory({ ...key, rows: null, error: errorText(error) });
     });
     return () => { live = false; };
-  }, [portalOpened, routingRootId, scopeEpoch, memoryRevision, reloadToken, readScope]);
+  }, [portalOpened, routingRootId, scopeEpoch, memoryRevision, reloadToken, portalRevision, readScope]);
   const memoryCurrent = snapshot?.rootId === routingRootId && snapshot?.epoch === scopeEpoch
-    && snapshot.revision === memoryRevision && snapshot.reloadToken === reloadToken ? snapshot : null;
+    && snapshot.revision === memoryRevision && snapshot.reloadToken === reloadToken
+    && snapshot.portalRevision === portalRevision ? snapshot : null;
   const refreshMemory = () => reviseMemory((revision) => revision + 1);
 
   async function clearMemory(kind: PortalContentKind) {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-ignored-update-version"
+description = "Enables the clear_ignored_update_version command without any pre-configured scope."
+commands.allow = ["clear_ignored_update_version"]
+
+[[permission]]
+identifier = "deny-clear-ignored-update-version"
+description = "Denies the clear_ignored_update_version command without any pre-configured scope."
+commands.deny = ["clear_ignored_update_version"]

@@ -16,7 +16,7 @@ import type { Library } from "./useLibrary";
 
 export const INBOX_PATH = "未分类";
 
-export function useInboxCounts({ rootsLoaded, roots, reloadToken, scopeEpoch, readScope }: Library) {
+export function useInboxCounts({ rootsLoaded, roots, reloadToken, portalRevision, scopeEpoch, readScope }: Library) {
   const [snapshot, setSnapshot] = useState<PortalInboxCount[] | null>(null);
   useEffect(() => {
     if (!rootsLoaded) return;
@@ -30,7 +30,7 @@ export function useInboxCounts({ rootsLoaded, roots, reloadToken, scopeEpoch, re
       }
     });
     return () => { live = false; };
-  }, [rootsLoaded, roots, reloadToken, scopeEpoch, readScope]);
+  }, [rootsLoaded, roots, reloadToken, portalRevision, scopeEpoch, readScope]);
   return snapshot?.filter(({ root_id }) => roots.some((root) => root.root_id === root_id)) ?? null;
 }
 

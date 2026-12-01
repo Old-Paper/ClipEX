@@ -104,15 +104,14 @@ fn active_root(state: &AppState, targets: &PortalTargets) -> Result<String, IpcE
     Ok(only.root_id)
 }
 
-fn filed(
+pub(super) fn filed(
     app: &AppHandle,
     root_id: String,
     asset_id: String,
     notice: Option<String>,
-    _cancel: &crate::cancel::CancelToken,
+    path: std::path::PathBuf,
 ) {
-    #[cfg(windows)]
-    super::filing_enrichment::schedule(app, &asset_id, _cancel);
+    crate::media::live_queue::filed(app, path);
     notify(
         app,
         PortalChange {
@@ -146,9 +145,8 @@ pub(crate) fn finished(app: &AppHandle, download: FinishedDownload) {
                 let prefs = portal.preferences();
                 let mut change = PortalChange::default();
                 if matches!(prefs.mode, PortalMode::Silent) {
-                    let _foreground = super::filing_enrichment::foreground(&portal.enrichment);
                     let filed = active_root(&state, &prefs.targets).and_then(|root| {
-                        let (asset, notice) = filing.archive_default_options(
+                        let (asset, notice, path) = filing.archive_default_options(
                             &state,
                             &id,
                             &root,
@@ -156,11 +154,11 @@ pub(crate) fn finished(app: &AppHandle, download: FinishedDownload) {
                             true,
                             &cancel,
                         )?;
-                        Ok((root, asset, notice))
+                        Ok((root, asset, notice, path))
                     });
                     match filed {
-                        Ok((root, asset, notice)) => {
-                            super::filing_enrichment::schedule(&app, &asset, &cancel);
+                        Ok((root, asset, notice, path)) => {
+                            crate::media::live_queue::filed(&app, path);
                             change.root_id = Some(root);
                             change.asset_id = Some(asset);
                             change.notice = notice;
@@ -211,10 +209,8 @@ pub(crate) async fn archive(
     worker(app, move |app| {
         let portal = app.state::<Portal>();
         let state = app.state::<AppState>();
-        #[cfg(windows)]
-        let _foreground = super::filing_enrichment::foreground(&portal.enrichment);
         let root = request.destination.root_id.clone();
-        let (asset, notice) = portal.filing.lock().unwrap().archive_options(
+        let (asset, notice, path) = portal.filing.lock().unwrap().archive_options(
             &state,
             request,
             ArchiveOptions {
@@ -224,7 +220,7 @@ pub(crate) async fn archive(
             },
             &cancel,
         )?;
-        filed(app, root, asset, notice, &cancel);
+        filed(app, root, asset, notice, path);
         Ok(())
     })
     .await
@@ -242,8 +238,6 @@ pub(crate) async fn archive_all(app: AppHandle) -> Result<(), IpcError> {
         if items.is_empty() {
             return Ok(());
         }
-        #[cfg(windows)]
-        let _foreground = super::filing_enrichment::foreground(&portal.enrichment);
         let root = active_root(&state, &prefs.targets)?;
         for item in items {
             match filing.archive_default_options(
@@ -254,7 +248,7 @@ pub(crate) async fn archive_all(app: AppHandle) -> Result<(), IpcError> {
                 false,
                 &cancel,
             ) {
-                Ok((asset, notice)) => filed(app, root.clone(), asset, notice, &cancel),
+                Ok((asset, notice, path)) => filed(app, root.clone(), asset, notice, path),
                 Err(err) => {
                     failure.get_or_insert(err);
                 }

@@ -62,6 +62,8 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     ai::export(out_dir)?;
     ai_search::export(out_dir)?;
     portal::export(out_dir)?;
+    crate::update::UpdateCheckResult::export_all_to(out_dir)?;
+    crate::media::live_events::MediaMetadataUpdate::export_all_to(out_dir)?;
     export_headers::prepend(out_dir)?;
     Ok(())
 }

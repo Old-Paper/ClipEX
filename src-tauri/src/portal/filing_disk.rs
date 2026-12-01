@@ -74,8 +74,9 @@ pub(super) struct Publication {
 }
 
 impl Publication {
-    pub fn commit(mut self) {
+    pub fn commit(mut self) -> std::path::PathBuf {
         self.file.keep();
+        self._dir.path.join(&self.leaf)
     }
 }
 

@@ -72,6 +72,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.asset_protocol_scope()
         .forbid_directory(state.data_dir.join(crate::mcp::PRIVATE_DIR), true)?;
     app.manage(state);
+    app.manage(crate::update::UpdateService::new(isolation.is_some()));
     if let Some(paths) = &isolation {
         std::fs::create_dir_all(paths.data.join("thumbs"))?;
         app.asset_protocol_scope()
@@ -116,6 +117,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     crate::tray::init(app.handle())?;
     let state = app.state::<AppState>();
     state.guard.start(state.hooks.clone())?;
+    crate::media::live_queue::LiveMedia::init(app.handle());
     Ok(())
 }
 

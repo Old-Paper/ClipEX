@@ -36,6 +36,7 @@ use crate::{
 };
 pub(super) use webview_boot::{cancel_startup, create};
 use webview_download::Downloads;
+pub(super) use webview_filter::read_text as read_source;
 use webview_download_navigation::DownloadNavigation;
 use webview_host::Host;
 
@@ -48,6 +49,7 @@ pub(super) struct Context {
 
 pub(super) struct Native {
     controller: ICoreWebView2Controller,
+    sniffer_token: String,
     view: ICoreWebView2,
     audio: Option<ICoreWebView2_8>,
     downloads: Downloads,
@@ -77,10 +79,12 @@ impl Native {
         ctx: &Context,
         host: Host,
     ) -> Result<Self, PortalDiagnostic> {
-        let result = Self::configure(&controller, environment, ctx);
+        let sniffer_token = uuid::Uuid::new_v4().to_string();
+        let result = Self::configure(&controller, environment, ctx, &sniffer_token);
         match result {
             Ok((view, audio, downloads, navigation)) => Ok(Self {
                 controller,
+                sniffer_token,
                 view,
                 audio,
                 downloads,
@@ -99,6 +103,7 @@ impl Native {
         controller: &ICoreWebView2Controller,
         environment: ICoreWebView2Environment,
         ctx: &Context,
+        sniffer_token: &str,
     ) -> Result<
         (
             ICoreWebView2,
@@ -157,10 +162,15 @@ impl Native {
             .map_err(|error| hresult("resource_filter", error))?;
         let navigation = DownloadNavigation::default();
         webview_hooks::install(&view, ctx.clone(), navigation.clone())?;
+        super::sniffer::native::install(&view, ctx.clone(), sniffer_token.into())?;
         let downloads = Downloads::default();
         webview_download::install(&view, ctx.clone(), downloads.clone(), navigation.clone())
             .map_err(|error| hresult("download_handler", error))?;
         Ok((view, audio, downloads, navigation))
+    }
+
+    pub(super) fn sniffer_feedback(&self, id: &str, state: &str, message: &str) {
+        super::sniffer::native::feedback(&self.view, id, state, message);
     }
 
     pub(super) fn consume_download(&self, id: u64) -> bool {

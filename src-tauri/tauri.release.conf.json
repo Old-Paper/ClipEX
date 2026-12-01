@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "release-sidecar/rclone.exe": "sidecar/rclone.exe",
+      "licenses/rclone-MIT.txt": "sidecar/rclone-MIT.txt"
+    }
+  }
+}

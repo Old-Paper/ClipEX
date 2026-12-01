@@ -40,7 +40,7 @@ pub(super) fn allowed_page(config: &PortalConfig, raw: &str) -> Option<Url> {
     url_policy::page(config, raw)
 }
 
-pub(super) fn read_text(
+pub(in crate::portal) fn read_text(
     getter: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>,
 ) -> windows::core::Result<String> {
     let mut raw = PWSTR::null();

@@ -18,7 +18,7 @@ use super::{
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;
-const MAX_WAVEFORM_SECONDS: i64 = 7200;
+pub(in crate::media) const MAX_WAVEFORM_SECONDS: i64 = 7200;
 const PIPE_BYTES: usize = 1024 * 1024;
 
 pub(super) fn thumbnail(

@@ -41,7 +41,7 @@ impl Folder {
     }
 }
 
-pub(super) fn valid_id(id: &str) -> bool {
+fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 256
         && id
@@ -223,6 +223,36 @@ pub(super) async fn resolve_folder(
     cancel: &CancelToken,
 ) -> Result<String, IpcError> {
     resolve_with(client, FILES, root, token, cancel).await
+}
+
+pub(super) async fn inspect_folder(
+    client: &Client,
+    files: &str,
+    id: &str,
+    token: &str,
+    cancel: &CancelToken,
+) -> Result<(), DriveError> {
+    if !valid_id(id) {
+        return Err(DriveError::InvalidResponse);
+    }
+    let folder: Folder = json(
+        client
+            .get(format!("{files}/{id}"))
+            .bearer_auth(token)
+            .query(&[("fields", FOLDER_FIELDS), ("supportsAllDrives", "true")]),
+        cancel,
+    )
+    .await?;
+    if folder.id != id || folder.mime != FOLDER {
+        return Err(DriveError::InvalidResponse);
+    }
+    // Drive v3's `trashed` already includes trash inherited from ancestors.
+    // drive.file can grant access to the target without granting access to its parents.
+    match folder.trashed {
+        Some(false) => Ok(()),
+        Some(true) => Err(DriveError::RootTrashed),
+        None => Err(DriveError::InvalidResponse),
+    }
 }
 
 #[cfg(test)]

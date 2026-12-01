@@ -90,7 +90,7 @@ pub(in crate::portal) fn ready(ctx: &Context, native: Result<Native, PortalDiagn
 }
 
 pub(in crate::portal) fn navigation_starting(ctx: &Context, id: u64, url: &str) -> bool {
-    SLOT.with_borrow_mut(|slot| {
+    let accepted = SLOT.with_borrow_mut(|slot| {
         if slot.boot.generation != ctx.generation || slot.native.is_none() {
             return false;
         }
@@ -104,7 +104,11 @@ pub(in crate::portal) fn navigation_starting(ctx: &Context, id: u64, url: &str) 
         slot.navigation = Some(id);
         active.target = url.into();
         true
-    })
+    });
+    if accepted {
+        crate::portal::sniffer::invalidate(&ctx.app, false);
+    }
+    accepted
 }
 
 fn may_commit(slot: &Slot, generation: u64, navigation: Option<u64>) -> bool {

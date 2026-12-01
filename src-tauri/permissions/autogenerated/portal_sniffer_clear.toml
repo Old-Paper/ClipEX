@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-sniffer-clear"
+description = "Enables the portal_sniffer_clear command without any pre-configured scope."
+commands.allow = ["portal_sniffer_clear"]
+
+[[permission]]
+identifier = "deny-portal-sniffer-clear"
+description = "Denies the portal_sniffer_clear command without any pre-configured scope."
+commands.deny = ["portal_sniffer_clear"]

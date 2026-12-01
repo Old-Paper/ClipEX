@@ -41,8 +41,28 @@ mod win {
                 thread::sleep(Duration::from_secs(1));
             }
         }
+        if args.get(1).is_some_and(|arg| arg == "--packaged-sidecar") {
+            return packaged_sidecar(Path::new(&args[2]));
+        }
         discovery_argv_and_job();
         println!("stage3_sync_engine: offline Job scenario passed");
+    }
+
+    fn packaged_sidecar(resources: &Path) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        assert!(matches!(
+            RcloneStorageProvider::find_executable(None, &path),
+            Err(ProviderError::RcloneMissing)
+        ));
+        let exe = RcloneStorageProvider::find_executable(Some(&resources.join("sidecar")), &path)
+            .unwrap();
+        assert!(exe.ends_with("sidecar/rclone.exe"));
+        let output = Command::new(exe).arg("version").output().unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let version = stdout.lines().next().unwrap();
+        assert!(version.starts_with("rclone v"));
+        println!("sidecar/rclone.exe: {version}; exit 0");
     }
 
     fn sidecar(args: &[String]) {
@@ -96,6 +116,13 @@ mod win {
         let fallback = std::env::join_paths([&path_dir]).unwrap();
         let find = |sidecar| RcloneStorageProvider::find_executable(sidecar, &fallback).unwrap();
         assert!(find(Some(&sidecar_dir)).ends_with("sidecar/rclone.exe"));
+        assert!(RcloneStorageProvider::find_executable(Some(&sidecar_dir), "".as_ref())
+            .unwrap()
+            .ends_with("sidecar/rclone.exe"));
+        assert!(matches!(
+            RcloneStorageProvider::find_executable(None, "".as_ref()),
+            Err(ProviderError::RcloneMissing)
+        ));
         assert!(find(None).ends_with("fallback/rclone.exe"));
         assert!(matches!(
             RcloneStorageProvider::find_executable(Some(&private), "relative".as_ref()),

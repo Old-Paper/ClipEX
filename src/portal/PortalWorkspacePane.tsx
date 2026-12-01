@@ -1,11 +1,15 @@
-// 职责：将原生网页视口与主窗口工具条、归档抽屉分开布局。
-// 输入：已选站点、用户下载队列、挂载库和原生导航状态。
-// 输出：可测量的内容矩形、不覆盖网页的归档控件及休眠状态。
-import { useState } from "react";
-import { ArrowLeft, ArrowRight, Download, Folder, LockKeyhole, Moon, RotateCw, X } from "lucide-react";
+// 职责：将原生网页视口与主窗口工具条、归档和嗅探抽屉分开布局。
+// 输入：已选站点、用户下载队列、活动库内目录和原生导航状态。
+// 输出：可测量的内容矩形、不覆盖网页的抽屉及休眠状态。
+import { useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, Download, Folder, LockKeyhole, Moon, Radar, RotateCw, X } from "lucide-react";
+import { SnifferDrawer } from "../browser/sniffer/SnifferDrawer";
+import { useSniffer } from "../browser/sniffer/useSniffer";
+import { useSnifferTarget } from "../browser/sniffer/useSnifferTarget";
 import type { Library } from "../hooks/useLibrary";
 import type { PortalSite } from "../types/generated/PortalSite";
 import { portal } from "./ipc";
+import { destinationName } from "./PortalDestinationPicker";
 import { PortalFilingControls } from "./PortalFilingControls";
 import { PortalDrawer } from "./PortalDrawer";
 import { PortalStatusOverlay } from "./PortalStatusOverlay";
@@ -23,16 +27,32 @@ export function PortalWorkspacePane({ site, workspace, lib, onClose }: {
   const viewport = useNativeViewport(site, workspace);
   const { mode, chooseMode, view, includeWebTags, chooseWebTags, includeCertificate, chooseCertificate, run, drawerOpen, setDrawerOpen } = workspace;
   const [picking, setPicking] = useState(false);
+  const [snifferOpen, setSnifferOpen] = useState(false);
   const url = view.tabs.find(({ id }) => id === site.id)?.url ?? site.url;
   const secure = url.startsWith("https:");
   const navigable = viewport.status === "ready";
   const sleeping = viewport.status === "sleeping";
+  const activeRootId = lib.activeRoot?.root_id;
+  const { folderRelPath } = lib;
+  const target = useMemo(() => activeRootId ? { root_id: activeRootId, rel_dir: folderRelPath ?? "" } : null,
+    [activeRootId, folderRelPath]);
+  const { confirmedTarget, targetError } = useSnifferTarget(target, navigable, workspace.sequence);
+  const sniffer = useSniffer(navigable, confirmedTarget);
+  const snifferPage = navigable ? sniffer.page : null;
+  const showSniffer = snifferOpen && !drawerOpen;
+  const targetName = target ? `保存到 ${destinationName(lib.roots, target)}` : "请先选择本地素材库。";
+
+  function navigate(action: "back" | "forward" | "reload") {
+    if (snifferPage) sniffer.cancelWaiting(snifferPage.epoch);
+    run(() => portal.navigate(action));
+  }
+
   return (
     <main data-workspace-online-viewport={site.id} aria-label={`${site.name} 素材网工作区`} className="flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-10 shrink-0 items-center gap-1 border-b border-white/10 bg-[#1c2122] px-2 text-xs">
-        <button type="button" aria-label="后退" title="后退" className={ICON_BUTTON} disabled={!navigable} onClick={() => run(() => portal.navigate("back"))}><ArrowLeft size={15} aria-hidden="true" /></button>
-        <button type="button" aria-label="前进" title="前进" className={ICON_BUTTON} disabled={!navigable} onClick={() => run(() => portal.navigate("forward"))}><ArrowRight size={15} aria-hidden="true" /></button>
-        <button type="button" aria-label="刷新" title="刷新" className={ICON_BUTTON} disabled={!navigable} onClick={() => run(() => portal.navigate("reload"))}><RotateCw size={14} aria-hidden="true" /></button>
+        <button type="button" aria-label="后退" title="后退" className={ICON_BUTTON} disabled={!navigable} onClick={() => navigate("back")}><ArrowLeft size={15} aria-hidden="true" /></button>
+        <button type="button" aria-label="前进" title="前进" className={ICON_BUTTON} disabled={!navigable} onClick={() => navigate("forward")}><ArrowRight size={15} aria-hidden="true" /></button>
+        <button type="button" aria-label="刷新" title="刷新" className={ICON_BUTTON} disabled={!navigable} onClick={() => navigate("reload")}><RotateCw size={14} aria-hidden="true" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded bg-black/20 px-2 py-1" title={url}>
           {secure && <LockKeyhole size={12} className="shrink-0 text-emerald-300" aria-label="HTTPS" />}
           <strong className="max-w-[40%] shrink-0 truncate font-medium text-emerald-100">{site.name}</strong>
@@ -63,8 +83,13 @@ export function PortalWorkspacePane({ site, workspace, lib, onClose }: {
         <label className="flex shrink-0 items-center gap-1 whitespace-nowrap px-1 text-zinc-300" title="有证书时随素材保存">
           <input type="checkbox" data-portal-certificates checked={includeCertificate} onChange={(event) => chooseCertificate(event.currentTarget.checked)} className="accent-emerald-500" />证书
         </label>
+        <button type="button" data-portal-sniffer-open aria-label={`素材嗅探（${snifferPage?.items.length ?? 0}）`} aria-expanded={showSniffer} title="素材嗅探"
+          onClick={() => { setSnifferOpen(!showSniffer); setDrawerOpen(false); }}
+          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10 aria-expanded:bg-emerald-900/70">
+          <Radar size={15} aria-hidden="true" /> <span className="text-emerald-300">{snifferPage?.items.length ?? 0}</span>
+        </button>
         <button type="button" data-portal-open-drawer aria-label="下载归档抽屉" aria-expanded={drawerOpen} title="下载归档抽屉"
-          onClick={() => setDrawerOpen(!drawerOpen)} className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10">
+          onClick={() => { setDrawerOpen(!drawerOpen); setSnifferOpen(false); }} className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 hover:bg-white/10">
           <Download size={14} aria-hidden="true" /> <span className="text-emerald-300">{view.queue.length}</span>
         </button>
         <button type="button" data-portal-sleep aria-label={sleeping ? "唤醒素材网" : "休眠素材网"} title={sleeping ? "唤醒素材网" : "休眠素材网"}
@@ -82,6 +107,8 @@ export function PortalWorkspacePane({ site, workspace, lib, onClose }: {
             guardProcess={viewport.guardProcess} retry={viewport.retry} />
         </div>
         {drawerOpen && <PortalDrawer workspace={workspace} lib={lib} />}
+        {showSniffer && <SnifferDrawer state={sniffer} page={snifferPage} destination={confirmedTarget}
+          targetName={targetName} targetError={targetError} close={() => setSnifferOpen(false)} />}
       </div>
     </main>
   );

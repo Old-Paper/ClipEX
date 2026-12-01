@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-portal-sniffer-quick-target"
+description = "Enables the portal_sniffer_quick_target command without any pre-configured scope."
+commands.allow = ["portal_sniffer_quick_target"]
+
+[[permission]]
+identifier = "deny-portal-sniffer-quick-target"
+description = "Denies the portal_sniffer_quick_target command without any pre-configured scope."
+commands.deny = ["portal_sniffer_quick_target"]

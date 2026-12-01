@@ -14,8 +14,8 @@ pub(super) unsafe fn configure_settings(
         .Settings()
         .map_err(|error| hresult("settings", error))?;
     settings
-        .SetIsWebMessageEnabled(false)
-        .map_err(|error| hresult("disable_web_message", error))?;
+        .SetIsWebMessageEnabled(true)
+        .map_err(|error| hresult("enable_sniffer_messages", error))?;
     settings
         .SetAreHostObjectsAllowed(false)
         .map_err(|error| hresult("disable_host_objects", error))?;

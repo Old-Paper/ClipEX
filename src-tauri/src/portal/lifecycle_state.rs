@@ -52,6 +52,7 @@ pub(super) fn reset(
         slot.guard_process = guard_process;
         (slot.native.take(), update)
     });
+    super::super::sniffer::invalidate(app, !keep_selection);
     webview_win::cancel_startup();
     if let Some(native) = native {
         native.shutdown(app);

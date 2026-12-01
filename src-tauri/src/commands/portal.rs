@@ -13,7 +13,7 @@ use crate::{
     state::AppState,
 };
 
-fn require_main(view: &Webview) -> Result<(), IpcError> {
+pub(super) fn require_main(view: &Webview) -> Result<(), IpcError> {
     if view.label() == "main" && view.window().label() == "main" {
         Ok(())
     } else {

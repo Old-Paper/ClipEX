@@ -220,6 +220,7 @@ pub(super) fn export(out: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     PortalChange::export_all_to(out)?;
     PortalDirectoryMemory::export_all_to(out)?;
     PortalInboxCount::export_all_to(out)?;
+    super::sniffer::export(out)?;
     for (name, duty) in [
         ("PortalWorkspaceView", "显示素材网工作区状态"),
         ("PortalViewportStatus", "标识原生素材网生命周期"),

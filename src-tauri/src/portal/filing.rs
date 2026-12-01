@@ -34,15 +34,12 @@ use filing_certificate::{apply_certificate, cert_key, certificate_bytes};
 mod disk;
 #[path = "filing_index.rs"]
 mod index;
+#[path = "filing_sniffer.rs"]
+pub(super) mod sniffed;
 #[path = "filing_memory.rs"]
 mod memory;
 
 pub use memory::{clear_directory_memory, directory_memory, set_default_directory};
-
-#[cfg(windows)]
-pub(super) fn open_published_for_probe(path: &std::path::Path) -> Result<fs::File, IpcError> {
-    disk::open_staged(path)
-}
 
 #[path = "filing_routes.rs"]
 mod routes;

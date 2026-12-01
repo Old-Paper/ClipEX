@@ -67,6 +67,20 @@ pub(super) fn download_source(generation: u64) -> Option<(PortalSite, String)> {
     })
 }
 
+pub(super) fn sniffer_active(generation: u64) -> bool {
+    SLOT.with_borrow(|slot| slot.boot.generation == generation && slot.native.is_some()
+        && slot.selected.is_some() && slot.hidden.is_none())
+}
+
+pub(super) fn sniffer_feedback(generation: u64, id: &str, state: &str, message: &str) {
+    let native = SLOT.with_borrow(|slot| {
+        (slot.boot.generation == generation).then(|| slot.native.clone()).flatten()
+    });
+    if let Some(native) = native {
+        native.sniffer_feedback(id, state, message);
+    }
+}
+
 pub(super) fn consume_download(ctx: &webview_win::Context, id: u64) -> bool {
     SLOT.with_borrow(|slot| {
         ctx.generation == slot.boot.generation
@@ -134,6 +148,9 @@ pub(crate) fn activate(
         return Err(IpcError::new("portal_viewport", "素材网视口无效"));
     }
     let same = select(app, site, resume_url, viewport)?;
+    if !same {
+        super::sniffer::invalidate(app, false);
+    }
     if guard(app) {
         if !same {
             changed(app);

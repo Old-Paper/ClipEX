@@ -3,7 +3,7 @@
 <!-- 输出：外部工具获取方法和再分发注意事项。 -->
 # 第三方声明
 
-ClipEX 自有代码采用 [MIT 许可证](LICENSE)。ClipEX 以独立子进程调用下列工具，不把它们链接到主程序。本仓库以及按仓库默认配置构建的安装包均不附带这三个可执行文件；需要相应功能时，请自行获取并安装。
+ClipEX 自有代码采用 [MIT 许可证](LICENSE)。ClipEX 以独立子进程调用下列工具，不把它们链接到主程序。本仓库不提交第三方可执行文件；官方 Windows x64 NSIS 安装包仅附带 Rclone，既不附带 FFmpeg，也不附带 FFprobe。单文件 `ClipEX.exe` 不附带这些工具。
 
 ## FFmpeg 与 FFprobe
 
@@ -15,8 +15,8 @@ ClipEX 自有代码采用 [MIT 许可证](LICENSE)。ClipEX 以独立子进程�
 ## Rclone
 
 - **用途**：可选的 Google Drive 文件传输、备份与恢复。
-- **获取**：[Rclone 官方下载](https://rclone.org/downloads/)。下载对应架构的 Windows 版本，将 `rclone.exe` 所在目录加入 `PATH`。
-- **许可与源码**：Rclone 采用 MIT 许可证，Copyright (C) 2012 by Nick Craig-Wood。见 [上游源码](https://github.com/rclone/rclone)及[完整许可文本](https://github.com/rclone/rclone/blob/master/COPYING)。再分发时应保留相应版本的版权和许可声明。
+- **安装包**：官方 Windows x64 NSIS 安装包使用 [Rclone v1.76.0 Windows amd64 官方归档](https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-windows-amd64.zip)，安装到 `sidecar/rclone.exe`，其完整 MIT 许可同目录安装。单文件版或开发版可从 [Rclone 官方下载](https://rclone.org/downloads/) 自行获取，并将 `rclone.exe` 置于应用的 `sidecar/` 或加入 `PATH`。
+- **许可与源码**：Rclone 采用 MIT 许可证，Copyright (C) 2012 by Nick Craig-Wood。见 [对应版本源码](https://github.com/rclone/rclone/tree/v1.76.0)、[上游许可原文](https://github.com/rclone/rclone/blob/v1.76.0/COPYING)及[仓库内完整许可文本](src-tauri/licenses/rclone-MIT.txt)。再分发时应保留相应版本的版权和许可声明。
 
 ## 构建依赖与平台组件
 

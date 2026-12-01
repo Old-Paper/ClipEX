@@ -27,7 +27,9 @@ pub mod settings;
 mod single_instance;
 pub mod state;
 pub mod sync;
+mod system_browser;
 mod tray;
+mod update;
 
 pub fn run() {
     let app = tauri::Builder::default()
@@ -121,6 +123,12 @@ pub fn run() {
             bootstrap::complete_onboarding,
             bootstrap::get_settings,
             bootstrap::update_settings,
+            commands::update::get_update_settings,
+            commands::update::set_update_preferences,
+            commands::update::ignore_update_version,
+            commands::update::clear_ignored_update_version,
+            commands::update::check_for_updates,
+            commands::update::open_update_release_url,
             bootstrap::get_guard_status,
             commands::sync::get_sync_config,
             commands::sync::update_sync_config,
@@ -143,6 +151,11 @@ pub fn run() {
             commands::portal::portal_settings,
             commands::portal::portal_archive,
             commands::portal::portal_archive_all,
+            commands::sniffer::portal_sniffer_view,
+            commands::sniffer::portal_sniffer_clear,
+            commands::sniffer::portal_sniffer_download,
+            commands::sniffer::portal_sniffer_preview,
+            commands::sniffer::portal_sniffer_quick_target,
             commands::portal::portal_discard,
             commands::portal::portal_open_youtube,
             commands::portal::portal_inbox_counts,

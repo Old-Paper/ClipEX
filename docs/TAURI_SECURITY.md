@@ -154,6 +154,12 @@ default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src
 - 以下六个命令由 capability 及后端窗口/子 WebView 标签双重检查，仅限 `main`：`mcp_get_status`、`mcp_save_config`、`mcp_rotate_token`、`mcp_copy_client_config`、`mcp_list_batches`、`mcp_undo_batch`。状态及轮换仅回脱敏尾号；显式复制才把含令牌的配置送至主窗口剪贴板。批次事件仅定向主窗口；不加 CSP 或远程 WebView 权限。
 - 持令牌者可读取在线挂载内的素材摘要；只有独立整理权限开启，才可预览、实际整理或经 HTTP 撤销。设置内本地撤销不依赖外部写开关。提供的工具不能删除原件、写版权表、读取证书正文或凭据，也不接受任意绝对路径。移动和重命名不穿重解析点、不覆盖，失败反馈冲突。撤销不是备份：当状态漂移、原位占用或上次跨资源操作状态无法确认时，应先人工核对，不强制回滚。
 
+## 版本检查和下载跳转
+
+- `get_update_settings`、`set_update_preferences`、`check_for_updates`、`ignore_update_version`、`clear_ignored_update_version`、`open_update_release_url` 仅授予 `main`，Rust 同时核对窗口与 WebView 标签。更新偏好单独写入现有私有设置；不授予通用网络、Shell、文件系统或插件权限，不修改 CSP、DPAPI 或回收区。
+- Rust 仅查询固定 GitHub Releases API，遵循应用代理设置，超时 5 秒且不跟随重定向。关闭自动检查不拦截用户显式手动检查；隔离模式阻断两类检查与下载跳转。检查不下载或执行附件，也不读取素材。
+- 发布摘要仅作为文本渲染。发布地址在返回前和打开前均核验 HTTPS、GitHub 主机及 `Old-Paper/ClipEX/releases/` 路径；仅在用户点击后交给系统默认浏览器，不附加命令行参数。
+
 ## 格式例外（无法插入注释的文件）
 
 | 文件 | 原因 | 替代说明位置 |

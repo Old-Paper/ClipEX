@@ -9,14 +9,13 @@ mod config;
 mod diagnostics;
 pub mod filing;
 #[cfg(windows)]
-mod filing_enrichment;
-#[cfg(windows)]
 pub(crate) mod lifecycle;
 pub mod metadata;
 mod pixabay_auto;
 pub mod pixabay_modal;
 pub mod pixabay_tags;
 mod runtime;
+pub(crate) mod sniffer;
 pub mod sites;
 mod stage;
 pub mod transfer;
@@ -64,9 +63,8 @@ impl Default for Preferences {
 pub(crate) struct Portal {
     pub config: Arc<PortalConfig>,
     stage: Mutex<Stage>,
+    sniffer: Mutex<sniffer::Sniffer>,
     filing: Mutex<FilingService>,
-    #[cfg(windows)]
-    enrichment: Mutex<filing_enrichment::Enrichment>,
     preferences: Mutex<Preferences>,
     monitoring: AtomicBool,
     window_cancel: Mutex<CancelToken>,
@@ -90,9 +88,8 @@ impl Portal {
         Ok(Self {
             config,
             stage: Mutex::new(Stage::new(temp)),
+            sniffer: Mutex::default(),
             filing: Mutex::default(),
-            #[cfg(windows)]
-            enrichment: Mutex::default(),
             preferences: Mutex::default(),
             monitoring: AtomicBool::new(false),
             window_cancel: Mutex::new(CancelToken::new()),
@@ -149,8 +146,6 @@ pub(crate) fn close(app: &AppHandle) {
     #[cfg(windows)]
     let _ = lifecycle::sleep(app);
     portal.window_cancel.lock().unwrap().cancel();
-    #[cfg(windows)]
-    portal.enrichment.lock().unwrap().clear();
     portal.filing.lock().unwrap().clear();
     portal.stage.lock().unwrap().close();
     *portal.window_cancel.lock().unwrap() = CancelToken::new();

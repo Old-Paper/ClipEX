@@ -108,12 +108,17 @@ pub async fn import_dropped_paths(
     .map_err(|_| IpcError::new("import_unverified_drop", "无法确认文件拖放，请重试。"))?;
 
     let scope = app.asset_protocol_scope();
+    let handle = app.clone();
     run_blocking(app, move |state| {
         let paths =
             rx.recv().ok().flatten().ok_or_else(|| {
                 IpcError::new("import_unverified_drop", "无法确认文件拖放，请重试。")
             })?;
-        service::import(state, &scope, &paths, target_dir.as_deref())
+        let result = service::import(state, &scope, &paths, target_dir.as_deref());
+        if result.as_ref().is_ok_and(|result| result.mounted > 0) {
+            crate::media::live_queue::refresh_watches(&handle);
+        }
+        result
     })
     .await
 }

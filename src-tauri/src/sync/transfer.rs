@@ -243,11 +243,13 @@ impl SyncEngine {
         let token = &data.tokens.as_ref().unwrap().access_token;
         let client = drive::client(&proxy).map_err(|error| error.ipc(DriveStep::Inspect))?;
         let prepared = rt.block_on(async {
+            let used_saved_id = root.is_some();
             let folder = match root {
                 Some(id) => id,
                 None => drive::resolve_folder(&client, &config.remote_root, token, cancel).await?,
             };
-            remote_guard::verify(&client, drive::FILES, &folder, token, cancel).await?;
+            remote_guard::verify(&client, drive::FILES, &folder, used_saved_id, token, cancel)
+                .await?;
             Ok::<_, IpcError>(folder)
         });
         if prepared
