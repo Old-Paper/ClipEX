@@ -32,7 +32,6 @@ const LIST_LIMIT: usize = 8 * 1024 * 1024;
 const BASE_PREFIX: &[&str] = &[
     "--config",
     "",
-    "--ask-password=false",
     "--buffer-size",
     "16M",
     "--transfers",
@@ -51,7 +50,6 @@ const BASE_PREFIX: &[&str] = &[
 pub(in crate::sync) const OBSERVED_PREFIX: &[&str] = &[
     "--config",
     "",
-    "--ask-password=false",
     "--buffer-size",
     "16M",
     "--transfers",

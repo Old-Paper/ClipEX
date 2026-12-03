@@ -28,15 +28,20 @@ pub(super) fn encode(
     if roots.is_empty() {
         return Ok(None);
     }
-    let mut locations =
-        conn.prepare("SELECT root_id FROM locations WHERE asset_id=?1 AND missing=0")?;
+    let mut locations = conn.prepare(
+        "SELECT l.root_id FROM locations l JOIN assets a USING(asset_id)
+        WHERE l.asset_id=?1 AND l.missing=0 AND a.fingerprint!=?2",
+    )?;
     let mut bytes = vec![b'['];
     let mut count = 0;
     rights::visit_records(conn, |row| -> Result<(), MergeError> {
         if !row.is_meaningful() {
             return Ok(());
         }
-        let mut asset_locations = locations.query([&row.asset_id])?;
+        let mut asset_locations = locations.query(rusqlite::params![
+            row.asset_id,
+            crate::db::enrichment::PENDING_FINGERPRINT,
+        ])?;
         let mut selected = false;
         while let Some(location) = asset_locations.next()? {
             if roots.contains_key(&location.get::<_, String>(0)?) {

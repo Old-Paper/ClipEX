@@ -8,7 +8,11 @@ mod image;
 #[path = "specs_psd.rs"]
 mod psd;
 
-use std::{io::Read, path::Path};
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+};
 
 use crate::media::{still_worker::open_plain, video_probe::SourceStamp};
 use crate::models::AssetMediaSpecs;
@@ -20,6 +24,13 @@ pub(super) fn supported(ext: &str) -> bool {
         ext,
         "psd" | "exr" | "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "ico"
     )
+}
+
+pub(in crate::media) fn dimensions(mut file: &File, ext: &str) -> io::Result<Option<(u32, u32)>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut head = Vec::new();
+    file.take(MAX_HEADER as u64).read_to_end(&mut head)?;
+    Ok(image::inspect(&head, ext).map(|(_, data)| (data.width, data.height)))
 }
 
 pub(super) fn inspect(path: &Path, stamp: SourceStamp, ext: &str) -> Option<AssetMediaSpecs> {

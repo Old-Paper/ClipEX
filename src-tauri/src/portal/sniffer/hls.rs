@@ -8,6 +8,9 @@ mod parse;
 #[cfg(test)]
 #[path = "hls_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "hls_offline_tests.rs"]
+mod offline_tests;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -31,10 +34,9 @@ const MAX_MASTER_DEPTH: usize = 3;
 pub(super) async fn download(
     response: Response,
     parent: &Path,
-    target: &Path,
     sidecar: Option<&Path>,
     net: &Net<'_>,
-) -> Result<Downloaded, IpcError> {
+) -> Result<(tempfile::NamedTempFile, Downloaded), IpcError> {
     let (url, text) = media_playlist(response, net).await?;
     let Playlist::Media(lines) = parse::parse(&text)? else {
         return Err(invalid());
@@ -73,10 +75,7 @@ pub(super) async fn download(
     .await
     .map_err(|_| mux::failed())??;
     net.remaining()?;
-    output
-        .persist_noclobber(target)
-        .map_err(|err| disk(err.error))?;
-    Ok(downloaded)
+    Ok((output, downloaded))
 }
 
 async fn media_playlist(mut response: Response, net: &Net<'_>) -> Result<(Url, String), IpcError> {

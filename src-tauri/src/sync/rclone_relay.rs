@@ -51,8 +51,10 @@ fn relay(exe: &Path, args: Vec<OsString>) -> i32 {
     };
     // No breakaway flag: the child inherits the app-owned kill-on-close Job.
     // Password/proxy remain exclusively in the environment inherited from the Job.
+    // Keep this spawn non-interactive even when the relay is invoked in another Job.
     let result = std::process::Command::new(exe)
         .args(args)
+        .env("RCLONE_ASK_PASSWORD", "false")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(output))

@@ -38,11 +38,18 @@ test("an absent ID reconciles only for the selected root and exact directory sco
   assert.equal(result.reconcile, true);
 });
 
-test("loaded media and duration filters quietly reconcile possible membership changes", () => {
+test("ordinary unloaded enrichments do not rescan already loaded pages; ID rebind does", () => {
+  assert.equal(planMediaUpdates(query, new Set(["old"]), [update("later")]).reconcile, false);
+  assert.equal(planMediaUpdates(query, new Set(["replacement"]), [update("replacement", {
+    inserted: true, replaced_asset_id: "old",
+  })]).reconcile, true);
+});
+
+test("metadata-sensitive filters and sorts quietly reconcile possible membership changes", () => {
   const loaded = new Set(["clip"]);
   const delta = update("clip", { duration_ms: null, thumb_status: "failed", thumb_rel_path: null });
   for (const filter of [{ media_type: "video" }, { media_kinds: ["video"] }, { duration_min_secs: 1 },
-    { duration_max_secs: 0 }]) {
+    { duration_max_secs: 0 }, { sort_field: "kind" }, { sort_field: "duration" }, { color_lab: { l: 50, a: 0, b: 0 } }]) {
     assert.equal(planMediaUpdates({ ...query, ...filter }, loaded, [delta]).reconcile, true);
   }
 });

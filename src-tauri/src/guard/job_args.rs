@@ -97,6 +97,7 @@ fn environment(rclone: Option<&RcloneEnv>) -> io::Result<Zeroizing<Vec<u16>>> {
                 ("HTTP_PROXY", rclone.http.as_deref()),
                 ("HTTPS_PROXY", rclone.https.as_deref()),
                 ("NO_PROXY", Some("localhost,127.0.0.0/8,::1")),
+                ("RCLONE_ASK_PASSWORD", Some("false")),
                 (
                     "RCLONE_CONFIG_PASS",
                     rclone.config_pass.as_ref().map(|secret| secret.as_str()),
@@ -183,12 +184,13 @@ mod tests {
             assert_eq!(values("HTTP_PROXY"), http.into_iter().collect::<Vec<_>>());
             assert_eq!(values("HTTPS_PROXY"), https.into_iter().collect::<Vec<_>>());
             assert_eq!(values("NO_PROXY"), ["localhost,127.0.0.0/8,::1"]);
+            assert_eq!(values("RCLONE_ASK_PASSWORD"), ["false"]);
             assert!(values("ALL_PROXY").is_empty());
         }
     }
 
     #[test]
-    fn inherited_rclone_key_file_override_is_removed_case_insensitively() {
+    fn inherited_rclone_credentials_and_prompt_override_are_removed_case_insensitively() {
         for entry in [
             r"_RCLONE_CONFIG_KEY_FILE=C:\synthetic marker.txt",
             r"_Rclone_Config_Key_File=C:\synthetic marker.txt",

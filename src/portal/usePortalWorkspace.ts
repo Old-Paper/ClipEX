@@ -1,7 +1,7 @@
-// 职责：协调素材网标签、归档偏好、Rust 状态和有序命令。
-// 输入：已挂载库、活动库内路径、主窗口事件及用户操作。
-// 输出：供标签条与非阻塞归档抽屉使用的工作区状态。
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// 职责：订阅 Rust 浏览器快照、维护归档与常用站偏好。
+// 输入：已挂载库、归档事件、主窗口操作和本机偏好。
+// 输出：标签命令、待归档队列、目录记忆和直下目录偏好。
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../api/ipc";
 import type { Library } from "../hooks/useLibrary";
 import { notify } from "../lib/notice";
@@ -14,80 +14,71 @@ import type { PortalTargets } from "../types/generated/PortalTargets";
 import type { PortalWorkspaceView } from "../types/generated/PortalWorkspaceView";
 import { portal } from "./ipc";
 import {
-  MAX_CUSTOM_SITES, pixabayHome, readCertificates, readCustomSites, readMode, readOpenTabs, readPixabayLanguage,
-  readWebTags, saveCertificates, saveCustomSites, saveMode, saveOpenTabs, savePixabayLanguage, saveWebTags,
-  type PixabayLanguage,
+  bookmark, MAX_CUSTOM_SITES, orderSites, pixabayHome, readCertificates, readCustomSites, readDirectDefaults,
+  readHiddenSites, readMode, readPixabayLanguage, readSitesOrder, readWebTags, saveCertificates, saveCustomSites,
+  saveDirectDefaults, saveHiddenSites, saveMode, savePixabayLanguage, saveSitesOrder, saveWebTags, type PixabayLanguage,
 } from "./preferences";
+import { useBrowserTabs } from "./useBrowserTabs";
+import { newerSnapshot } from "./viewportRules";
 
 const INITIAL: PortalWorkspaceView = {
-  tabs: [], queue: [], sleeping: true, status: "sleeping", active_site_id: null,
+  tabs: [], queue: [], sleeping: true, status: "sleeping", active_tab_id: null, workspace_epoch: "", revision: 0,
   diagnostic: null, guard_process: null, mode: "archive",
 };
 
 type PortalLibrary = Pick<Library, "rootsLoaded" | "rootId" | "scopeEpoch" | "readScope" | "reloadToken"
   | "portalRevision" | "refreshPortalArchive">;
+const report = (error: unknown) => notify(errorText(error), "error");
 
 export function usePortalWorkspace(lib: PortalLibrary, counts: PortalInboxCount[] | null) {
   const { rootsLoaded, rootId, scopeEpoch, readScope, reloadToken, portalRevision, refreshPortalArchive } = lib;
-  const [presets, setPresets] = useState<PortalSite[]>([]);
-  const [customSites, setCustomSites] = useState(readCustomSites);
-  const [openTabIds, setOpenTabIds] = useState(readOpenTabs);
-  const [pixabayLanguage, setPixabayLanguage] = useState(readPixabayLanguage);
-  const siteCatalog = [...presets.map((entry) => pixabayHome(entry, pixabayLanguage)), ...customSites];
-  const openTabs = openTabIds.flatMap((id) => siteCatalog.find((entry) => entry.id === id) ?? []);
-  const [site, setSite] = useState<PortalSite | null>(null);
-  const [{ view, viewRevision }, setSnapshot] = useState({ view: INITIAL, viewRevision: 0 });
+  const [view, setView] = useState(INITIAL);
+  const latest = useRef({ request: 0, view: INITIAL });
+  const request = useRef(0);
+  const life = useRef(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mode, setMode] = useState(readMode);
   const [includeWebTags, setWebTags] = useState(readWebTags);
   const [includeCertificate, setCertificate] = useState(readCertificates);
   const [memoryRevision, reviseMemory] = useState(0);
-  const receivedIds = useRef(new Set<string>());
-  const stateRequest = useRef(0);
-  const ordered = useRef(Promise.resolve());
-  const settingsReady = useRef(false);
+  const [presets, setPresets] = useState<PortalSite[]>([]);
+  const [customSites, setCustomSites] = useState(readCustomSites);
+  const [sitesOrder, setSitesOrder] = useState(readSitesOrder);
+  const [hiddenSites, setHiddenSites] = useState(readHiddenSites);
+  const [pixabayLanguage, setPixabayLanguage] = useState(readPixabayLanguage);
+  const [directDefaults, updateDirectDefaults] = useState(readDirectDefaults);
+  const siteCatalog = orderSites([...presets.map((site) => pixabayHome(site, pixabayLanguage)), ...customSites], sitesOrder, hiddenSites);
 
-  const sequence = useCallback(<T,>(operation: () => Promise<T>) => {
-    const current = ordered.current.then(operation);
-    ordered.current = current.then(() => {}, () => {});
-    return current;
-  }, []);
-
+  const currentSnapshot = useCallback(() => latest.current.view, []);
   const refresh = useCallback(async () => {
-    const request = ++stateRequest.current;
+    const id = ++request.current;
+    const generation = life.current;
     const next = await portal.state();
-    if (request !== stateRequest.current) return;
-    if (next.queue.some(({ id }) => !receivedIds.current.has(id))) setDrawerOpen(true);
-    if (next.queue.length === 0 && receivedIds.current.size > 0) setDrawerOpen(false);
-    receivedIds.current = new Set(next.queue.map(({ id }) => id));
-    setSnapshot({ view: next, viewRevision: request });
+    const previous = latest.current;
+    if (generation !== life.current) return next;
+    if (id < previous.request || !newerSnapshot(previous.view, next)) return previous.view;
+    latest.current = { request: id, view: next };
+    const previousIds = new Set(previous.view.queue.map(({ id }) => id));
+    if (next.queue.some(({ id }) => !previousIds.has(id))) setDrawerOpen(true);
+    if (next.queue.length === 0 && previousIds.size > 0) setDrawerOpen(false);
+    setView(next);
+    return next;
   }, []);
-
-  const latestStateRequest = useCallback(() => stateRequest.current, []);
-
-  const command = useCallback(async (operation: () => Promise<void>) => {
-    await sequence(operation);
-    await refresh();
-  }, [sequence, refresh]);
-
-  const run = useCallback((operation: () => Promise<void>) => {
-    void command(operation).catch((error: unknown) => notify(errorText(error), "error"));
-  }, [command]);
 
   useEffect(() => {
     let live = true;
-    const report = (error: unknown) => { if (live) notify(errorText(error), "error"); };
-    void portal.sites().then((sites) => { if (live) setPresets(sites); }).catch(report);
+    const onError = (error: unknown) => { if (live) report(error); };
+    void portal.sites().then((sites) => { if (live) setPresets(sites); }).catch(onError);
     const listener = portal.changed((change) => {
       if (!live) return;
       if (change.notice) notify(change.notice, change.asset_id ? "success" : "info");
-      if (change.root_id) void refreshPortalArchive(change.root_id).catch(report);
-      void refresh().catch(report);
+      if (change.root_id) void refreshPortalArchive(change.root_id).catch(onError);
+      void refresh().catch(onError);
     });
-    void listener.then(() => { if (live) return refresh(); }).catch(report);
+    void listener.then(() => { if (live) return refresh(); }).catch(onError);
     return () => {
       live = false;
-      stateRequest.current++;
+      life.current++;
       void listener.then((stop) => stop()).catch(() => {});
     };
   }, [refresh, refreshPortalArchive]);
@@ -97,20 +88,29 @@ export function usePortalWorkspace(lib: PortalLibrary, counts: PortalInboxCount[
     fallback: routingRootId ? { root_id: routingRootId, rel_dir: "" } : null,
     audio: null, video: null, image: null,
   }), [routingRootId]);
-  const portalOpened = site !== null;
+  const settings = useRef({ mode, effectiveTargets, includeWebTags, includeCertificate });
+  useLayoutEffect(() => {
+    settings.current = { mode, effectiveTargets, includeWebTags, includeCertificate };
+  }, [mode, effectiveTargets, includeWebTags, includeCertificate]);
+  const applySettings = useCallback(() => {
+    const options = settings.current;
+    return portal.settings(options.mode, options.effectiveTargets, options.includeWebTags, options.includeCertificate);
+  }, []);
+  const tabs = useBrowserTabs(view, currentSnapshot, refresh, applySettings);
+  const { sequence, opened } = tabs;
+  const settingsReady = useRef(false);
   useEffect(() => {
-    if (!rootsLoaded || (!portalOpened && !settingsReady.current)) return;
+    if (!rootsLoaded || (!opened && !settingsReady.current)) return;
     settingsReady.current = true;
-    void sequence(() => portal.settings(mode, effectiveTargets, includeWebTags, includeCertificate))
-      .catch((error: unknown) => notify(errorText(error), "error"));
-  }, [rootsLoaded, mode, effectiveTargets, includeWebTags, includeCertificate, sequence, portalOpened]);
+    void sequence(applySettings).catch(report);
+  }, [rootsLoaded, mode, effectiveTargets, includeWebTags, includeCertificate, sequence, opened, applySettings]);
 
-  const [snapshot, setMemory] = useState<{
+  const [memory, setMemory] = useState<{
     rootId: string; epoch: number; revision: number; reloadToken: number; portalRevision: number;
     rows: PortalDirectoryMemory[] | null; error?: string;
   } | null>(null);
   useEffect(() => {
-    if (!portalOpened || !routingRootId) return;
+    if (!opened || !routingRootId) return;
     let live = true;
     const key = { rootId: routingRootId, epoch: scopeEpoch, revision: memoryRevision, reloadToken, portalRevision };
     void portal.directoryMemory(routingRootId).then((rows) => {
@@ -119,80 +119,71 @@ export function usePortalWorkspace(lib: PortalLibrary, counts: PortalInboxCount[
       if (live && readScope().scopeEpoch === scopeEpoch) setMemory({ ...key, rows: null, error: errorText(error) });
     });
     return () => { live = false; };
-  }, [portalOpened, routingRootId, scopeEpoch, memoryRevision, reloadToken, portalRevision, readScope]);
-  const memoryCurrent = snapshot?.rootId === routingRootId && snapshot?.epoch === scopeEpoch
-    && snapshot.revision === memoryRevision && snapshot.reloadToken === reloadToken
-    && snapshot.portalRevision === portalRevision ? snapshot : null;
+  }, [opened, routingRootId, scopeEpoch, memoryRevision, reloadToken, portalRevision, readScope]);
+  const memoryCurrent = memory?.rootId === routingRootId && memory.epoch === scopeEpoch
+    && memory.revision === memoryRevision && memory.reloadToken === reloadToken
+    && memory.portalRevision === portalRevision ? memory : null;
   const refreshMemory = () => reviseMemory((revision) => revision + 1);
 
   async function clearMemory(kind: PortalContentKind) {
     if (!routingRootId) return;
     try {
       await sequence(async () => {
-        if (readScope().scopeEpoch !== scopeEpoch) return;
-        await portal.clearDirectoryMemory(routingRootId, kind);
+        if (readScope().scopeEpoch === scopeEpoch) await portal.clearDirectoryMemory(routingRootId, kind);
       });
       refreshMemory();
-    } catch (error) { if (readScope().scopeEpoch === scopeEpoch) notify(errorText(error), "error"); }
-  }
-
-  function chooseWebTags(next: boolean) { saveWebTags(next); setWebTags(next); }
-  function chooseCertificate(next: boolean) { saveCertificates(next); setCertificate(next); }
-  function choosePixabayLanguage(next: PixabayLanguage) {
-    savePixabayLanguage(next);
-    setPixabayLanguage(next);
-  }
-
-  function chooseMode(next: PortalMode) {
-    saveMode(next);
-    setMode(next);
-  }
-
-  function addTab(id: string) {
-    setOpenTabIds((ids) => {
-      if (ids.includes(id)) return ids;
-      const next = [...ids, id];
-      saveOpenTabs(next);
-      return next;
-    });
-  }
-
-  function closeTab(id: string) {
-    setOpenTabIds((ids) => {
-      const next = ids.filter((entry) => entry !== id);
-      saveOpenTabs(next);
-      return next;
-    });
-    setSite((active) => active?.id === id ? null : active);
-    if (id === "pixabay") run(() => portal.forget(id));
+    } catch (error) { if (readScope().scopeEpoch === scopeEpoch) report(error); }
   }
 
   async function addSite(name: string, url: string) {
     if (customSites.length >= MAX_CUSTOM_SITES) throw new Error(`最多添加 ${MAX_CUSTOM_SITES} 个自定义站点。`);
-    const validated = await portal.validate({ id: `custom-${crypto.randomUUID()}`, name: name.trim(), url: url.trim() });
-    setCustomSites((sites) => {
-      const next = [...sites, validated];
-      saveCustomSites(next);
-      return next;
-    });
-    addTab(validated.id);
+    const site = bookmark(await portal.validate({ id: `custom-${crypto.randomUUID()}`, name: name.trim(), url: url.trim() }));
+    if (!site) throw new Error("常用站点必须使用公开 HTTPS 地址。");
+    const next = [...customSites, site];
+    saveCustomSites(next);
+    setCustomSites(next);
   }
 
   function removeSite(id: string) {
-    closeTab(id);
-    setCustomSites((sites) => {
-      const next = sites.filter((entry) => entry.id !== id);
-      saveCustomSites(next);
-      return next;
-    });
-    run(() => portal.forget(id));
+    const next = customSites.filter((site) => site.id !== id);
+    if (next.length !== customSites.length) { saveCustomSites(next); setCustomSites(next); }
+    else {
+      const hidden = [...new Set([...hiddenSites, id])];
+      saveHiddenSites(hidden);
+      setHiddenSites(hidden);
+    }
   }
 
-  return { siteCatalog, openTabs, openTabIds, addTab, closeTab, customSites, site, setSite, addSite, removeSite,
-    view, viewRevision, latestStateRequest, drawerOpen, setDrawerOpen, mode, chooseMode,
-    effectiveTargets, routingRootId, directoryMemory: memoryCurrent?.rows ?? null, memoryError: memoryCurrent?.error, clearMemory, refreshMemory,
-    includeWebTags, chooseWebTags, includeCertificate, chooseCertificate, pixabayLanguage, choosePixabayLanguage,
-    sequence, refresh, command, run };
+  function moveSite(id: string, direction: -1 | 1) {
+    const ids = siteCatalog.map((site) => site.id);
+    const index = ids.indexOf(id);
+    const to = index + direction;
+    if (index < 0 || to < 0 || to >= ids.length) return;
+    [ids[index], ids[to]] = [ids[to], ids[index]];
+    saveSitesOrder(ids);
+    setSitesOrder(ids);
+  }
+
+  function setDirectDefault(root: string, relDir: string | null) {
+    const next = { ...directDefaults, [root]: relDir ?? "" };
+    if (relDir === null) delete next[root];
+    saveDirectDefaults(next);
+    updateDirectDefaults(next);
+  }
+
+  function chooseWebTags(next: boolean) { saveWebTags(next); setWebTags(next); }
+  function chooseCertificate(next: boolean) { saveCertificates(next); setCertificate(next); }
+  function choosePixabayLanguage(next: PixabayLanguage) { savePixabayLanguage(next); setPixabayLanguage(next); }
+  function chooseMode(next: PortalMode) { saveMode(next); setMode(next); }
+  function resetSites() { saveHiddenSites([]); setHiddenSites([]); }
+  const command = async (operation: () => Promise<void>) => { await sequence(operation); await refresh(); };
+  const run = (operation: () => Promise<void>) => { void command(operation).catch(report); };
+
+  return { ...tabs, view, refresh, command, run, drawerOpen, setDrawerOpen, mode, chooseMode,
+    effectiveTargets, routingRootId, directoryMemory: memoryCurrent?.rows ?? null, memoryError: memoryCurrent?.error,
+    clearMemory, refreshMemory, includeWebTags, chooseWebTags, includeCertificate, chooseCertificate,
+    pixabayLanguage, choosePixabayLanguage, siteCatalog, customSites, addSite, removeSite, moveSite, resetSites,
+    directDefaults, setDirectDefault };
 }
 
 export type PortalWorkspace = ReturnType<typeof usePortalWorkspace>;

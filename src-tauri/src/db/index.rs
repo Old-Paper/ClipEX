@@ -214,7 +214,7 @@ impl AppDb {
         })
     }
 
-    fn write_scan<F, T>(&self, cancel: &CancelToken, job: F) -> Result<T, IpcError>
+    pub(super) fn write_scan<F, T>(&self, cancel: &CancelToken, job: F) -> Result<T, IpcError>
     where
         F: Fn(&mut Connection) -> rusqlite::Result<T> + Send + Sync + 'static,
         T: Send + 'static,

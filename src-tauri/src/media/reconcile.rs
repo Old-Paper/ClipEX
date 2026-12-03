@@ -22,7 +22,12 @@ pub(super) fn ignored_candidates(
         .filter(|row| row.root_id == root_id && !crate::folders::is_trash_location(&row.rel_path))
         .filter(|row| {
             ignored_root
-                || ignored_path_for_scan(Path::new(&row.rel_path), false, ignore_sidecar_files)
+                || super::ignore_rules::ignored_at(
+                    &root.join(&row.rel_path),
+                    false,
+                    ignore_sidecar_files,
+                    root,
+                )
         })
         .map(|row| row.id.clone())
         .collect()

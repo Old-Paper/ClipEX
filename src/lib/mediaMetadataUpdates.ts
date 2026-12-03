@@ -29,8 +29,10 @@ export function planMediaUpdates(query: AssetCardQuery | Omit<AssetCardQuery, "o
     const { asset_id, media_type, duration_ms, width, height, thumb_status, thumb_rel_path } = update;
     patches.set(asset_id, { media_type, duration_ms, width, height, thumb_status, thumb_rel_path });
     // The database owns membership (including other filters and pagination).
-    // An absent ID can enter the query; a loaded ID can leave a media/duration filter.
-    reconcile ||= !loadedIds.has(asset_id) || query.media_type !== null || !!query.media_kinds?.length
+    // Only insertions or metadata-sensitive membership/order can affect ordinary unloaded pages.
+    reconcile ||= update.replaced_asset_id != null || (!loadedIds.has(asset_id) && update.inserted)
+      || query.media_type !== null || !!query.media_kinds?.length || query.color_lab != null
+      || query.sort_field === "kind" || query.sort_field === "duration"
       || query.duration_min_secs != null || query.duration_max_secs != null;
   }
   return { patches, reconcile };

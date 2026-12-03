@@ -8,11 +8,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::paths::{contains, invalid, ordinary, validate_name, CheckedPath};
+#[cfg(all(test, windows))]
+mod error_tests;
+mod stable;
+use super::paths::{contains, invalid, ordinary, source_open_error, validate_name, CheckedPath};
 use crate::{
     media::ignore_rules::{is_ignored_name, is_ignored_path},
     models::{ImportDropResult, IpcError},
 };
+use stable::{copy_stable, target_error};
 
 pub(super) struct CopyContext<'a> {
     pub(super) private: &'a Path,
@@ -63,18 +67,18 @@ impl CopyContext<'_> {
                         return self.tree(source, &destination);
                     }
                     Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
-                    Err(err) => return Err(err.into()),
+                    Err(err) => return Err(target_error(err)),
                 }
             } else {
-                let mut input = File::open(&source.path)?;
+                let mut input = source.open_source_file()?;
                 match create_file(&path) {
                     Ok(output) => {
-                        self.transfer(&mut input, output, &path)?;
+                        self.transfer(&source.path, &mut input, output, &path)?;
                         self.result.renamed += u32::from(index != 0);
                         return Ok(());
                     }
                     Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
-                    Err(err) => return Err(err.into()),
+                    Err(err) => return Err(target_error(err)),
                 }
             }
         }
@@ -104,7 +108,7 @@ impl CopyContext<'_> {
         target: &CheckedPath,
         pending: &mut Vec<(PathBuf, PathBuf)>,
     ) -> Result<(), IpcError> {
-        let from = CheckedPath::open(from, self.private)?;
+        let from = CheckedPath::open_source(from, self.private)?;
         let to = CheckedPath::open(to, self.private)?;
         if !from.is_dir
             || !to.is_dir
@@ -113,15 +117,15 @@ impl CopyContext<'_> {
         {
             return Err(invalid());
         }
-        for entry in fs::read_dir(&from.path)? {
+        for entry in fs::read_dir(&from.path).map_err(source_open_error)? {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(err) => {
-                    self.skip(&from.path, err.into());
+                    self.skip(&from.path, source_open_error(err));
                     continue;
                 }
             };
-            if let Err(err) = self.tree_entry(&entry, &from, &to, pending) {
+            if let Err(err) = self.tree_entry(&entry, &from, &to, &source.path, pending) {
                 self.skip(&entry.path(), err);
             }
         }
@@ -133,19 +137,26 @@ impl CopyContext<'_> {
         entry: &fs::DirEntry,
         from: &CheckedPath,
         to: &CheckedPath,
+        source_root: &Path,
         pending: &mut Vec<(PathBuf, PathBuf)>,
     ) -> Result<(), IpcError> {
         let name = entry.file_name();
         validate_name(&name)?;
+        let ty = entry.file_type().map_err(source_open_error)?;
+        if crate::media::ignore_rules::ignored_entry(&entry.path(), ty.is_dir(), true, source_root)
+        {
+            self.result.skipped += 1;
+            return Ok(());
+        }
         // Check before opening to avoid following ordinary reparse entries; CheckedPath
         // then reopens before reads and keeps Windows ancestors pinned through the copy.
-        let meta = entry.metadata()?;
+        let meta = entry.metadata().map_err(source_open_error)?;
         ordinary(&meta)?;
         if is_ignored_name(&name.to_string_lossy(), meta.is_dir()) {
             self.result.skipped += 1;
             return Ok(());
         }
-        let input = CheckedPath::open(&entry.path(), self.private)?;
+        let input = CheckedPath::open_source(&entry.path(), self.private)?;
         if is_ignored_path(&input.path, input.is_dir) {
             self.result.skipped += 1;
             return Ok(());
@@ -155,33 +166,43 @@ impl CopyContext<'_> {
         }
         let output = to.path.join(name);
         if input.is_dir {
-            fs::create_dir(&output)?;
+            fs::create_dir(&output).map_err(target_error)?;
             pending.push((input.path.clone(), output));
         } else {
-            let mut source_file = File::open(&input.path)?;
-            self.transfer(&mut source_file, create_file(&output)?, &output)?;
+            let mut source_file = input.open_source_file()?;
+            self.transfer(
+                &input.path,
+                &mut source_file,
+                create_file(&output).map_err(target_error)?,
+                &output,
+            )?;
         }
         Ok(())
     }
 
     fn transfer(
         &mut self,
+        source: &Path,
         input: &mut File,
         mut output: File,
         dest: &Path,
     ) -> Result<(), IpcError> {
-        if let Err(err) = io::copy(input, &mut output) {
+        if let Err(err) = copy_stable(source, input, &mut output) {
             if !discard_partial(&output) {
                 warn(self.result, dest, "复制中断，未能清理不完整文件。");
             }
-            return Err(err.into());
+            return Err(err);
         }
         self.result.copied += 1;
         Ok(())
     }
 
     pub(super) fn skip(&mut self, path: &Path, err: IpcError) {
-        self.result.skipped += 1;
+        if err.code == "import_source_locked" {
+            self.result.locked_sources += 1;
+        } else {
+            self.result.skipped += 1;
+        }
         warn(self.result, path, &err.message);
     }
 }

@@ -7,7 +7,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use ts_rs::TS;
 
-use crate::models::{MediaType, ThumbStatus};
+use crate::{
+    commands::media::MediaEnrichmentStatus,
+    models::{MediaType, ThumbStatus},
+};
 
 #[derive(Clone, Serialize, TS)]
 pub(crate) struct MediaMetadataUpdate {
@@ -24,19 +27,34 @@ pub(crate) struct MediaMetadataUpdate {
     #[ts(type = "number")]
     pub indexed_at: i64,
     pub inserted: bool,
+    pub replaced_asset_id: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct Updates(Mutex<BTreeMap<String, MediaMetadataUpdate>>);
+
+pub(super) fn publish_status(app: &AppHandle, status: MediaEnrichmentStatus) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.emit_to(
+            tauri::EventTarget::webview_window("main"),
+            "media-enrichment-status",
+            status,
+        );
+    }
+}
 
 pub(super) fn publish(app: &AppHandle, update: MediaMetadataUpdate) {
     let service = app.state::<super::live_queue::LiveMedia>();
     let mut updates = service.updates.0.lock().unwrap();
     let start = updates.is_empty();
     let mut update = update;
-    update.inserted |= updates
-        .get(&update.asset_id)
-        .is_some_and(|old| old.inserted);
+    if let Some(replaced) = update.replaced_asset_id.as_ref() {
+        updates.remove(replaced);
+    }
+    if let Some(old) = updates.get(&update.asset_id) {
+        update.inserted |= old.inserted;
+        update.replaced_asset_id = update.replaced_asset_id.or_else(|| old.replaced_asset_id.clone());
+    }
     updates.insert(update.asset_id.clone(), update);
     if start {
         let app = app.clone();

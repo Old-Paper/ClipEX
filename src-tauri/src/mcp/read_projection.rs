@@ -174,8 +174,7 @@ pub(super) fn safe_text(raw: Option<String>, max: usize) -> Option<String> {
 }
 
 pub(super) fn contains_credential(raw: &str) -> bool {
-    let folded = raw.to_ascii_lowercase();
-    [
+    const LABELS: &[&str] = &[
         "bearer ",
         "api_key",
         "api-key",
@@ -184,12 +183,43 @@ pub(super) fn contains_credential(raw: &str) -> bool {
         "authorization:",
         "access_token",
         "refresh_token",
-        "sk-",
-        "ghp_",
         "private key",
-    ]
-    .iter()
-    .any(|value| folded.contains(value))
+    ];
+    let folded = raw.to_ascii_lowercase();
+    LABELS.iter().any(|label| folded.contains(label))
+        || folded.bytes().enumerate().any(|(i, separator)| {
+            vendor_token_family(&folded.as_bytes()[..i], separator).is_some()
+        })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum VendorTokenFamily {
+    ApiSecretKey,
+    GitHubClassicPersonal,
+    GitHubOAuth,
+    GitHubAppUser,
+    GitHubAppInstallation,
+    GitHubAppRefresh,
+    GitHubFineGrainedPersonal,
+}
+
+// A prefix is enough to redact, even embedded in a word or with no token payload.
+// Match the stem at the separator; ASCII case folding preserves byte positions.
+fn vendor_token_family(stem: &[u8], separator: u8) -> Option<VendorTokenFamily> {
+    use VendorTokenFamily::*;
+    match separator {
+        b'-' if stem.ends_with(b"sk") => Some(ApiSecretKey),
+        b'_' if stem.ends_with(b"github_pat") => Some(GitHubFineGrainedPersonal),
+        b'_' => match stem {
+            [.., b'g', b'h', b'p'] => Some(GitHubClassicPersonal),
+            [.., b'g', b'h', b'o'] => Some(GitHubOAuth),
+            [.., b'g', b'h', b'u'] => Some(GitHubAppUser),
+            [.., b'g', b'h', b's'] => Some(GitHubAppInstallation),
+            [.., b'g', b'h', b'r'] => Some(GitHubAppRefresh),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 pub(super) fn safe_literal(raw: &str) -> bool {
@@ -223,4 +253,44 @@ pub(super) fn text<'a>(row: &'a Row<'_>, i: usize) -> rusqlite::Result<&'a str> 
 
 pub(super) fn words(raw: &str) -> Vec<String> {
     serde_json::from_str(raw).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contains_credential, safe_text, vendor_token_family, VendorTokenFamily::*};
+
+    #[test]
+    fn vendor_prefixes_are_redacted_without_a_boundary_or_payload() {
+        for (stem, separator, family) in [
+            ("sk", b'-', ApiSecretKey),
+            ("ghp", b'_', GitHubClassicPersonal),
+            ("gho", b'_', GitHubOAuth),
+            ("ghu", b'_', GitHubAppUser),
+            ("ghs", b'_', GitHubAppInstallation),
+            ("ghr", b'_', GitHubAppRefresh),
+            ("github_pat", b'_', GitHubFineGrainedPersonal),
+        ] {
+            assert_eq!(vendor_token_family(stem.as_bytes(), separator), Some(family));
+            let marker = format!("{}{sep}", stem.to_ascii_uppercase(), sep = char::from(separator));
+            for text in [marker.clone(), format!("素材{}!", marker), format!("unbroken{marker}")] {
+                assert!(contains_credential(&text));
+                assert!(safe_text(Some(text), 1).is_none());
+            }
+            let note = format!("keep\r\nembedded{marker}\r\nkeep");
+            assert_eq!(super::super::note::redact_paths(&note), "keep\r\n[凭据已隐藏]\r\nkeep");
+        }
+    }
+
+    #[test]
+    fn credential_labels_still_match_and_nonprefixes_remain_visible() {
+        for label in [
+            "BEARER !", "API_KEY", "API-KEY", "APIKEY", "PASSWORD",
+            "AUTHORIZATION:", "ACCESS_TOKEN", "REFRESH_TOKEN", "PRIVATE KEY",
+        ] {
+            assert!(contains_credential(&format!("embedded{label}")));
+        }
+        for text in ["普通素材", "ask for a clip", "GHZ_ clip", "github path", "sk_ clip", "ghp- clip"] {
+            assert_eq!(safe_text(Some(text.into()), 32).as_deref(), Some(text));
+        }
+    }
 }

@@ -35,32 +35,59 @@ pub struct SnifferItem {
 
 #[derive(Clone, Debug, Serialize, TS)]
 pub struct SnifferPage {
+    pub tab_id: String,
     pub epoch: String,
     pub page: String,
     pub items: Vec<SnifferItem>,
+    pub primary_key: Option<String>,
     pub revision: u32,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Clone, Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct SnifferDownloadRequest {
+    pub tab_id: String,
     pub epoch: String,
     pub key: String,
     pub destination: PortalDestination,
+    pub target_rev: u32,
+    pub request_id: String,
 }
 
-pub(super) fn export(out: &std::path::Path) -> Result<(), ts_rs::ExportError> {
-    // The portal exporter adds the PortalDestination header after this call.
-    SnifferPage::export_all_to(out)?;
-    SnifferDownloadRequest::export_all_to(out)?;
-    for name in [
-        "SnifferKind",
-        "SnifferItem",
-        "SnifferPage",
-        "SnifferDownloadRequest",
-    ] {
-        let path = out.join(format!("{name}.ts"));
-        let generated = std::fs::read_to_string(&path)?;
-        std::fs::write(path, format!("// 职责：展示嗅探资源或提交下载。\n// 输入：Rust 素材网嗅探 IPC 契约。\n// 输出：ts-rs 生成的 TypeScript 类型。\n{generated}"))?;
-    }
-    Ok(())
+#[derive(Clone, Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PortalDirectRequest {
+    pub tab_id: String,
+    pub epoch: String,
+    pub key: String,
+    pub target_rev: u32,
+    pub request_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+pub struct SnifferChange {
+    pub tab_id: String,
+    pub epoch: String,
+    pub revision: u32,
+    pub page: Option<SnifferPage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PortalJobState {
+    Accepted,
+    Downloading,
+    Saved,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+pub struct PortalJobStatus {
+    pub tab_id: String,
+    pub epoch: String,
+    pub request_id: String,
+    pub state: PortalJobState,
+    pub asset_id: Option<String>,
+    pub code: Option<String>,
+    pub message: Option<String>,
 }

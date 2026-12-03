@@ -5,4 +5,4 @@
 import type { MediaType } from "./MediaType";
 import type { ThumbStatus } from "./ThumbStatus";
 
-export type MediaMetadataUpdate = { asset_id: string, root_id: string, rel_path: string, media_type: MediaType, duration_ms: number | null, width: number | null, height: number | null, thumb_status: ThumbStatus, thumb_rel_path: string | null, indexed_at: number, inserted: boolean, };
+export type MediaMetadataUpdate = { asset_id: string, root_id: string, rel_path: string, media_type: MediaType, duration_ms: number | null, width: number | null, height: number | null, thumb_status: ThumbStatus, thumb_rel_path: string | null, indexed_at: number, inserted: boolean, replaced_asset_id: string | null, };

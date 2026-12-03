@@ -86,6 +86,9 @@ fn accept(ctx: &Context, attempt: &Attempt, json: &str) {
     if parsed.asset_id != attempt.media.source_id() {
         return;
     }
+    let Some(seq) = lifecycle::document_seq(ctx.generation) else {
+        return;
+    };
     let app = &ctx.app;
     let Ok(path) = app.state::<portal::Portal>().allocate_stage() else {
         return;
@@ -96,6 +99,7 @@ fn accept(ctx: &Context, attempt: &Attempt, json: &str) {
     }
     portal::finished(
         app,
+        (ctx.generation, seq),
         FinishedDownload {
             site,
             page_url,

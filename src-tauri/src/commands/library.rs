@@ -88,8 +88,8 @@ pub async fn scan_root(
     let scope = app.asset_protocol_scope();
     let handle = app.clone();
     run_blocking(app, move |s| {
-        let work = s.guard.begin_work()?;
-        let summary = crate::media::scan_root(s, &root_id, force_rehash, &work.cancel)?;
+        let cancel = crate::cancel::CancelToken::new();
+        let summary = crate::billfish::scan_and_notify(s, &root_id, force_rehash, &cancel)?;
         // Best effort: a root that was offline at startup becomes previewable after a
         // successful scan. Failure leaves the scope unchanged and does not void the scan.
         let _ = serialized(s, || allow_root(&s.db, &s.data_dir, &root_id, &scope));

@@ -40,6 +40,12 @@ export function ExternalDropNotice({ hint }: { hint: string }) {
   </div>;
 }
 
+export function ExternalDropHelp() {
+  return <p className="shrink-0 truncate px-3 py-1 text-[10px] text-zinc-400" data-external-drop-help>
+    仅接收本机文件或文件夹；网页和聊天附件请先保存到本机。
+  </p>;
+}
+
 export function NoticeBar({ inline }: { inline: boolean }) {
   const notice = useNotice();
   if (!notice) return null;

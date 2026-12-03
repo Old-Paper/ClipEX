@@ -1,99 +1,66 @@
-// 职责：管理每页嗅探资源、当前保存目标与主窗口通知。
-// 输入：原生文档变化、已通过来源验证的探针报告及主窗口选择。
-// 输出：上限 200 项的媒体快照和受代次约束的下载选择。
+// 职责：按标签管理嗅探文档、保存目标和限额。
+// 输入：已验证的控制器消息、导航失效和可信主窗的目录选择。
+// 输出：定向快照、独立目标修订和供任务使用的文档选择。
+mod bucket;
+#[cfg(windows)]
+mod input_grant;
+mod job_filing;
+mod job_status;
 mod jobs;
 mod message;
 #[cfg(windows)]
 pub(super) mod native;
+#[cfg(windows)]
+mod probe_script;
+#[cfg(windows)]
+pub(super) mod receipt;
+mod quick_policy;
+#[cfg(test)]
+mod quick_policy_tests;
 mod transport;
 
-use std::collections::VecDeque;
+use std::collections::HashMap;
 
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
-use tokio::sync::Semaphore;
 use url::Url;
 
+use self::bucket::Bucket;
 use super::Portal;
-use crate::models::{IpcError, PortalDestination, SnifferItem, SnifferPage};
-use message::Observation;
+use crate::{models::{IpcError, PortalDestination, PortalTargetAck, SnifferChange, SnifferPage}, state::AppState};
 
-pub(crate) use jobs::{download, preview};
+pub(crate) use jobs::{direct, download, preview};
 
+#[derive(Default)]
 pub(super) struct Sniffer {
-    page: Option<Url>,
-    epoch: String,
-    revision: u32,
-    items: VecDeque<Observation>,
-    target: Option<PortalDestination>,
-    jobs: std::sync::Arc<Semaphore>,
-    queued: std::sync::Arc<Semaphore>,
-    previews: std::sync::Arc<Semaphore>,
+    buckets: HashMap<String, Bucket>,
+    targets: HashMap<String, Target>,
+    #[cfg(windows)]
+    challenges: HashMap<String, (u64, String, Url)>,
+    next_target_rev: u32,
+    limits: jobs::Limits,
+    ledger: job_status::Ledger,
 }
 
-impl Default for Sniffer {
-    fn default() -> Self {
-        Self {
-            page: None,
-            epoch: String::new(),
-            revision: 0,
-            items: VecDeque::new(),
-            target: None,
-            jobs: Semaphore::new(3).into(),
-            queued: Semaphore::new(32).into(),
-            previews: Semaphore::new(2).into(),
-        }
-    }
-}
-
-fn epoch() -> String {
-    uuid::Uuid::new_v4().to_string()
+struct Target {
+    seq: u32,
+    rev: u32,
+    destination: Option<PortalDestination>,
 }
 
 impl Sniffer {
-    fn reset(&mut self, page: Option<Url>) {
-        self.epoch = epoch();
-        self.page = page;
-        self.items.clear();
+    fn bucket(&self, tab: &str, epoch: &str) -> Result<&Bucket, IpcError> {
+        self.buckets.get(tab).filter(|bucket| bucket.epoch == epoch).ok_or_else(stale)
     }
 
-    fn view(&self) -> Option<SnifferPage> {
-        let page = self.page.as_ref()?;
-        Some(SnifferPage {
-            epoch: self.epoch.clone(),
-            page: source_url(page),
-            revision: self.revision,
-            items: self
-                .items
-                .iter()
-                .rev()
-                .map(|item| SnifferItem {
-                    key: item.key.clone(),
-                    name: jobs::clean_name(&item.name),
-                    label: item.label.clone(),
-                    kind: item.kind,
-                    preview: item.preview.is_some(),
-                })
-                .collect(),
-        })
+    fn target(&self, tab: &str, rev: u32) -> Result<&PortalDestination, IpcError> {
+        self.targets.get(tab).filter(|target| target.rev == rev)
+            .and_then(|target| target.destination.as_ref()).ok_or_else(no_target)
     }
 
-    fn changed(&mut self, app: &AppHandle) {
-        self.revision = self.revision.wrapping_add(1);
-        let _ = app.emit_to(
-            EventTarget::webview_window("main"),
-            "portal-sniffer-changed",
-            self.view(),
-        );
-    }
-
-    fn lookup(&self, epoch: &str, key: &str) -> Result<&Observation, IpcError> {
-        if self.epoch != epoch {
-            return Err(stale());
-        }
-        self.items
-            .iter()
-            .find(|item| item.key == key)
-            .ok_or_else(stale)
+    #[cfg(windows)]
+    fn target_revision(&self, tab: &str) -> Result<u32, IpcError> {
+        self.targets.get(tab).filter(|target| target.destination.is_some())
+            .map(|target| target.rev).ok_or_else(no_target)
     }
 }
 
@@ -104,90 +71,113 @@ fn source_url(page: &Url) -> String {
     source.into()
 }
 
-pub(crate) fn view(app: &AppHandle) -> Option<SnifferPage> {
-    app.state::<Portal>().sniffer.lock().unwrap().view()
+fn emit(app: &AppHandle, change: SnifferChange) {
+    let _ = app.emit_to(EventTarget::webview_window("main"), "portal-sniffer-changed", change);
 }
 
-pub(crate) fn clear(app: &AppHandle, epoch: &str) -> Result<(), IpcError> {
+pub(crate) fn view(app: &AppHandle, tab: &str) -> Option<SnifferPage> {
+    app.state::<Portal>().sniffer.lock().unwrap().buckets.get(tab).map(|bucket| bucket.view(tab))
+}
+
+pub(crate) fn clear(app: &AppHandle, tab: &str, epoch: &str) -> Result<(), IpcError> {
     let portal = app.state::<Portal>();
-    let mut state = portal.sniffer.lock().unwrap();
-    if state.epoch != epoch || state.page.is_none() {
-        return Err(stale());
-    }
-    let page = state.page.clone();
-    state.reset(page);
-    state.changed(app);
+    let (change, generation) = {
+        let mut state = portal.sniffer.lock().unwrap();
+        state.bucket(tab, epoch)?;
+        state.ledger.forget(tab, epoch);
+        let bucket = state.buckets.get_mut(tab).ok_or_else(stale)?;
+        bucket.clear();
+        (bucket.change(tab, true), bucket.generation)
+    };
+    emit(app, change);
+    #[cfg(windows)]
+    native::rehandshake(app, tab, generation, epoch);
+    #[cfg(not(windows))]
+    let _ = generation;
     Ok(())
 }
 
-pub(crate) fn quick_target(
-    app: &AppHandle,
+#[cfg(windows)]
+pub(crate) async fn quick_target(
+    app: AppHandle,
+    workspace: String,
+    tab: String,
     target: Option<PortalDestination>,
-) -> Result<(), IpcError> {
-    if let Some(target) = &target {
-        crate::identity::validate_uuid(&target.root_id).map_err(|_| no_target())?;
-        if target.rel_dir.len() > 4096 {
-            return Err(no_target());
+    seq: u32,
+) -> Result<PortalTargetAck, IpcError> {
+    let (ws, id) = (workspace.clone(), tab.clone());
+    let rev = super::on_ui(&app, move |app| {
+        super::lifecycle::validate_tab(app, &ws, &id)?;
+        let portal = app.state::<Portal>();
+        let mut state = portal.sniffer.lock().unwrap();
+        if state.targets.get(&id).is_some_and(|last| seq <= last.seq) {
+            return Err(stale());
         }
-    }
-    app.state::<Portal>().sniffer.lock().unwrap().target = target;
-    Ok(())
+        let rev = state.next_target_rev.checked_add(1).ok_or_else(stale)?;
+        state.next_target_rev = rev;
+        state.targets.insert(id, Target { seq, rev, destination: None });
+        Ok(rev)
+    }).await??;
+    let target = super::worker(app.clone(), move |app| {
+        if let Some(target) = &target {
+            crate::identity::validate_uuid(&target.root_id).map_err(|_| no_target())?;
+            if target.rel_dir.len() > 4096 { return Err(no_target()); }
+            jobs::validate_target(&app.state::<AppState>(), target)?;
+        }
+        Ok(target)
+    }).await?;
+    super::on_ui(&app, move |app| {
+        super::lifecycle::validate_tab(app, &workspace, &tab)?;
+        let portal = app.state::<Portal>();
+        let mut state = portal.sniffer.lock().unwrap();
+        let current = state.targets.get_mut(&tab).filter(|current| current.rev == rev).ok_or_else(stale)?;
+        current.destination = target;
+        Ok(PortalTargetAck { tab_id: tab, target_rev: rev, selection_seq: seq })
+    }).await?
 }
 
 #[cfg(windows)]
-pub(super) fn invalidate(app: &AppHandle, forget_target: bool) {
+pub(super) fn invalidate(app: &AppHandle, tab: &str, generation: u64, forget_target: bool) {
     let portal = app.state::<Portal>();
     let mut state = portal.sniffer.lock().unwrap();
+    if state.buckets.get(tab).is_some_and(|bucket| bucket.generation != generation) {
+        return;
+    }
+    if state.challenges.get(tab).is_some_and(|entry| entry.0 == generation) {
+        state.challenges.remove(tab);
+    }
     if forget_target {
-        state.target = None;
+        state.targets.remove(tab);
     }
-    if state.page.is_some() {
-        state.reset(None);
-        state.changed(app);
+    if let Some(mut old) = state.buckets.remove(tab) {
+        state.ledger.forget(tab, &old.epoch);
+        old.bump();
+        drop(state);
+        emit(app, old.change(tab, false));
     }
 }
 
 #[cfg(windows)]
-fn observe(app: &AppHandle, page: Url, batch: Vec<Observation>) {
+pub(super) fn invalidate_all(app: &AppHandle) {
     let portal = app.state::<Portal>();
     let mut state = portal.sniffer.lock().unwrap();
-    let mut changed = state.page.as_ref() != Some(&page);
-    if changed {
-        state.reset(Some(page));
+    state.targets.clear();
+    state.challenges.clear();
+    let buckets = std::mem::take(&mut state.buckets);
+    for (tab, old) in &buckets {
+        state.ledger.forget(tab, &old.epoch);
     }
-    for item in batch.into_iter().filter_map(Observation::normalize) {
-        let index = state.items.iter().position(|known| known.key == item.key);
-        if let Some(index) = index {
-            let previous = &mut state.items[index];
-            if previous.candidates == item.candidates
-                && previous.preview == item.preview
-                && previous.label == item.label
-                && previous.name == item.name
-                && previous.kind == item.kind
-            {
-                continue;
-            }
-            *previous = item;
-        } else {
-            if state.items.len() == 200 {
-                state.items.pop_front();
-            }
-            state.items.push_back(item);
-        }
-        changed = true;
-    }
-    if changed {
-        state.changed(app);
+    drop(state);
+    for (tab, mut old) in buckets {
+        old.bump();
+        emit(app, old.change(&tab, false));
     }
 }
 
 fn stale() -> IpcError {
-    IpcError::new(
-        "sniffer_stale",
-        "浏览页面或资源列表已变化，请重新选择资源。",
-    )
+    IpcError::new("sniffer_stale", "浏览页面或资源列表已变化，请重新选择资源。")
 }
 
 fn no_target() -> IpcError {
-    IpcError::new("sniffer_target", "请选择当前已挂载素材库内的有效保存目录。")
+    IpcError::new("sniffer_no_target", "没有可用的保存目录。请先选择素材库和保存目录。")
 }

@@ -100,25 +100,26 @@ pub(super) fn prepend(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErro
             "Rust 拖入 IPC 契约。",
         ),
         (
+            "MediaEnrichmentStatus",
+            "报告后台媒体补齐状态。",
+            "Rust 主窗口 IPC 与事件契约。",
+        ),
+        (
             "MediaMetadataUpdate",
             "更新单条素材媒体元数据。",
             "Rust 主窗口事件契约。",
         ),
     ] {
         let path = out_dir.join(format!("{name}.ts"));
-        let mut generated = std::fs::read_to_string(&path)?;
-        if name == "SaveAssetRightsRequest" {
-            generated = generated
-                .lines()
-                .map(str::trim_end)
-                .collect::<Vec<_>>()
-                .join("\n")
-                + "\n";
-        }
-        let header = format!(
+        let generated = std::fs::read_to_string(&path)?;
+        let mut output = format!(
             "// 职责：{purpose}\n// 输入：{source}\n// 输出：ts-rs 生成的 TypeScript 类型。\n"
         );
-        std::fs::write(path, header + &generated)?;
+        for line in generated.lines() {
+            output.push_str(line.trim_end());
+            output.push('\n');
+        }
+        std::fs::write(path, output)?;
     }
     Ok(())
 }

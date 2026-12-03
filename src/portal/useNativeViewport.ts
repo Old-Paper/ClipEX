@@ -1,190 +1,126 @@
-// 职责：把专用 DOM 视口的真实矩形同步给外部原生子 WebView。
-// 输入：活动站点、Rust 生命周期、窗口/DPI 布局变化和显式休眠／重试操作。
-// 输出：受代数约束的创建、隐藏、调整和销毁请求；不使用 iframe。
-import { useLayoutEffect, useRef, useState } from "react";
+// 职责：用最新原生布局 ACK 决定何时揭开右侧抽屉或主窗设置。
+// 输入：当前 Rust 标签、实时正文几何、遮挡请求及 DPR 变化。
+// 输出：视口引用、可交互边栏/模态许可及失败后重试入口。
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../api/ipc";
-import { notify } from "../lib/notice";
-import type { PortalDiagnostic } from "../types/generated/PortalDiagnostic";
-import type { PortalSite } from "../types/generated/PortalSite";
-import type { PortalViewport } from "../types/generated/PortalViewport";
-import type { PortalViewportStatus } from "../types/generated/PortalViewportStatus";
 import { portal } from "./ipc";
+import { createLayoutBarrier } from "./layoutBarrier";
 import type { PortalWorkspace } from "./usePortalWorkspace";
-import { canResize, createResizeGate, hasArea, viewportState, type Attempt } from "./viewportRules";
+import { EMPTY_VIEWPORT, hasArea, nextLayoutSeq, viewportBounds, viewportState } from "./viewportRules";
 
-function measure(node: HTMLElement): PortalViewport {
-  const { x, y, width, height } = node.getBoundingClientRect();
-  return { x, y, width, height };
-}
+type Drawer = "archive" | "sniffer" | null;
 
-function diagnostic(stage: string, fallback: string, error: unknown): PortalDiagnostic {
-  if (typeof error === "object" && error !== null && "code" in error && "message" in error
-    && typeof error.code === "string" && typeof error.message === "string") {
-    return { stage, code: error.code, message: error.message };
-  }
-  return { stage, code: fallback, message: "无法完成素材网请求，请重试。" };
-}
-
-export function useNativeViewport(site: PortalSite, workspace: PortalWorkspace) {
-  const { sequence, refresh, latestStateRequest, mode, effectiveTargets, includeWebTags, includeCertificate, view, viewRevision } = workspace;
+export function useNativeViewport(workspace: PortalWorkspace, drawer: Drawer, settingsRequested: boolean) {
+  const { view, activeTab, busy, opened, retry } = workspace;
+  const { workspace_epoch: epoch } = view;
+  const tabId = activeTab?.tab_id ?? null;
+  const web = activeTab?.kind === "web";
   const node = useRef<HTMLDivElement>(null);
-  const [attempt, setAttempt] = useState<Attempt>({ kind: "pending" });
-  const [retryCount, setRetryCount] = useState(0);
-  const [sleepingRequest, setSleepingRequest] = useState(false);
-  const sleepPending = useRef(false);
-  const current = viewportState(view, viewRevision, site.id, attempt);
-  const status = sleepingRequest ? "sleeping" : current.status;
-  const viewportSync = useRef<((next: PortalViewportStatus) => void) | null>(null);
-  const needsHide = useRef(false);
-  const details = useRef({ mode, effectiveTargets, includeWebTags, includeCertificate, resumeUrl: null as string | null });
-  details.current = { mode, effectiveTargets, includeWebTags, includeCertificate, resumeUrl: view.tabs.find(({ id }) => id === site.id)?.url ?? null };
-
-  useLayoutEffect(() => () => {
-    // 重试必须保留 Rust 记录的失败目标；仅离开视口时隐藏。
-    if (needsHide.current) void sequence(portal.hide).catch(() => {});
-    needsHide.current = false;
-  }, [site, sequence]);
+  const [attempt, advance] = useState(0);
+  const current = viewportState(view, tabId, busy);
+  const status = view.status;
+  const intent = useMemo(() => ({}), [opened, epoch, tabId, web, status, drawer, settingsRequested, attempt]);
+  const [result, setResult] = useState<{ intent: object; error: string | null } | null>(null);
+  const key = JSON.stringify([epoch, tabId, drawer, settingsRequested, attempt]);
+  const localOnly = Boolean(epoch) && (!tabId || !web);
 
   useLayoutEffect(() => {
     const element = node.current;
-    if (!element) return;
+    if (!opened || !epoch || !tabId || !web || !element) return;
+    const barrier = createLayoutBarrier();
     let live = true;
-    let started = false;
-    let activated = false;
-    let phase: typeof status = "booting";
-    let resizeQueued = false;
-    let resizeDirty = false;
+    let failed = false;
     let frame = 0;
     let dprQuery: MediaQueryList | null = null;
-    const gate = createResizeGate();
-    let occluded = document.querySelector("dialog:modal") !== null;
-    const bounds = () => occluded ? { x: 0, y: 0, width: 0, height: 0 } : measure(element);
-    // An HTML top layer cannot paint over a sibling HWND. Collapse only the native rectangle.
-    const dialogs = new MutationObserver(() => {
-      const modal = document.querySelector("dialog:modal") !== null;
-      if (occluded === modal) return;
-      occluded = modal;
-      schedule();
-    });
-    dialogs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    let lastBounds = "";
+    let dpr = window.devicePixelRatio;
 
-    async function activate(bounds: PortalViewport) {
-      let failure: PortalDiagnostic | null = null;
-      try {
-        await sequence(async () => {
-          if (!live) return;
-          const { mode, effectiveTargets, includeWebTags, includeCertificate, resumeUrl } = details.current;
-          await portal.settings(mode, effectiveTargets, includeWebTags, includeCertificate);
-          if (!live) return;
-          needsHide.current = true;
-          // Pixabay 的旧标签由原生记录恢复；显式关闭后的新标签不使用异步 UI 快照中的旧地址。
-          await portal.activate(site, site.id === "pixabay" ? null : resumeUrl, bounds, retryCount > 0);
-        });
-      } catch (error) {
-        failure = diagnostic("activate", "portal_activate_failed", error);
-      }
-      if (!live) return;
-      activated = !failure;
-      const floor = latestStateRequest();
-      setAttempt({ kind: "observing", floor, failure });
-      if (activated) schedule();
-      try {
-        await refresh();
-      } catch (error) {
-        if (live && !failure) setAttempt({ kind: "observing", floor, failure: diagnostic("state", "portal_state_failed", error) });
-      }
+    function bounds() {
+      if (!element?.isConnected) return EMPTY_VIEWPORT;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return viewportBounds({ x, y, width, height }, settingsRequested || document.querySelector("dialog:modal") !== null);
     }
 
     function sync() {
       frame = 0;
-      if (!live || !element || sleepPending.current) return;
-      if (!started) {
-        const initial = bounds();
-        // 折叠视口可以隐藏现有控制器，不能用来启动一个新控制器。
-        if (!hasArea(initial)) return;
-        started = true;
-        void activate(initial);
-        return;
-      }
-      if (!activated || !canResize(phase)) return;
-      if (resizeQueued) {
-        resizeDirty = true;
-        return;
-      }
-      resizeQueued = true;
-      void sequence(async () => {
-        if (!live || sleepPending.current) return;
-        const viewport = bounds();
-        const acknowledged = gate.begin(phase, viewport, window.devicePixelRatio);
-        if (!acknowledged) return;
-        await portal.resize(viewport);
-        if (live) acknowledged();
-      }).catch((error: unknown) => {
-        if (live) notify(errorText(error), "error");
-      }).finally(() => {
-        resizeQueued = false;
-        // 只补发在途期间收到的布局变化；单次失败不会启动循环。
-        if (resizeDirty) {
-          resizeDirty = false;
-          schedule();
+      if (!live || failed) return;
+      const viewport = bounds();
+      const geometry = `${viewport.x},${viewport.y},${viewport.width},${viewport.height}@${window.devicePixelRatio}`;
+      if (geometry === lastBounds) return;
+      lastBounds = geometry;
+      const request = { epoch, tabId: tabId!, layoutSeq: nextLayoutSeq(), key, hidden: !hasArea(viewport) };
+      barrier.begin(request);
+      setResult(null);
+      void portal.resize(epoch, request.tabId, request.layoutSeq, viewport, request.hidden).then((ack) => {
+        if (!live || !barrier.isCurrent(request)) return;
+        const actual = bounds();
+        if (`${actual.x},${actual.y},${actual.width},${actual.height}@${window.devicePixelRatio}` !== geometry) {
+          sync();
+          return;
         }
+        if (!barrier.acknowledge(request, ack)) throw new Error("未收到当前浏览器布局的确认。");
+        if (barrier.ready(epoch, request.tabId, key)) setResult({ intent, error: null });
+      }).catch((error: unknown) => {
+        if (!live || !barrier.isCurrent(request)) return;
+        failed = true;
+        barrier.invalidate();
+        setResult({ intent, error: errorText(error) });
+        // Failure must not leave earlier native geometry visible; never reveal on this fallback.
+        void portal.resize(epoch, request.tabId, nextLayoutSeq(), EMPTY_VIEWPORT, true).catch(() => {});
       });
     }
 
     function schedule() {
       if (live && !frame) frame = window.requestAnimationFrame(sync);
     }
-    function onDprChange() {
+    function watchDpr() {
       dprQuery?.removeEventListener("change", onDprChange);
-      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      dprQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
       dprQuery.addEventListener("change", onDprChange);
+    }
+    function onDprChange() {
+      dpr = window.devicePixelRatio;
+      watchDpr();
       schedule();
     }
-    viewportSync.current = (next) => {
-      if (phase !== next) gate.reset();
-      phase = next;
-      schedule();
-    };
+    let modal = document.querySelector("dialog:modal") !== null;
+    const dialogs = new MutationObserver(() => {
+      const next = document.querySelector("dialog:modal") !== null;
+      if (next === modal) return;
+      modal = next;
+      sync();
+    });
     const observer = new ResizeObserver(schedule);
     observer.observe(element);
     observer.observe(document.documentElement);
+    dialogs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
     window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
     window.visualViewport?.addEventListener("resize", schedule);
-    onDprChange();
+    window.visualViewport?.addEventListener("scroll", schedule);
+    watchDpr();
+    // The flex sibling has reserved its width in this commit. Measure before allowing interaction.
+    sync();
     return () => {
       live = false;
-      viewportSync.current = null;
+      barrier.invalidate();
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
       window.visualViewport?.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("scroll", schedule);
       dprQuery?.removeEventListener("change", onDprChange);
-      observer.disconnect();
       dialogs.disconnect();
+      observer.disconnect();
     };
-  }, [site, retryCount, latestStateRequest, refresh, sequence]);
+  }, [opened, epoch, tabId, web, key, settingsRequested, intent]);
 
-  useLayoutEffect(() => {
-    viewportSync.current?.(status);
-  }, [status, retryCount]);
-
-  function retry() {
-    if (sleepPending.current || attempt.kind === "pending") return;
-    setAttempt({ kind: "pending" });
-    setRetryCount((value) => value + 1);
-  }
-
-  function toggleSleep() {
-    if (status === "sleeping") { retry(); return; }
-    if (sleepPending.current || attempt.kind === "pending") return;
-    sleepPending.current = true;
-    setSleepingRequest(true);
-    void sequence(portal.sleep).then(refresh).catch((error: unknown) => {
-      notify(errorText(error), "error");
-    }).finally(() => {
-      sleepPending.current = false;
-      setSleepingRequest(false);
-    });
-  }
-
-  return { node, ...current, status, busy: sleepingRequest || attempt.kind === "pending", toggleSleep, retry };
+  const layoutError = result?.intent === intent ? result.error : null;
+  const ready = opened && (localOnly || (result?.intent === intent && !layoutError));
+  return {
+    node, ...current, retry, layoutError,
+    retryLayout: () => advance((n) => n + 1),
+    drawerReady: drawer !== null && ready,
+    settingsReady: settingsRequested && ready,
+  };
 }

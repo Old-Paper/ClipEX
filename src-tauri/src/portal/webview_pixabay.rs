@@ -2,7 +2,6 @@
 // 输入：当前 WebView、已接管媒体的素材 ID、原生导航和下载回调。
 // 输出：仅向同源已验证证书下载附加自动吸收标记；失效时静默释放。
 use std::{
-    cell::RefCell,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -28,99 +27,29 @@ use crate::portal::{
 const WINDOW: Duration = Duration::from_secs(4);
 const INTERVAL: Duration = Duration::from_millis(400);
 
-#[derive(Default)]
-struct State {
-    seen: Option<(u64, Url)>,
-    pending: Option<Attempt>,
-}
+#[path = "pixabay_tab_state.rs"]
+mod tab_state;
+use tab_state::{clear, mark_done, reset_certificate, Attempt, Intent};
 
-#[derive(Clone)]
-struct Attempt {
-    token: Uuid,
-    generation: u64,
-    source: Url,
-    media: Arc<PixabayDownload>,
-    deadline: Instant,
-    intent: Option<Intent>,
-}
-
-#[derive(Clone)]
-enum Intent {
-    Link(Url, bool),
-    Button(bool),
-    Done,
-}
-
-thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State::default());
-    // The view never leaves the STA; retry tasks carry only its attempt token.
-    static VIEW: RefCell<Option<(Uuid, ICoreWebView2)>> = const { RefCell::new(None) };
-}
-
-fn clear(token: Uuid) {
-    STATE.with_borrow_mut(|state| {
-        if state
-            .pending
-            .as_ref()
-            .is_some_and(|attempt| attempt.token == token)
-        {
-            state.pending = None;
-        }
-    });
-    VIEW.with_borrow_mut(|view| {
-        if view.as_ref().is_some_and(|(current, _)| *current == token) {
-            *view = None;
-        }
-    });
-}
-
-fn mark_done(token: Uuid) {
-    STATE.with_borrow_mut(|state| {
-        if let Some(attempt) = state.pending.as_mut().filter(|a| a.token == token) {
-            attempt.intent = Some(Intent::Done);
-        }
-    });
-}
-
-pub(super) fn reset(generation: u64) {
+pub(super) fn detach(generation: u64) {
     tag_tasks::reset(generation);
     reset_certificate(generation);
 }
 
-fn reset_certificate(generation: u64) {
-    let token = STATE.with_borrow_mut(|state| {
-        if state
-            .seen
-            .as_ref()
-            .is_some_and(|(seen, _)| *seen == generation)
-        {
-            state.seen = None;
-        }
-        state
-            .pending
-            .as_ref()
-            .filter(|a| a.generation == generation)
-            .map(|a| a.token)
-    });
-    if let Some(token) = token {
-        clear(token);
-    }
-}
-
 pub(super) fn source_changed(generation: u64, raw: &str, new_document: bool) {
-    let changed = STATE.with_borrow(|state| {
+    let changed = tab_state::get(generation, |state| {
         state
             .seen
             .as_ref()
             .is_some_and(|(seen, url)| *seen == generation && (new_document || url.as_str() != raw))
     });
     if changed {
-        reset(generation);
+        detach(generation);
     }
 }
 
 pub(super) fn navigation_start(generation: u64, target: &Url) {
-    let token = STATE.with_borrow(|state| {
+    let token = tab_state::get(generation, |state| {
         let attempt = state
             .pending
             .as_ref()
@@ -144,7 +73,7 @@ pub(super) fn navigation_start(generation: u64, target: &Url) {
 }
 
 pub(super) fn suppress_popup(generation: u64) -> bool {
-    STATE.with_borrow(|state| {
+    tab_state::get(generation, |state| {
         state.pending.as_ref().is_some_and(|a| {
             a.generation == generation
                 && matches!(a.intent, Some(Intent::Button(_) | Intent::Link(..)))
@@ -154,7 +83,7 @@ pub(super) fn suppress_popup(generation: u64) -> bool {
 }
 
 pub(super) fn download(generation: u64, source: &Url, raw: &str, filename: &str) -> Option<String> {
-    STATE.with_borrow_mut(|state| {
+    tab_state::edit(generation, |state| {
         let a = state.pending.as_mut().filter(|a| {
             a.generation == generation && a.source == *source && Instant::now() < a.deadline
         })?;
@@ -189,11 +118,11 @@ pub(super) fn begin(ctx: &Context, view: &ICoreWebView2, source: Url, media: Arc
         intent: None,
     };
     tag_tasks::remember(ctx, view, &attempt);
-    STATE.with_borrow_mut(|state| {
+    tab_state::edit(ctx.generation, |state| {
         state.seen = Some((ctx.generation, source));
         state.pending = Some(attempt);
     });
-    VIEW.with_borrow_mut(|slot| *slot = Some((token, view.clone())));
+    tab_state::keep(token, view.clone());
     schedule(ctx.clone(), token);
 }
 
@@ -207,18 +136,14 @@ fn schedule(ctx: Context, token: Uuid) {
 
 fn current(ctx: &Context, token: Uuid) -> Option<(Attempt, ICoreWebView2)> {
     let now = Instant::now();
-    let attempt = STATE.with_borrow(|state| {
+    let attempt = tab_state::get(ctx.generation, |state| {
         state
             .pending
             .as_ref()
             .filter(|a| a.token == token && a.generation == ctx.generation && now < a.deadline)
             .cloned()
     })?;
-    let view = VIEW.with_borrow(|view| {
-        view.as_ref()
-            .filter(|(t, _)| *t == token)
-            .map(|v| v.1.clone())
-    })?;
+    let view = tab_state::view(token)?;
     let (site, source) = lifecycle::download_source(ctx.generation)?;
     let live = read_text(|raw| unsafe { view.Source(raw) }).ok()?;
     let valid = source == attempt.source.as_str()
@@ -255,7 +180,7 @@ fn poll(ctx: Context, token: Uuid) {
 }
 
 fn click(view: &ICoreWebView2, a: &Attempt, intent: Intent) {
-    let changed = STATE.with_borrow_mut(|state| {
+    let changed = tab_state::edit(a.generation, |state| {
         state.pending.as_mut().is_some_and(|attempt| {
             if attempt.token != a.token || attempt.intent.is_some() {
                 return false;

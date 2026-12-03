@@ -2,9 +2,11 @@
 // 输入：已完成扫描的挂载根 UUID，或内部导入开关。
 // 输出：脱敏计数；元数据由单写者提交，文件夹顺序和自动导入标记原子保存。
 mod automatic;
+mod background;
 mod metadata;
 
 pub(crate) use automatic::import_after_scan;
+pub(crate) use background::HistoricalJobs;
 mod snapshot;
 mod source;
 
@@ -62,6 +64,20 @@ pub struct BillfishImportResult {
     pub tag_bindings_added: u32,
     pub folder_groups_updated: u32,
     pub folders_reordered: u32,
+}
+
+/// 快速索引返回后才触发轻量通知；所有本机入口共用相同的完整性判定。
+pub fn scan_and_notify(
+    state: &AppState,
+    root_id: &str,
+    force_rehash: bool,
+    cancel: &crate::cancel::CancelToken,
+) -> Result<crate::models::ScanSummary, IpcError> {
+    let summary = crate::media::scan_root_fast(state, root_id, force_rehash, cancel)?;
+    if summary.complete && summary.deferred == 0 && !cancel.is_cancelled() {
+        state.hooks.on_root_index_complete(root_id);
+    }
+    Ok(summary)
 }
 
 pub fn preview(state: &AppState, root_id: &str) -> Result<BillfishImportPreview, IpcError> {

@@ -50,8 +50,15 @@ pub fn fast_fingerprint(path: &Path) -> io::Result<String> {
 }
 
 pub(crate) fn fingerprint(path: &Path, stamp: Stamp) -> io::Result<(String, FileVersion)> {
-    let mut reader = open_original(path)?;
-    let version = file_version(&reader)?;
+    fingerprint_pinned(path, &open_original(path)?, stamp)
+}
+
+pub(super) fn fingerprint_pinned(
+    path: &Path,
+    mut reader: &File,
+    stamp: Stamp,
+) -> io::Result<(String, FileVersion)> {
+    let version = file_version(reader)?;
     if version.stamp != stamp {
         return Err(changed());
     }
@@ -69,7 +76,8 @@ pub(crate) fn fingerprint(path: &Path, stamp: Stamp) -> io::Result<(String, File
         reader.read_exact(tail)?;
     }
     hash.update(buffer);
-    if file_version(&reader)? != version || current_version(path)? != version {
+    reader.seek(SeekFrom::Start(0))?;
+    if file_version(reader)? != version || current_version(path)? != version {
         return Err(changed());
     }
     Ok((format!("fp1:{:x}", hash.finalize()), version))
@@ -83,23 +91,34 @@ fn changed() -> io::Error {
     io::Error::new(ErrorKind::InvalidData, "File changed during observation")
 }
 
-fn open_original(path: &Path) -> io::Result<File> {
+pub(crate) fn open_original(path: &Path) -> io::Result<File> {
     let mut opts = File::options();
     opts.read(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
     }
     let before = path.symlink_metadata()?;
     if !before.is_file() || super::paths::is_reparse_point(&before) {
         return Err(changed());
     }
-    opts.open(path)
+    let file = opts.open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file()
+        || super::paths::is_reparse_point(&opened)
+        || file_version(&file)?.stamp != Stamp::from_metadata(&before)?
+    {
+        return Err(changed());
+    }
+    Ok(file)
 }
 
-fn file_version(file: &File) -> io::Result<FileVersion> {
+pub(crate) fn file_version(file: &File) -> io::Result<FileVersion> {
     let meta = file.metadata()?;
     if !meta.is_file() || super::paths::is_reparse_point(&meta) {
         return Err(changed());

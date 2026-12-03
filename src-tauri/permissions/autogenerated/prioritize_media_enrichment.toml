@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prioritize-media-enrichment"
+description = "Enables the prioritize_media_enrichment command without any pre-configured scope."
+commands.allow = ["prioritize_media_enrichment"]
+
+[[permission]]
+identifier = "deny-prioritize-media-enrichment"
+description = "Denies the prioritize_media_enrichment command without any pre-configured scope."
+commands.deny = ["prioritize_media_enrichment"]

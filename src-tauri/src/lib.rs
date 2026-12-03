@@ -35,6 +35,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(bootstrap::init)
+        .on_webview_event(commands::import::on_webview_event)
         .on_window_event(|window, event| {
             use tauri::Manager;
             if window.label() == "main"
@@ -92,6 +93,8 @@ pub fn run() {
             commands::trash::delete_trash,
             commands::trash::clear_trash,
             commands::library::scan_root,
+            commands::media::media_enrichment_status,
+            commands::media::prioritize_media_enrichment,
             commands::library::list_asset_cards,
             commands::library::get_preview_path,
             commands::video::begin_video_preview,
@@ -106,6 +109,7 @@ pub fn run() {
             commands::drag::start_asset_drag,
             commands::drag::copy_assets_to_clipboard,
             commands::import::import_dropped_paths,
+            commands::import::import_picked_files,
             commands::metadata::get_asset_detail,
             commands::rights::get_asset_rights,
             commands::rights::save_asset_rights,
@@ -142,18 +146,21 @@ pub fn run() {
             commands::portal::portal_sites,
             commands::portal::portal_validate_site,
             commands::portal::portal_state,
-            commands::portal::portal_activate,
-            commands::portal::portal_resize,
-            commands::portal::portal_navigate,
-            commands::portal::portal_hide,
-            commands::portal::portal_sleep,
-            commands::portal::portal_forget,
+            commands::browser_tabs::portal_tab_new,
+            commands::browser_tabs::portal_tab_go,
+            commands::browser_tabs::portal_tab_suspend_background,
+            commands::browser_tabs::portal_activate,
+            commands::browser_tabs::portal_resize,
+            commands::browser_tabs::portal_navigate,
+            commands::browser_tabs::portal_sleep,
+            commands::browser_tabs::portal_forget,
             commands::portal::portal_settings,
             commands::portal::portal_archive,
             commands::portal::portal_archive_all,
             commands::sniffer::portal_sniffer_view,
             commands::sniffer::portal_sniffer_clear,
             commands::sniffer::portal_sniffer_download,
+            commands::sniffer::portal_direct_download,
             commands::sniffer::portal_sniffer_preview,
             commands::sniffer::portal_sniffer_quick_target,
             commands::portal::portal_discard,

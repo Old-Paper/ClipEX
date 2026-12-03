@@ -20,11 +20,11 @@ use stage1::Library;
 #[test]
 fn browser_urls_accept_escaped_spaces_and_enforce_byte_limit() {
     let base = "https://cdn.example.org/Audio%20Track.mp3?signature=";
-    let exact = format!("{base}{}", "x".repeat(16_384 - base.len()));
+    let exact = format!("{base}{}", "x".repeat(4096 - base.len()));
     assert_eq!(sites::validate_custom_url(&exact).unwrap().as_str(), exact);
     assert!(sites::validate_custom_url(&format!("{exact}x")).is_err());
-    let unicode = format!("{base}{}", "文".repeat(5_462));
-    assert!(unicode.chars().count() < 16_384);
+    let unicode = format!("{base}{}", "文".repeat(1_366));
+    assert!(unicode.chars().count() < 4096);
     assert!(sites::validate_custom_url(&unicode).is_err());
 }
 

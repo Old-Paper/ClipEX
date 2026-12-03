@@ -11,6 +11,7 @@ use crate::identity::validate_uuid;
 use crate::media::paths::{keys_overlap, validate_root, ValidatedRoot};
 use crate::models::{IpcError, RootInfo};
 
+#[derive(Clone)]
 pub(crate) struct MediaRoot {
     pub(crate) root_id: String,
     pub(crate) display_path: String,

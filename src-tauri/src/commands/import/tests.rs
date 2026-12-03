@@ -3,7 +3,10 @@
 // 输出：对挂载、复制、冲突、索引及拒绝分支的可重复断言。
 use super::*;
 use crate::{asset_scope::DirectoryAllower, models::AssetCardQuery};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 struct NoopScope;
 impl DirectoryAllower for NoopScope {
@@ -57,23 +60,36 @@ impl Fixture {
 }
 
 #[test]
-fn provenance_matches_only_exact_fresh_native_list_and_is_one_shot() {
-    let grant = DropGrant::default();
-    let now = Instant::now();
-    let path = "sample.png".to_owned();
-    assert!(!grant.claim(std::slice::from_ref(&path), now));
-    grant.record(&[PathBuf::from(&path)], now);
-    assert!(!grant.claim(&["other.png".into()], now));
-    assert!(grant.claim(std::slice::from_ref(&path), now));
-    assert!(!grant.claim(std::slice::from_ref(&path), now));
-    grant.record(&[PathBuf::from(&path)], now);
-    assert!(!grant.claim(
-        std::slice::from_ref(&path),
-        now + GRANT_TTL + Duration::from_secs(1)
-    ));
-    grant.record(&[PathBuf::from(&path)], now);
-    grant.clear();
-    assert!(!grant.claim(&[path], now));
+fn native_drag_enter_and_leave_preserve_independent_grants() {
+    let fx = Fixture::new();
+    let position = tauri::PhysicalPosition::new(0.0, 0.0);
+    let a = fx.base.join("a.png");
+    let b = fx.base.join("b.wav");
+    for path in [&a, &b] {
+        native_drop(
+            &fx.state,
+            &DragDropEvent::Drop {
+                paths: vec![path.clone()],
+                position,
+            },
+        );
+        native_drop(&fx.state, &DragDropEvent::Leave);
+        native_drop(
+            &fx.state,
+            &DragDropEvent::Enter {
+                paths: vec![],
+                position,
+            },
+        );
+    }
+    for path in [&b, &a] {
+        let paths = vec![path.to_str().unwrap().to_owned()];
+        assert_eq!(
+            fx.state.drop_grant.claim(&paths, Instant::now()),
+            Some(paths.clone())
+        );
+        assert_eq!(fx.state.drop_grant.claim(&paths, Instant::now()), None);
+    }
 }
 
 #[test]
@@ -162,7 +178,7 @@ fn refuses_private_outside_same_and_recursive_destinations() {
     let report = fx
         .run(&[&secret, &file, &fx.root], Some(&fx.child))
         .unwrap();
-    assert_eq!((report.copied, report.skipped), (0, 3));
+    assert_eq!((report.copied, report.in_place, report.skipped), (0, 1, 2));
     assert_eq!(fs::read(&file).unwrap(), b"safe");
     assert!(!fx.child.join("device_id").exists());
     assert!(!fx.child.join("clip (1).png").exists());
@@ -196,6 +212,53 @@ fn dropped_sidecars_and_metadata_subtree_are_skipped_before_copy_or_mount() {
         b"clip"
     );
     assert_eq!(fs::read(internal_file).unwrap(), b"metadata");
+}
+
+#[cfg(windows)]
+#[test]
+fn premiere_in_place_drop_indexes_exclusive_audio_and_image_without_duplicates() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let fx = Fixture::new();
+    fx.state
+        .guard
+        .observe_editor_for_test("Adobe Premiere Pro.exe");
+    let image = fx.child.join("frame.png");
+    let audio = fx.child.join("sound.wav");
+    fs::write(&image, b"sample").unwrap();
+    let _locked_audio = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(&audio)
+        .unwrap();
+    for _ in 0..2 {
+        let report = fx
+            .run(
+                &[&image, &audio, Path::new("relative.png")],
+                Some(&fx.child),
+            )
+            .unwrap();
+        assert_eq!(
+            (
+                report.in_place,
+                report.copied,
+                report.renamed,
+                report.skipped
+            ),
+            (2, 0, 0, 1)
+        );
+        let cards = fx
+            .state
+            .db
+            .list_asset_cards(AssetCardQuery {
+                root_id: Some(fx.root_id.clone()),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(cards.total, 2);
+        assert_eq!(fs::read_dir(&fx.child).unwrap().count(), 2);
+    }
 }
 
 #[cfg(windows)]

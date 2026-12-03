@@ -1,10 +1,11 @@
 // 职责：接收 WebView 原生拖放，优先命中目录行，否则解析主画布当前目录。
 // 输入：Tauri 物理像素坐标、目录行与当前库范围。
 // 输出：目标高亮、释放提示和与 OLE／目录拖拽互斥的导入调用。
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api/ipc";
-import { acquireDrag } from "../lib/dragLock";
+import { acquireDrag, getDragOwner } from "../lib/dragLock";
+import { isNonlocalDrop, NONLOCAL_DROP } from "../lib/externalDrop";
 import { folderLocation, folderRow } from "../lib/folderSidebar";
 import { baseName } from "../lib/media";
 import { notify } from "../lib/notice";
@@ -61,7 +62,24 @@ export function useExternalDrop(lib: LibraryDrop, enabled = true) {
       release = null;
       if (!disposed) setDrop(null);
     };
-    getCurrentWebview().onDragDropEvent(({ payload }) => {
+    let internalDomDrag = false;
+    const start = () => { internalDomDrag = true; };
+    const end = () => { internalDomDrag = false; };
+    const domDrop = (event: DragEvent) => {
+      const data = event.dataTransfer;
+      const nonlocal = data && isNonlocalDrop(data.types, data.files.length,
+        internalDomDrag || getDragOwner() !== null, event.type === "drop");
+      if (nonlocal && (event.target as Element | null)?.closest?.("[data-import-workspace], [data-drop-row]")) {
+        event.preventDefault();
+        if (event.type === "drop") notify(NONLOCAL_DROP, "info");
+      }
+      if (event.type === "drop") end();
+    };
+    window.addEventListener("dragstart", start, true);
+    window.addEventListener("dragend", end, true);
+    window.addEventListener("dragover", domDrop, true);
+    window.addEventListener("drop", domDrop, true);
+    getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
       if (disposed) return;
       if (payload.type === "leave") {
         clear();
@@ -73,12 +91,14 @@ export function useExternalDrop(lib: LibraryDrop, enabled = true) {
         release = acquireDrag("external");
         if (release) cancelHover();
       }
-      // Ignore late events and native echoes of our own OLE drag session.
+      // Some shell sources send a Drop without an observable Enter. Still honor internal leases.
+      if (!release && payload.type === "drop") release = acquireDrag("external");
       if (!release) return;
       const target = findTarget(current.current, payload.position);
       if (payload.type === "drop") {
         clear();
         if (payload.paths.length) void current.current.importDrop(payload.paths, target);
+        else notify(NONLOCAL_DROP, "info");
       } else {
         setDrop((previous) => previous && previous.target?.absolutePath === target?.absolutePath
           && previous.target?.onRow === target?.onRow ? previous : { target });
@@ -94,6 +114,10 @@ export function useExternalDrop(lib: LibraryDrop, enabled = true) {
       disposed = true;
       clear();
       unlisten?.();
+      window.removeEventListener("dragstart", start, true);
+      window.removeEventListener("dragend", end, true);
+      window.removeEventListener("dragover", domDrop, true);
+      window.removeEventListener("drop", domDrop, true);
     };
   }, [enabled]);
 

@@ -1,13 +1,15 @@
 // 职责：网格或列表单张卡片：静态 320px WebP 或格式占位图标，加格式/时长/备注角标与悬停蓄力条。
 // 输入：AssetCardView、定位样式、缩略图缓存根、选中态与交互回调。
 // 输出：纯静态 DOM（严禁 <video>/<audio>）；悬停只通知 preview engine，由其决定是否解码。
-import { memo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { mediaPriority } from "../api/mediaEnrichment";
+import { needsMediaEnrichment } from "../lib/mediaPriority";
 import { File, FileAudio, FileImage, FileVideo, StickyNote } from "lucide-react";
 import { searchReasonText } from "../ai/searchRules.mjs";
 import { DRAG_THRESHOLD_PX, useAssetDrag } from "../hooks/useAssetDrag";
-import { formatFileSize } from "../lib/browsePreferences";
-import { getDragOwner } from "../lib/dragLock";
 import type { BrowseLayout, CardVisibility } from "../lib/browsePreferences";
+import { getDragOwner } from "../lib/dragLock";
+import { formatFileSize } from "../lib/fileSize";
 import { formatDuration, MEDIA_LABEL, thumbUrl } from "../lib/media";
 import { seekHoverAudio } from "../preview/AudioWaveform";
 import { cancelHover, HOVER_DELAY_MS, hoverEnter, hoverLeave } from "../preview/engine";
@@ -56,6 +58,9 @@ function AssetCardImpl(props: Props) {
   const audioPress = useRef<{ id: number; x: number; y: number; released: boolean } | null>(null);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const id = card.asset_id;
+  const { lane } = props;
+  const pending = needsMediaEnrichment(card);
+  useEffect(() => () => mediaPriority.leave(lane, id), [lane, id, pending]);
   const selected = props.highlighted;
   const rename = useAssetRenameContext();
   const editing = rename?.session?.assetId === id && rename.session.place === props.lane;
@@ -93,10 +98,12 @@ function AssetCardImpl(props: Props) {
       }`}
       onMouseEnter={(e) => {
         if (editing || e.buttons || dragActive() || !ref.current) return;
+        if (pending) mediaPriority.enter(lane, id);
         trackScrubOrigin(id, e.clientX);
         hoverEnter(card, ref.current);
       }}
       onMouseLeave={(e) => {
+        mediaPriority.leave(lane, id);
         audioPress.current = null;
         endScrub(id);
         hoverLeave(id, e.relatedTarget);
@@ -154,6 +161,8 @@ function AssetCardImpl(props: Props) {
         ) : (
           <div className="grid h-full w-full place-items-center text-zinc-600">
             <Icon size={Math.min(40, Math.max(22, thumbHeight / 4))} strokeWidth={1.3} />
+            {pending && <span data-media-pending title="路径已登记，媒体信息待补齐"
+              className="absolute bottom-1 right-1.5 rounded bg-black/50 px-1 text-[10px] text-zinc-300">待补齐</span>}
           </div>
         )}
         {visibility.kind && (

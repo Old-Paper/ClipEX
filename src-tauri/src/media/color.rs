@@ -10,7 +10,7 @@ use std::{
 
 use image::{codecs::webp::WebPDecoder, ImageDecoder};
 
-use super::{paths::resolve_current_file, probe::thumbnail_rel_path, THUMB_MAX_EDGE_PX};
+use super::{paths::resolve_current_file, probe::valid_thumbnail_rel_path, THUMB_MAX_EDGE_PX};
 use crate::{
     cancel::CancelToken,
     db::{colors::ColorCandidate, AppDb},
@@ -70,11 +70,10 @@ impl ColorExtractHook {
         if cancel.is_cancelled() {
             return Ok(false);
         }
-        let expected = thumbnail_rel_path(&candidate.asset_id);
-        if expected.is_empty() || candidate.thumb_rel_path != expected {
+        if !valid_thumbnail_rel_path(&candidate.asset_id, &candidate.thumb_rel_path) {
             return Ok(false);
         }
-        let relative = Path::new("thumbs").join(expected);
+        let relative = Path::new("thumbs").join(&candidate.thumb_rel_path);
         let Ok(path) = resolve_current_file(&self.data_dir, &relative) else {
             return Ok(false);
         };

@@ -1,6 +1,10 @@
-// 职责：配置隔离原生 WebView2 控制器，并执行主线程浏览器操作。
-// 输入：专属环境配置、宿主视口与已经验证的数据目录。
-// 输出：无 Tauri IPC 的原生浏览器及各操作的 HRESULT 诊断。
+// 职责：管理 Tauri child 拥有的原生视图和短期 COM 服务引用。
+// 输入：主线程已挂载的 child、controller 及所属标签代次。
+// 输出：布局、导航、消息与按所有权顺序解绑释放。
+#[path = "child_builder.rs"]
+mod child_builder;
+#[path = "child_security.rs"]
+mod child_security;
 #[path = "webview_boot.rs"]
 mod webview_boot;
 #[path = "webview_download.rs"]
@@ -15,47 +19,49 @@ mod webview_hooks;
 mod webview_host;
 #[path = "webview_pixabay.rs"]
 pub(super) mod webview_pixabay;
+#[path = "webview_popup_policy.rs"]
+mod webview_popup_policy;
 #[path = "webview_settings.rs"]
 mod webview_settings;
-
-use std::{cell::Cell, os::windows::ffi::OsStrExt, path::Path, sync::Arc};
-
-use tauri::{AppHandle, Manager};
-use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::{
-    core::{Interface, PCWSTR},
-    Win32::Foundation::RECT,
-};
 
 use crate::{
     models::{PortalDiagnostic, PortalNavigation},
     portal::{
         config::PortalConfig,
         diagnostics::{hresult, issue, warning},
+        lifecycle, sniffer,
     },
 };
-pub(super) use webview_boot::{cancel_startup, create};
+use std::{cell::RefCell, os::windows::ffi::OsStrExt, path::Path, rc::Rc, sync::Arc};
+use tauri::{webview::PlatformWebview, AppHandle, Manager, Webview, Window};
+use webview2_com::{
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, Microsoft::Web::WebView2::Win32::*,
+};
+pub(super) use webview_boot::create;
 use webview_download::Downloads;
-pub(super) use webview_filter::read_text as read_source;
 use webview_download_navigation::DownloadNavigation;
-use webview_host::Host;
+pub(super) use webview_filter::read_text as read_source;
+use windows::core::{Interface, PCWSTR};
 
 #[derive(Clone)]
-pub(super) struct Context {
+pub(in crate::portal) struct Context {
     pub app: AppHandle,
     pub config: Arc<PortalConfig>,
+    pub workspace_epoch: String,
+    pub tab_id: String,
     pub generation: u64,
 }
 
 pub(super) struct Native {
+    child: Webview,
+    host: Window,
     controller: ICoreWebView2Controller,
-    sniffer_token: String,
     view: ICoreWebView2,
-    audio: Option<ICoreWebView2_8>,
+    audio: ICoreWebView2_8,
     downloads: Downloads,
-    closed: Cell<bool>,
     navigation: DownloadNavigation,
-    host: Host,
+    bridge: Rc<sniffer::native::Registration>,
+    hooks: RefCell<Option<child_security::Hooks>>,
 }
 
 pub(super) fn navigation_url(config: &PortalConfig, raw: &str) -> Option<url::Url> {
@@ -66,111 +72,92 @@ fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
 
-fn close_controller(controller: &ICoreWebView2Controller) {
-    if let Err(error) = unsafe { controller.Close() } {
-        warning(&hresult("controller_close", error));
-    }
-}
-
 impl Native {
-    unsafe fn attach(
-        controller: ICoreWebView2Controller,
-        environment: ICoreWebView2Environment,
+    fn attach(
+        child: Webview,
+        host: Window,
+        platform: PlatformWebview,
         ctx: &Context,
-        host: Host,
+        keys: Arc<sniffer::receipt::Keys>,
     ) -> Result<Self, PortalDiagnostic> {
-        let sniffer_token = uuid::Uuid::new_v4().to_string();
-        let result = Self::configure(&controller, environment, ctx, &sniffer_token);
-        match result {
-            Ok((view, audio, downloads, navigation)) => Ok(Self {
-                controller,
-                sniffer_token,
-                view,
-                audio,
-                downloads,
-                closed: Cell::new(false),
-                navigation,
-                host,
-            }),
-            Err(diagnostic) => {
-                close_controller(&controller);
-                Err(diagnostic)
-            }
-        }
-    }
-
-    unsafe fn configure(
-        controller: &ICoreWebView2Controller,
-        environment: ICoreWebView2Environment,
-        ctx: &Context,
-        sniffer_token: &str,
-    ) -> Result<
-        (
-            ICoreWebView2,
-            Option<ICoreWebView2_8>,
-            Downloads,
-            DownloadNavigation,
-        ),
-        PortalDiagnostic,
-    > {
-        controller
-            .SetIsVisible(false)
-            .map_err(|error| hresult("set_visible", error))?;
-        let view = controller
-            .CoreWebView2()
-            .map_err(|error| hresult("attach_view", error))?;
-        let audio = match view.cast::<ICoreWebView2_8>() {
-            Ok(audio) => {
-                if let Err(error) = audio.SetIsMuted(true) {
-                    warning(&hresult("set_muted", error));
-                }
-                Some(audio)
-            }
-            Err(error) => {
-                warning(&hresult("audio_interface", error));
-                None
-            }
+        let controller = platform.controller();
+        let (view, audio, hooks, bridge, downloads, navigation) = unsafe {
+            controller
+                .SetIsVisible(false)
+                .map_err(|e| hresult("set_visible", e))?;
+            let view = controller
+                .CoreWebView2()
+                .map_err(|e| hresult("attach_view", e))?;
+            crate::portal::url_policy::verify_browser_route(&ctx.config, ctx.generation, &view)?;
+            let audio: ICoreWebView2_8 = view.cast().map_err(|e| hresult("audio_interface", e))?;
+            audio
+                .SetIsMuted(true)
+                .map_err(|e| hresult("set_muted", e))?;
+            let downloads = Downloads::default();
+            let navigation = DownloadNavigation::default();
+            let (hooks, bridge) = child_security::configure(
+                &controller,
+                &view,
+                platform.environment(),
+                ctx,
+                &host,
+                keys,
+                downloads.clone(),
+                navigation.clone(),
+            )?;
+            (view, audio, hooks, bridge, downloads, navigation)
         };
-        let drop: ICoreWebView2Controller4 = controller
-            .cast()
-            .map_err(|error| hresult("drop_interface", error))?;
-        drop.SetAllowExternalDrop(false)
-            .map_err(|error| hresult("disable_external_drop", error))?;
-        webview_settings::configure_settings(&view, ctx.config.smoke_cdp_port.is_some())?;
-        let profile_view: ICoreWebView2_13 = view
-            .cast()
-            .map_err(|error| hresult("profile_view_interface", error))?;
-        let profile = profile_view
-            .Profile()
-            .map_err(|error| hresult("profile_view", error))?;
-        // No user Known Folder as a fallback, including the browser's suggested path.
-        let fallback = ctx
-            .app
-            .state::<crate::portal::Portal>()
-            .download_quarantine()
-            .map_err(|error| {
-                issue(
-                    "download_quarantine",
-                    &error.code,
-                    "无法准备隔离的下载暂存目录。",
-                )
-            })?;
-        profile
-            .SetDefaultDownloadFolderPath(PCWSTR(wide(&fallback).as_ptr()))
-            .map_err(|error| hresult("download_folder", error))?;
-        webview_filter::install(&view, environment, ctx.config.clone())
-            .map_err(|error| hresult("resource_filter", error))?;
-        let navigation = DownloadNavigation::default();
-        webview_hooks::install(&view, ctx.clone(), navigation.clone())?;
-        super::sniffer::native::install(&view, ctx.clone(), sniffer_token.into())?;
-        let downloads = Downloads::default();
-        webview_download::install(&view, ctx.clone(), downloads.clone(), navigation.clone())
-            .map_err(|error| hresult("download_handler", error))?;
-        Ok((view, audio, downloads, navigation))
+        Ok(Self {
+            child,
+            host,
+            controller,
+            view,
+            audio,
+            downloads,
+            navigation,
+            bridge,
+            hooks: RefCell::new(Some(hooks)),
+        })
     }
 
-    pub(super) fn sniffer_feedback(&self, id: &str, state: &str, message: &str) {
-        super::sniffer::native::feedback(&self.view, id, state, message);
+    pub(super) fn verify_boot(&self, ctx: &Context) -> Result<(), PortalDiagnostic> {
+        // The initial empty document can predate document-created scripts. Do not poll it.
+        // This callback confirms registration on this controller before its first HTTP(S) page.
+        let identity = ctx.clone();
+        let done = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+            move |result, id| {
+                match result {
+                    Ok(()) if !id.is_empty() => {
+                        lifecycle::defer(&identity, lifecycle::boot_verified)
+                    }
+                    Ok(()) => lifecycle::browser_failed(
+                        &identity,
+                        issue(
+                            "boot_script_register",
+                            "missing_script_id",
+                            "WebView2 未确认初始化脚本注册。",
+                        ),
+                    ),
+                    Err(error) => {
+                        lifecycle::browser_failed(&identity, hresult("boot_script_register", error))
+                    }
+                }
+                Ok(())
+            },
+        ));
+        // Wry has already awaited the builder scripts; this no-op is an asynchronous fence.
+        unsafe {
+            self.view
+                .AddScriptToExecuteOnDocumentCreated(windows::core::w!("void 0"), &done)
+        }
+        .map_err(|e| hresult("boot_script_register", e))
+    }
+    pub(super) fn revoke_input(&self) {
+        self.bridge.revoke_input();
+    }
+
+    pub(super) fn post(&self, value: &serde_json::Value) {
+        self.bridge.post(&self.view, value);
     }
 
     pub(super) fn consume_download(&self, id: u64) -> bool {
@@ -178,104 +165,50 @@ impl Native {
     }
 
     pub(super) fn navigate(&self, url: &str) -> Result<(), PortalDiagnostic> {
-        let url: Vec<u16> = url.encode_utf16().chain([0]).collect();
-        unsafe { self.view.Navigate(PCWSTR(url.as_ptr())) }
-            .map_err(|error| hresult("navigate", error))
+        let raw: Vec<u16> = url.encode_utf16().chain([0]).collect();
+        unsafe { self.view.Navigate(PCWSTR(raw.as_ptr())) }.map_err(|e| hresult("navigate", e))
     }
 
     pub(super) fn action(&self, action: PortalNavigation) -> Result<(), PortalDiagnostic> {
+        let mut can = false.into();
         unsafe {
-            let mut can = false.into();
             match action {
-                PortalNavigation::Back => {
-                    self.view
-                        .CanGoBack(&mut can)
-                        .map_err(|error| hresult("can_go_back", error))?;
+                PortalNavigation::Back => self.view.CanGoBack(&mut can).and_then(|()| {
                     if can.as_bool() {
-                        self.view
-                            .GoBack()
-                            .map_err(|error| hresult("go_back", error))?;
+                        self.view.GoBack()
+                    } else {
+                        Ok(())
                     }
-                }
-                PortalNavigation::Forward => {
-                    self.view
-                        .CanGoForward(&mut can)
-                        .map_err(|error| hresult("can_go_forward", error))?;
+                }),
+                PortalNavigation::Forward => self.view.CanGoForward(&mut can).and_then(|()| {
                     if can.as_bool() {
-                        self.view
-                            .GoForward()
-                            .map_err(|error| hresult("go_forward", error))?;
+                        self.view.GoForward()
+                    } else {
+                        Ok(())
                     }
-                }
-                PortalNavigation::Reload => self
-                    .view
-                    .Reload()
-                    .map_err(|error| hresult("reload", error))?,
+                }),
+                PortalNavigation::Reload => self.view.Reload(),
             }
         }
-        Ok(())
+        .map_err(|e| hresult("navigate_history", e))
     }
 
-    pub(super) fn visibility(&self, show: bool) -> Result<(), PortalDiagnostic> {
-        if !show {
-            self.host.visibility(false)?;
-        }
-        if let Some(audio) = &self.audio {
-            if let Err(error) = unsafe { audio.SetIsMuted(!show) } {
-                warning(&hresult("set_muted", error));
-            }
-        }
-        unsafe { self.controller.SetIsVisible(show) }
-            .map_err(|error| hresult("set_visible", error))?;
-        if show {
-            self.host.visibility(true)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn layout(&self, bounds: RECT) -> Result<(), PortalDiagnostic> {
-        self.host.layout(bounds)?;
-        let local = RECT {
-            right: bounds.right - bounds.left,
-            bottom: bounds.bottom - bounds.top,
-            ..Default::default()
-        };
-        unsafe { self.controller.SetBounds(local) }
-            .map_err(|error| hresult("set_bounds", error))?;
-        self.parent_moved();
-        Ok(())
-    }
-
-    pub(super) fn parent_moved(&self) {
-        if let Err(error) = unsafe { self.controller.NotifyParentWindowPositionChanged() } {
-            warning(&hresult("host_position_changed", error));
-        }
-    }
-
-    pub(super) fn has_pending_downloads(&self) -> bool {
-        self.downloads.has_pending()
-    }
-
-    pub(super) fn shutdown(&self, app: &AppHandle) {
-        if self.closed.replace(true) {
+    pub(super) fn shutdown(&self, ctx: &Context) {
+        let Some(hooks) = self.hooks.borrow_mut().take() else {
             return;
+        };
+        if let Err(error) = self.visibility(false) {
+            warning(&error);
         }
-        if let Err(diagnostic) = self.visibility(false) {
-            warning(&diagnostic);
+        self.downloads.abort_all(&ctx.app);
+        webview_pixabay::detach(ctx.generation);
+        if let Err(e) = unsafe { self.view.Stop() } {
+            warning(&hresult("stop", e));
         }
-        self.downloads.abort_all(app);
-        if let Err(error) = unsafe { self.view.Stop() } {
-            warning(&hresult("stop", error));
+        drop(hooks);
+        if let Err(e) = self.child.close() {
+            warning(&webview_host::diagnostic("child_close", e));
         }
-        close_controller(&self.controller);
-        self.host.close();
-    }
-}
-
-impl Drop for Native {
-    fn drop(&mut self) {
-        if !self.closed.get() {
-            close_controller(&self.controller);
-        }
+        webview_host::destroy(&self.host);
     }
 }

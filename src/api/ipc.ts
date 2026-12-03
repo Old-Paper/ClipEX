@@ -104,6 +104,10 @@ export function importDroppedPaths(paths: string[], targetDir: string | null): P
   return invoke<ImportDropResult>("import_dropped_paths", { paths, targetDir });
 }
 
+export function importPickedFiles(targetDir: string): Promise<ImportDropResult | null> {
+  return invoke<ImportDropResult | null>("import_picked_files", { targetDir });
+}
+
 export function listRoots(): Promise<RootInfo[]> {
   return invoke<RootInfo[]>("list_roots");
 }

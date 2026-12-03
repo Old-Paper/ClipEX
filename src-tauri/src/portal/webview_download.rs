@@ -29,6 +29,7 @@ struct Transfer {
     operation: ICoreWebView2DownloadOperation,
     bytes_token: i64,
     state_token: i64,
+    origin: (u64, u64),
     download: FinishedDownload,
     has_metadata: bool,
     complete: bool,
@@ -48,10 +49,6 @@ impl Transfer {
 pub(super) struct Downloads(Rc<RefCell<HashMap<Uuid, Transfer>>>);
 
 impl Downloads {
-    pub(super) fn has_pending(&self) -> bool {
-        !self.0.borrow().is_empty()
-    }
-
     pub(super) fn abort_all(&self, app: &AppHandle) {
         let transfers = self.0.take();
         for (_, transfer) in transfers {
@@ -87,7 +84,7 @@ impl Downloads {
         };
         if let Some(t) = removed {
             t.detach();
-            portal::finished(app, t.download);
+            portal::finished(app, t.origin, t.download);
         }
     }
 
@@ -133,6 +130,7 @@ impl Downloads {
     fn add(
         &self,
         app: &AppHandle,
+        origin: (u64, u64),
         operation: ICoreWebView2DownloadOperation,
         download: FinishedDownload,
         certificate: bool,
@@ -170,6 +168,7 @@ impl Downloads {
                 certificate,
                 has_metadata: download.metadata.automatic_certificate_asset_id.is_some(),
                 complete: false,
+                origin,
                 download,
             },
         );
@@ -182,9 +181,12 @@ pub(super) fn install(
     ctx: Context,
     downloads: Downloads,
     navigation: DownloadNavigation,
-) -> windows::core::Result<()> {
+    hooks: &mut super::child_security::Hooks,
+) -> Result<(), crate::models::PortalDiagnostic> {
+    use super::child_security::event;
+    use portal::diagnostics::{hresult, warning};
     use windows::core::Interface;
-    let view: ICoreWebView2_4 = view.cast()?;
+    let view: ICoreWebView2_4 = view.cast().map_err(|e| hresult("download_interface", e))?;
     let handler = DownloadStartingEventHandler::create(Box::new(move |sender, args| {
         if let (Some(sender), Some(args)) = (sender, args) {
             if let Err(error) = accept(&ctx, &downloads, &navigation, &sender, &args) {
@@ -196,5 +198,14 @@ pub(super) fn install(
         }
         Ok(())
     }));
-    unsafe { view.add_DownloadStarting(&handler, &mut 0) }
+    unsafe {
+        event!(
+            hooks,
+            view,
+            add_DownloadStarting,
+            remove_DownloadStarting,
+            handler
+        );
+    }
+    Ok(())
 }

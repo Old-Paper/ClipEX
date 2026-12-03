@@ -87,7 +87,7 @@ pub(crate) fn missing() -> IpcError {
 fn damaged() -> IpcError {
     IpcError::new(
         "video_source_damaged",
-        "文件已损坏或为空（0 字节），无法预览",
+        "文件已损坏或为空（0 B），无法预览",
     )
 }
 

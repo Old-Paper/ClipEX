@@ -9,6 +9,7 @@ import { folderLocation, folderRow, hasBlockingPanel } from "../lib/folderSideba
 import { confirmTrash, gridTarget, hotkey } from "../lib/hotkeyMap";
 import { isTypingTarget } from "../lib/media";
 import { notify } from "../lib/notice";
+import { confirmTrashAction } from "../lib/trashPrompt";
 import { closeQuickLook, openQuickLook } from "../preview/engine";
 import { getPreview } from "../preview/store";
 import type { AssetCardView } from "../types/generated/AssetCardView";
@@ -118,7 +119,7 @@ export function useHotkeys(options: Options): (delta: number) => void {
         case "trash":
           if (!deleting) {
             deleting = true;
-            report((folder ? o.trashFolder(folder) : confirmTrash(action, o.ids.length, window.confirm.bind(window), async () => {
+            report((folder ? o.trashFolder(folder) : confirmTrash(action, o.ids.length, confirmTrashAction, async () => {
               if (o.history.at() === scope) await o.trashAssets([...o.ids]);
             })).finally(() => { deleting = false; }), "无法移入回收站。");
           }

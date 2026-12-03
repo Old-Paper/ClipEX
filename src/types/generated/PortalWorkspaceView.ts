@@ -8,4 +8,4 @@ import type { PortalMode } from "./PortalMode";
 import type { PortalTabView } from "./PortalTabView";
 import type { PortalViewportStatus } from "./PortalViewportStatus";
 
-export type PortalWorkspaceView = { tabs: Array<PortalTabView>, queue: Array<PortalDownloadView>, sleeping: boolean, status: PortalViewportStatus, active_site_id: string | null, diagnostic: PortalDiagnostic | null, guard_process: string | null, mode: PortalMode, };
+export type PortalWorkspaceView = { active_tab_id: string | null, workspace_epoch: string, revision: number, tabs: Array<PortalTabView>, queue: Array<PortalDownloadView>, sleeping: boolean, status: PortalViewportStatus, diagnostic: PortalDiagnostic | null, guard_process: string | null, mode: PortalMode, };

@@ -1,7 +1,7 @@
 // 职责：离线生成静态音频波形图，不读取或缓存原始音频到应用堆。
 // 输入：经扫描验证的绝对音频路径、媒体工具、取消令牌。
 // 输出：音频时长与 320×180 WebP 字节，或可安全降级的状态。
-use std::{io::Cursor, path::Path, time::Duration};
+use std::{fs::File, io::Cursor, path::Path};
 
 use image::{codecs::webp::WebPEncoder, ImageFormat, ImageReader, Limits};
 
@@ -11,9 +11,10 @@ use crate::{
 };
 
 use super::{
-    process::{run, MediaTools},
-    video::{argv, input_args, local_file_arg, read_stream},
-    ProbeResult,
+    process::{run_source, MediaTools, RENDER_TIMEOUT},
+    tool_output,
+    video::{argv, fd_input, input_args, read_stream},
+    BackgroundProbeError, ProbeResult,
 };
 
 const WIDTH: u32 = 320;
@@ -23,19 +24,21 @@ const PIPE_BYTES: usize = 1024 * 1024;
 
 pub(super) fn thumbnail(
     path: &Path,
+    source: &File,
     tools: &MediaTools,
     result: &mut ProbeResult,
     cancel: &CancelToken,
+    retry: &mut Option<BackgroundProbeError>,
 ) -> Option<Vec<u8>> {
     result.thumb_status = ThumbStatus::Pending;
     if !tools.can_render_audio() {
         // Retain duration when FFprobe is available even if waveform rendering must wait.
-        let _ = read_stream(path, MediaType::Audio, tools, result, cancel);
+        let _ = read_stream(path, source, MediaType::Audio, tools, result, cancel, retry);
         return None;
     }
     // Keep this state if probing, decoding, encoding, or publishing the cache entry fails.
     result.thumb_status = ThumbStatus::Failed;
-    read_stream(path, MediaType::Audio, tools, result, cancel)?;
+    read_stream(path, source, MediaType::Audio, tools, result, cancel, retry)?;
     let ffmpeg = tools.ffmpeg.as_ref()?;
     // Do not show a partial waveform against a known longer playback duration.
     if result
@@ -44,7 +47,7 @@ pub(super) fn thumbnail(
     {
         return None;
     }
-    let (_, input) = input_args(path)?;
+    let (format, _) = input_args(path)?;
     let mut args = argv(&[
         "-nostdin",
         "-hide_banner",
@@ -58,9 +61,9 @@ pub(super) fn thumbnail(
         "-threads",
         "1",
     ]);
-    args.extend(input);
+    args.extend(fd_input(format));
     args.push("-i".into());
-    args.push(local_file_arg(path)?);
+    args.push("fd:".into());
     // showwavespic accumulates samples until EOF; downmix and downsample first.
     // The sample-count cap also bounds clips with absent or irregular timestamps.
     let rate = match result.duration_ms {
@@ -91,7 +94,10 @@ pub(super) fn thumbnail(
         "image2pipe",
         "pipe:1",
     ]));
-    let png = run(ffmpeg, &args, Duration::from_secs(10), PIPE_BYTES, cancel)?;
+    let png = tool_output(
+        run_source(ffmpeg, &args, RENDER_TIMEOUT, PIPE_BYTES, cancel, source),
+        retry,
+    )?;
     let webp = encode_waveform(&png, cancel)?;
     result.width = Some(WIDTH);
     result.height = Some(HEIGHT);

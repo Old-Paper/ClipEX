@@ -5,6 +5,7 @@
 mod av;
 #[path = "specs_still.rs"]
 mod still;
+pub(super) use still::dimensions;
 
 use serde::{Deserialize, Serialize};
 use std::{

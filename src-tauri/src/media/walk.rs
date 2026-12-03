@@ -59,6 +59,13 @@ pub(super) fn walk(
                 continue;
             };
             let path = item.path();
+            // Windows supplies the type in its directory record, even when the child
+            // is locked. Known cache entries never need a separate metadata open.
+            if item.file_type().is_ok_and(|ty| {
+                super::ignore_rules::ignored_entry(&path, ty.is_dir(), ignore_sidecar_files, root)
+            }) {
+                continue;
+            }
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 deferred += 1;
                 continue;
@@ -152,18 +159,4 @@ pub(super) fn ignore_live_path(path: &Path, ignore_sidecars: bool) -> bool {
         })
 }
 
-pub(super) fn pin_leaf(path: &Path) -> std::io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-        };
-        options
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .share_mode(FILE_SHARE_READ);
-    }
-    options.open(path)
-}
+pub(super) use super::fingerprint::open_original as pin_shared_leaf;

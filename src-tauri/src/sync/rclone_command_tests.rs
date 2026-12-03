@@ -1,13 +1,44 @@
 // 职责：用已安装的 Rclone 验证真实 Windows Job、V0 配置与离线对象操作。
 // 输入：显式指定的测试 Sidecar、独立临时目录及合成凭据。
 // 输出：配置可互读、数据未覆盖及退出分类的断言；不连接云端。
-use std::{env, fs, io::Read, path::PathBuf};
+use std::{env, fs, io::Read, path::PathBuf, sync::mpsc};
 
 use super::*;
 use crate::sync::{
     rclone_crypto,
     vault::{TokenRecord, TokenVault, VaultData},
 };
+
+#[test]
+fn installed_rclone_rejects_wrong_config_password_promptly() {
+    let Some(exe) = env::var_os("CLIPEX_TEST_RCLONE").map(PathBuf::from) else {
+        return;
+    };
+    assert!(exe.is_absolute() && exe.is_file());
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config::local_alias(temp.path(), temp.path()).unwrap();
+    config.password = zeroize::Zeroizing::new("synthetic-wrong-config-password".into());
+    let timeout = CancelToken::new();
+    let deadline = timeout.clone();
+    let (send, results) = mpsc::sync_channel(1);
+    let worker = thread::spawn(move || {
+        let result = run(
+            &exe,
+            ["config", "dump"].into_iter().map(Into::into).collect(),
+            &config,
+            &ResolvedProxy::direct(),
+            Output::Ignore,
+            &CancelToken::new(),
+            &deadline,
+        );
+        let _ = send.send(result);
+    });
+    let result = results.recv_timeout(Duration::from_secs(5));
+    timeout.cancel();
+    worker.join().unwrap();
+    assert!(matches!(result, Ok(Err(ProviderError::RcloneExit(1)))));
+    temp.close().unwrap();
+}
 
 #[test]
 fn installed_rclone_v0_offline_round_trip() {

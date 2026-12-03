@@ -8,6 +8,7 @@ import {
 } from "../api/ipc";
 import type { FolderActions, FolderLocation } from "../lib/folderSidebar";
 import { notify } from "../lib/notice";
+import { confirmTrashAction } from "../lib/trashPrompt";
 import { isCurrentScope } from "../lib/workspaceTabs";
 import { cancelHover } from "../preview/engine";
 import type { FolderMutationResult } from "../types/generated/FolderMutationResult";
@@ -86,7 +87,8 @@ export function useFolderActions(lib: Library) {
       const folders = await listFolders(source.rootId);
       const folder = folders.find((row) => row.rel_dir === source.folderPath);
       if (!folder) throw new Error("文件夹不存在。");
-      if (!isCurrentScope(readScope, scopeEpoch) || !window.confirm(`将文件夹「${folder.name}」移入回收站？将影响 ${folder.total_count} 项素材。`)) return;
+      if (!isCurrentScope(readScope, scopeEpoch)
+        || !await confirmTrashAction(`将文件夹「${folder.name}」移入回收站？将影响 ${folder.total_count} 项素材。`)) return;
       const result = await trashFolder(source.rootId, source.folderPath ?? "");
       if (isCurrentScope(readScope, scopeEpoch) && result.affected && source.folderPath && suffix(current.current, source) !== null) {
         const slash = source.folderPath.lastIndexOf("/");

@@ -9,13 +9,24 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
-struct Reply {
-    status: &'static str,
-    headers: &'static str,
-    body: &'static [u8],
+const MP3: [u8; 834] = {
+    let mut bytes = [0; 834];
+    bytes[0] = 0xff;
+    bytes[1] = 0xfb;
+    bytes[2] = 0x90;
+    bytes[417] = 0xff;
+    bytes[418] = 0xfb;
+    bytes[419] = 0x90;
+    bytes
+};
+
+pub(super) struct Reply {
+    pub(super) status: &'static str,
+    pub(super) headers: &'static str,
+    pub(super) body: &'static [u8],
 }
 
-async fn fixture(replies: Vec<Reply>) -> (SocketAddr, JoinHandle<Vec<String>>) {
+pub(super) async fn fixture(replies: Vec<Reply>) -> (SocketAddr, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
@@ -48,7 +59,7 @@ async fn fixture(replies: Vec<Reply>) -> (SocketAddr, JoinHandle<Vec<String>>) {
     (address, task)
 }
 
-fn net(address: SocketAddr, cancel: &CancelToken) -> Net<'_> {
+pub(super) fn net(address: SocketAddr, cancel: &CancelToken) -> Net<'_> {
     let mut net = Net::new(
         &uri(address, "/article?secret=1#private"),
         cancel,
@@ -58,13 +69,13 @@ fn net(address: SocketAddr, cancel: &CancelToken) -> Net<'_> {
     net
 }
 
-fn uri(address: SocketAddr, path: &str) -> String {
+pub(super) fn uri(address: SocketAddr, path: &str) -> String {
     format!("http://fixture.test:{}{path}", address.port())
 }
 
 #[tokio::test]
 async fn forbidden_and_missing_fall_back_and_use_response_mime() {
-    let bytes = b"asset";
+    let bytes = &MP3;
     let (address, task) = fixture(vec![
         Reply {
             status: "403 Forbidden",
@@ -78,7 +89,7 @@ async fn forbidden_and_missing_fall_back_and_use_response_mime() {
         },
         Reply {
             status: "200 OK",
-            headers: "Content-Type: Audio/MPEG; x=1\r\nContent-Length: 5\r\n",
+            headers: "Content-Type: Audio/MPEG; x=1\r\nContent-Length: 834\r\n",
             body: bytes,
         },
     ])
@@ -91,9 +102,15 @@ async fn forbidden_and_missing_fall_back_and_use_response_mime() {
         uri(address, "/asset.jpeg"),
     ];
     let cancel = CancelToken::new();
-    let result = download_with(&candidates, &file, None, &net(address, &cancel))
-        .await
-        .unwrap();
+    let result = download_with(
+        &candidates,
+        &file,
+        None,
+        &net(address, &cancel),
+        Policy::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         (result.extension, result.media_type),
         (".mp3", MediaType::Audio)
@@ -111,47 +128,37 @@ async fn forbidden_and_missing_fall_back_and_use_response_mime() {
     }
 }
 
-#[test]
-fn rejects_local_and_non_http_url_forms_before_dialing() {
-    for url in [
-        "file:///example",
-        "http://127.1/",
-        "https://2130706433/",
-        "http://10.1.2.3/",
-        "http://100.100.1.2/",
-        "http://[::ffff:127.0.0.1]/",
-        "http://[fc00::1]/",
-        "http://169.254.1.2/",
-        "http://[fe80::1]/",
-        "http://user@example.org/",
-        "http://@example.org/",
-        "http://example.org:0/",
-        "https://example.org\\@other.org/",
-    ] {
-        assert_eq!(
-            parse_url(url).unwrap_err().code,
-            "sniffer_blocked_url",
-            "{url}"
-        );
-    }
-    assert!(parse_url("https://[2606:4700::6810:84e5]/").is_ok());
-    assert!(parse_url("https://1.1.1.1/").is_ok());
-}
-
 #[tokio::test]
-async fn manual_redirect_refuses_loopback_ip() {
-    let (address, task) = fixture(vec![Reply {
-        status: "302 Found",
-        headers: "Location: http://127.0.0.1/pvt\r\nContent-Length: 0\r\n",
-        body: b"",
-    }])
+async fn manual_redirect_keeps_query_and_reports_terminal_status() {
+    let (address, task) = fixture(vec![
+        Reply {
+            status: "302 Found",
+            headers: "Location: /missing.mp3?download=1\r\nContent-Length: 0\r\n",
+            body: b"",
+        },
+        Reply {
+            status: "404 Not Found",
+            headers: "Content-Length: 0\r\n",
+            body: b"",
+        },
+    ])
     .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("output.part");
     let cancel = CancelToken::new();
-    let err = preview_with(&uri(address, "/redirect"), &net(address, &cancel))
-        .await
-        .unwrap_err();
-    assert_eq!(err.code, "sniffer_blocked_url");
-    assert_eq!(task.await.unwrap().len(), 1);
+    let failure = download_with(
+        &[uri(address, "/download")],
+        &path,
+        None,
+        &net(address, &cancel),
+        Policy::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(failure.code, "sniffer_unavailable");
+    assert_eq!(failure.message, "素材服务器返回 HTTP 404");
+    assert!(!path.exists());
+    assert!(task.await.unwrap()[1].starts_with("get /missing.mp3?download=1 http/1.1"));
 }
 
 #[tokio::test]
@@ -164,8 +171,8 @@ async fn incomplete_body_and_non_media_leave_no_stage_files() {
         },
         Reply {
             status: "200 OK",
-            headers: "Content-Type: text/html\r\nContent-Length: 3\r\n",
-            body: b"abc",
+            headers: "Content-Type: video/mp4\r\nContent-Length: 3\r\n",
+            body: b"<h>",
         },
     ])
     .await;
@@ -173,13 +180,25 @@ async fn incomplete_body_and_non_media_leave_no_stage_files() {
     let path = dir.path().join("output.part");
     let cancel = CancelToken::new();
     let net = net(address, &cancel);
-    let failed = download_with(&[uri(address, "/incomplete")], &path, None, &net)
-        .await
-        .unwrap_err();
+    let failed = download_with(
+        &[uri(address, "/incomplete")],
+        &path,
+        None,
+        &net,
+        Policy::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(failed.code, "sniffer_network");
-    let invalid = download_with(&[uri(address, "/fake.mp4")], &path, None, &net)
-        .await
-        .unwrap_err();
+    let invalid = download_with(
+        &[uri(address, "/fake.mp4"), uri(address, "/do-not-fetch")],
+        &path,
+        None,
+        &net,
+        Policy::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(invalid.code, "sniffer_not_media");
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     task.await.unwrap();

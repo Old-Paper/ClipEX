@@ -6,6 +6,8 @@ use clipex_lib::db::migrate::{run_migrations, run_with, user_version, Migration,
 use clipex_lib::db::{AppDb, DbError};
 use rusqlite::Connection;
 
+#[path = "support/fast_rebind_migration.rs"]
+mod fast_rebind_migration;
 #[path = "support/stage5d_rights_migration.rs"]
 mod rights_migration;
 
@@ -20,15 +22,15 @@ fn schema_names(conn: &Connection) -> Vec<String> {
 }
 
 #[test]
-fn empty_db_migrates_to_v5_and_second_start_is_idempotent() {
+fn empty_db_migrates_to_v6_and_second_start_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("library.db");
     {
         let mut conn = open_writer(&path).unwrap();
         assert_eq!(user_version(&conn).unwrap(), 0);
         let report = run_migrations(&mut conn).unwrap();
-        assert_eq!((report.from_version, report.to_version), (0, 5));
-        assert_eq!(report.applied, vec![1, 2, 3, 4, 5]);
+        assert_eq!((report.from_version, report.to_version), (0, 6));
+        assert_eq!(report.applied, vec![1, 2, 3, 4, 5, 6]);
         let names = schema_names(&conn);
         for t in [
             "assets",
@@ -53,9 +55,9 @@ fn empty_db_migrates_to_v5_and_second_start_is_idempotent() {
     let mut conn = open_writer(&path).unwrap();
     let before = schema_names(&conn);
     let report = run_migrations(&mut conn).unwrap();
-    assert_eq!((report.from_version, report.to_version), (5, 5));
+    assert_eq!((report.from_version, report.to_version), (6, 6));
     assert!(report.applied.is_empty());
-    assert_eq!(user_version(&conn).unwrap(), 5);
+    assert_eq!(user_version(&conn).unwrap(), 6);
     assert_eq!(schema_names(&conn), before);
 }
 
@@ -72,7 +74,7 @@ fn v5_keeps_old_dates_unknown_and_records_only_local_imports() {
     )
     .unwrap();
     conn.execute(LOCAL, ["old"]).unwrap();
-    let mut broken = MIGRATIONS.to_vec();
+    let mut broken = MIGRATIONS[..5].to_vec();
     broken[4].sql = format!("{}\nCREATE TABLE roots(x);", broken[4].sql).leak();
     assert!(matches!(
         run_with(&mut conn, &broken),
@@ -81,7 +83,7 @@ fn v5_keeps_old_dates_unknown_and_records_only_local_imports() {
     assert_eq!(user_version(&conn).unwrap(), 4);
     assert!(conn.prepare("SELECT imported_at FROM assets").is_err());
     assert!(conn.prepare("SELECT file_created FROM locations").is_err());
-    assert_eq!(run_migrations(&mut conn).unwrap().applied, [5]);
+    assert_eq!(run_with(&mut conn, &MIGRATIONS[..5]).unwrap().applied, [5]);
     assert!(!conn
         .prepare("PRAGMA foreign_key_check")
         .unwrap()
@@ -104,7 +106,7 @@ fn v5_keeps_old_dates_unknown_and_records_only_local_imports() {
     )
     .unwrap();
     assert_eq!(sample("new"), (Some(first), Some(21), 38));
-    assert!(run_migrations(&mut conn).unwrap().applied.is_empty());
+    assert!(run_with(&mut conn, &MIGRATIONS[..5]).unwrap().applied.is_empty());
 }
 
 #[test]
@@ -169,7 +171,7 @@ fn newer_database_is_refused() {
             err,
             DbError::FutureVersion {
                 found: 99,
-                supported: 5
+                supported: 6
             }
         ),
         "{err}"
@@ -235,8 +237,8 @@ fn app_db_open_reports_health() {
     let dir = tempfile::tempdir().unwrap();
     let db = AppDb::open(&dir.path().join("nested").join("library.db")).unwrap();
     let h = db.health().unwrap();
-    assert_eq!(h.user_version, 5);
+    assert_eq!(h.user_version, 6);
     assert_eq!(h.journal_mode, "wal");
     assert!(h.foreign_keys);
-    assert_eq!(db.migration().applied, vec![1, 2, 3, 4, 5]);
+    assert_eq!(db.migration().applied, vec![1, 2, 3, 4, 5, 6]);
 }

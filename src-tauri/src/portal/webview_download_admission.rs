@@ -49,6 +49,12 @@ pub(super) fn accept(
     let Some(source) = allowed_page(&ctx.config, &page_url) else {
         return Ok(());
     };
+    if matches!(site.id.as_str(), "pinterest" | "myinstants") && ctx.config.mock.is_none() {
+        return Ok(());
+    }
+    let Some(seq) = portal::lifecycle::document_seq(ctx.generation) else {
+        return Ok(());
+    };
     let operation = unsafe { args.DownloadOperation()? };
     let uri = read_text(|raw| unsafe { operation.Uri(raw) })?;
     if !url_policy::download(&ctx.config, &source, &uri) {
@@ -124,7 +130,7 @@ pub(super) fn accept(
         mock: ctx.config.mock.is_some(),
     };
     let id = match unsafe { args.SetResultFilePath(PCWSTR(native.as_ptr())) }
-        .and_then(|()| downloads.add(&ctx.app, operation, pending, cert))
+        .and_then(|()| downloads.add(&ctx.app, (ctx.generation, seq), operation, pending, cert))
     {
         Ok(id) => id,
         Err(error) => {

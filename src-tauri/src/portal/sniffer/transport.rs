@@ -1,6 +1,8 @@
 // 职责：执行明确选中的素材传输和受限图片预览。
 // 输入：同组有序候选、页面 Referer、独占暂存路径和取消令牌。
 // 输出：落盘素材的可信类型及扩展名，或经验证的小型图像 data URL。
+#[path = "direct_body.rs"]
+mod direct_body;
 #[path = "hls.rs"]
 mod hls;
 #[path = "transport_http.rs"]
@@ -21,11 +23,12 @@ use crate::cancel::CancelToken;
 use crate::models::{IpcError, MediaType};
 
 use http::{content_type, copy_body, disk, error, media_body, parse_url, Net};
+pub(super) use http::{verified_proxy, Scope};
 use media::{format_for, Format};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(240);
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(8);
-const MAX_CANDIDATES: usize = 16;
+const MAX_CANDIDATES: usize = 6;
 const MAX_PREVIEW: u64 = 512 * 1024;
 const MAX_DIRECT: u64 = 1024 * 1024 * 1024;
 
@@ -35,20 +38,36 @@ pub(super) struct Downloaded {
     pub(super) media_type: MediaType,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct Policy {
+    pub(super) scope: Scope,
+    pub(super) expected: Option<MediaType>,
+    pub(super) mp3_only: bool,
+}
+
+impl Policy {
+    fn check(self, format: &Downloaded) -> Result<(), IpcError> {
+        if self.expected.is_some_and(|kind| kind != format.media_type)
+            || self.mp3_only && format.extension != ".mp3"
+        {
+            return Err(not_media());
+        }
+        Ok(())
+    }
+}
+
 pub(super) async fn download(
     candidates: &[String],
     referer: &str,
     path: &Path,
     sidecar: Option<&Path>,
     cancel: &CancelToken,
+    policy: Policy,
+    offline: Option<&crate::portal::phase4_fixture::Phase4Fixture>,
 ) -> Result<Downloaded, IpcError> {
-    download_with(
-        candidates,
-        path,
-        sidecar,
-        &Net::new(referer, cancel, DOWNLOAD_TIMEOUT),
-    )
-    .await
+    let mut net = Net::new(referer, cancel, DOWNLOAD_TIMEOUT).scoped(policy.scope);
+    net.offline = offline;
+    download_with(candidates, path, sidecar, &net, policy).await
 }
 
 async fn download_with(
@@ -56,6 +75,7 @@ async fn download_with(
     path: &Path,
     sidecar: Option<&Path>,
     net: &Net<'_>,
+    policy: Policy,
 ) -> Result<Downloaded, IpcError> {
     let parent = path
         .parent()
@@ -73,24 +93,40 @@ async fn download_with(
         }
         media_body(&response)?;
         let mime = content_type(&response).ok_or_else(not_media)?;
-        if is_playlist(&mime) {
-            return hls::download(response, parent, path, sidecar, net).await;
-        }
-        let format = format_for(&mime).ok_or_else(not_media)?;
-        let file = tempfile::Builder::new()
-            .prefix("sniffer-")
-            .tempfile_in(parent)
-            .map_err(disk)?;
-        let mut output = tokio::fs::File::from_std(file.reopen().map_err(disk)?);
-        copy_body(response, &mut output, MAX_DIRECT, net).await?;
-        drop(output);
+        let (file, downloaded) = if is_playlist(&mime) {
+            if policy.mp3_only || policy.expected == Some(MediaType::Image) {
+                return Err(not_media());
+            }
+            hls::download(response, parent, sidecar, net).await?
+        } else {
+            let format = format_for(&mime).ok_or_else(not_media)?;
+            let downloaded = Downloaded {
+                extension: format.extension,
+                media_type: format.media_type,
+            };
+            policy.check(&downloaded)?;
+            let file = tempfile::Builder::new()
+                .prefix("sniffer-")
+                .tempfile_in(parent)
+                .map_err(disk)?;
+            let mut output = tokio::fs::File::from_std(file.reopen().map_err(disk)?);
+            copy_body(response, &mut output, MAX_DIRECT, net).await?;
+            drop(output);
+            (file, downloaded)
+        };
+        policy.check(&downloaded)?;
+        let ext = downloaded.extension;
+        let file = tokio::task::spawn_blocking(move || {
+            direct_body::valid(file.as_file(), ext)
+                .then_some(file)
+                .ok_or_else(not_media)
+        })
+        .await
+        .map_err(|_| not_media())??;
         net.remaining()?;
         file.persist_noclobber(path)
             .map_err(|err| disk(err.error))?;
-        return Ok(Downloaded {
-            extension: format.extension,
-            media_type: format.media_type,
-        });
+        return Ok(downloaded);
     }
     Err(last.unwrap_or_else(|| error("sniffer_unavailable", "没有可用的素材候选")))
 }
@@ -99,8 +135,10 @@ pub(super) async fn preview(
     url: &str,
     referer: &str,
     cancel: &CancelToken,
+    offline: Option<&crate::portal::phase4_fixture::Phase4Fixture>,
 ) -> Result<String, IpcError> {
-    let net = Net::new(referer, cancel, PREVIEW_TIMEOUT);
+    let mut net = Net::new(referer, cancel, PREVIEW_TIMEOUT);
+    net.offline = offline;
     preview_with(url, &net).await
 }
 
@@ -142,6 +180,6 @@ fn is_playlist(mime: &str) -> bool {
     )
 }
 
-fn not_media() -> IpcError {
+pub(super) fn not_media() -> IpcError {
     error("sniffer_not_media", "响应不是受支持的媒体类型")
 }

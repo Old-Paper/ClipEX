@@ -7,7 +7,7 @@ use rusqlite::params;
 
 use super::{AppDb, MediaRoot};
 use crate::{
-    media::{paths::resolve_current_file, probe::thumbnail_rel_path},
+    media::{paths::resolve_current_file, probe::valid_thumbnail_rel_path},
     models::{IpcError, SubfolderCover, SubfolderCoverKind},
 };
 
@@ -56,12 +56,11 @@ impl AppDb {
                 }
                 let id: String = row.get(1)?;
                 let stored: String = row.get(3)?;
-                let expected = thumbnail_rel_path(&id);
-                if expected.is_empty() || stored != expected {
+                if !valid_thumbnail_rel_path(&id, &stored) {
                     continue;
                 }
                 // Same cache/path check as card resolution; never read or decode the original.
-                if resolve_current_file(data_dir, &Path::new("thumbs").join(&expected)).is_err() {
+                if resolve_current_file(data_dir, &Path::new("thumbs").join(&stored)).is_err() {
                     continue;
                 }
                 cover.cover_asset_id = Some(id);
@@ -70,7 +69,7 @@ impl AppDb {
                 } else {
                     SubfolderCoverKind::Waveform
                 });
-                cover.thumb_rel_path = Some(expected);
+                cover.thumb_rel_path = Some(stored);
             }
             Ok(())
         })?;

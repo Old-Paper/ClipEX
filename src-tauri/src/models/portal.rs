@@ -76,13 +76,6 @@ impl PortalViewport {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
-pub struct PortalTabView {
-    pub id: String,
-    pub url: String,
-    pub title: String,
-}
-
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum PortalMode {
@@ -172,79 +165,9 @@ pub struct PortalArchiveRequest {
     pub license_label: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PortalViewportStatus {
-    #[default]
-    Sleeping,
-    Booting,
-    Ready,
-    Error,
-    GuardPaused,
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
-pub struct PortalDiagnostic {
-    pub stage: String,
-    pub code: String,
-    pub message: String,
-}
-
-#[derive(Clone, Debug, Default, Serialize, TS)]
-pub struct PortalWorkspaceView {
-    pub tabs: Vec<PortalTabView>,
-    pub queue: Vec<PortalDownloadView>,
-    pub sleeping: bool,
-    pub status: PortalViewportStatus,
-    pub active_site_id: Option<String>,
-    pub diagnostic: Option<PortalDiagnostic>,
-    pub guard_process: Option<String>,
-    pub mode: PortalMode,
-}
-
 #[derive(Clone, Debug, Default, Serialize, TS)]
 pub struct PortalChange {
     pub root_id: Option<String>,
     pub asset_id: Option<String>,
     pub notice: Option<String>,
-}
-
-pub(super) fn export(out: &std::path::Path) -> Result<(), ts_rs::ExportError> {
-    PortalWorkspaceView::export_all_to(out)?;
-    PortalMode::export_all_to(out)?;
-    PortalSite::export_all_to(out)?;
-    PortalNavigation::export_all_to(out)?;
-    PortalViewport::export_all_to(out)?;
-    PortalTargets::export_all_to(out)?;
-    PortalArchiveRequest::export_all_to(out)?;
-    PortalChange::export_all_to(out)?;
-    PortalDirectoryMemory::export_all_to(out)?;
-    PortalInboxCount::export_all_to(out)?;
-    super::sniffer::export(out)?;
-    for (name, duty) in [
-        ("PortalWorkspaceView", "显示素材网工作区状态"),
-        ("PortalViewportStatus", "标识原生素材网生命周期"),
-        ("PortalDiagnostic", "显示脱敏的原生素材网诊断"),
-        ("PortalMode", "选择下载归档模式"),
-        ("PortalSite", "选择已核验的素材网站点"),
-        ("PortalNavigation", "选择原生浏览器导航操作"),
-        ("PortalViewport", "定位子视图的 CSS 像素矩形"),
-        ("PortalTargets", "选择媒体类别归档目标"),
-        ("PortalDestination", "定位挂载库内的归档目录"),
-        ("PortalArchiveRequest", "提交归档选项"),
-        ("PortalChange", "通知主窗口刷新浏览和索引状态"),
-        ("PortalTabView", "保留轻量浏览快照"),
-        ("PortalDownloadView", "显示待归档下载摘要"),
-        ("PortalContentKind", "标识归档内容类别"),
-        ("PortalDirectoryMemory", "读取已显式选择的目录记忆"),
-        ("PortalInboxCount", "报告在线库的未分类素材数"),
-    ] {
-        let path = out.join(format!("{name}.ts"));
-        let generated = std::fs::read_to_string(&path)?;
-        std::fs::write(
-            path,
-            format!("// 职责：{duty}。\n// 输入：Rust 素材网 IPC 契约。\n// 输出：ts-rs 生成的 TypeScript 类型。\n{generated}"),
-        )?;
-    }
-    Ok(())
 }

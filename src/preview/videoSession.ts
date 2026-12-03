@@ -41,7 +41,7 @@ export function videoPreviewError(error: unknown, fallback = "无法准备媒体
     case "video_source_missing":
       return { code, message: "原文件不存在或已被移动" };
     case "video_source_damaged":
-      return { code, message: "文件已损坏或为空（0 字节），无法预览" };
+      return { code, message: "文件已损坏或为空（0 B），无法预览" };
     case TRANSCODE_ERROR: {
       const message = error && "message" in error ? error.message : null;
       return {

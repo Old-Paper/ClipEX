@@ -16,6 +16,8 @@ pub struct IdleBudget {
 pub trait HookSubscriber: Send + Sync {
     /// 索引事务提交成功后投递。
     fn on_asset_indexed(&self, _asset_id: &str, _cancel: &CancelToken) {}
+    /// 完整快扫已释放扫描锁，仅入队，不在调用线程导入历史数据。
+    fn on_root_index_complete(&self, _root: &str) {}
     /// 首次历史整理信息导入持久化后投递，不包含素材数据。
     fn on_historical_metadata_imported(&self) {}
     /// 仅在调度闸门开放时投递。
@@ -43,6 +45,12 @@ impl HookBus {
                 return;
             }
             sub.on_asset_indexed(asset_id, cancel);
+        }
+    }
+
+    pub(crate) fn on_root_index_complete(&self, root: &str) {
+        for sub in &self.subscribers {
+            sub.on_root_index_complete(root);
         }
     }
 

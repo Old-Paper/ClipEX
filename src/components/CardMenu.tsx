@@ -9,6 +9,7 @@ import type { Library } from "../hooks/useLibrary";
 import { confirmTrash } from "../lib/hotkeyMap";
 import { moveWithHistory } from "../lib/moveHistory";
 import { notify } from "../lib/notice";
+import { confirmTrashAction } from "../lib/trashPrompt";
 import { hasCopiedTags, selectionClipboard } from "../lib/selectionClipboard";
 import type { AssetCardView } from "../types/generated/AssetCardView";
 import { FolderPopup, type FolderPopupItem } from "./FolderPopup";
@@ -63,7 +64,7 @@ export function CardMenu({ target, ids, lib, onClose, onQuickLook, onRename, onR
     ...(config?.enabled && config.has_api_key ? [{ label: `AI 识别${suffix}`, disabled: working,
       run: () => run(each((id) => runAiQueueCommand(() => recognizeAssetAi(id, lib.crossSearch ? null : rootId)))) }] : []),
     { label: `移入回收站（${ids.length} 项）`, groupStart: true, danger: true,
-      run: () => run(confirmTrash("trash", ids.length, window.confirm.bind(window), () => onTrash(ids))) },
+      run: () => run(confirmTrash("trash", ids.length, confirmTrashAction, () => onTrash(ids))) },
   ];
   let options = items;
   if (view === "rating") options = [back, ...Array.from({ length: 6 }, (_, rating) => ({

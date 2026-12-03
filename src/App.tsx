@@ -1,9 +1,10 @@
-﻿// 职责：组装工具栏、三栏素材界面、设置与全局单例预览层。
+// 职责：组装工具栏、三栏素材界面、设置与全局单例预览层。
 // 输入：素材库、分页、快捷键与设置开关。
 // 输出：三栏暗色界面；唯一的媒体元素由 MediaStage 持有。
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps } from "react";
 import { listTrash } from "./api/ipc";
-import { ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { ExternalDropHelp, ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { IndexProgress } from "./components/IndexProgress";
 import { AssetGrid } from "./components/AssetGrid";
 import { CardMenu, type MenuTarget } from "./components/CardMenu";
 import { FilterBar } from "./components/FilterBar";
@@ -18,6 +19,7 @@ import { useSubfolderCovers } from "./hooks/useSubfolderCovers";
 import { useSubfolderPreference } from "./hooks/useSubfolderPreference";
 import { SUBFOLDERS_EXPANDED_KEY } from "./lib/subfolderPreferences";
 import { TrashView } from "./components/TrashView";
+import { TrashConfirm } from "./components/TrashConfirm";
 import { WorkspaceTabBar } from "./components/WorkspaceTabBar";
 import { AssetRenameContext, useAssetRename } from "./hooks/useAssetRename";
 import { useSceneZoom } from "./hooks/useSceneZoom";
@@ -43,7 +45,7 @@ import { MediaStage } from "./preview/MediaStage";
 import { QuickLook } from "./preview/QuickLook";
 import { OnboardingDialog } from "./onboarding/OnboardingDialog";
 import { useOnboarding } from "./onboarding/useOnboarding";
-import type { PortalSite } from "./types/generated/PortalSite";
+
 
 export default function App() {
   const lib = useLibrary();
@@ -52,11 +54,11 @@ export default function App() {
   const { sort, layout, card: cardVisibility } = preferences;
   const counts = useInboxCounts(lib);
   const portal = usePortalWorkspace(lib, counts);
-  const { site, setSite } = portal;
+  const { opened, leave } = portal;
   const actions = useFolderActions(lib);
   const [trashOpen, setTrashOpen] = useState(false);
   const drop = useExternalDrop(lib, !onboarding.open);
-  const inbox = useInboxOrganizer(lib, site !== null || trashOpen);
+  const inbox = useInboxOrganizer(lib, opened || trashOpen);
   const { rootId, folderRelPath, includeSubfolders, queryFilters, crossSearch, scopeEpoch, readScope } = lib;
   const filters = useMemo(() => ({
     root_id: crossSearch ? null : rootId,
@@ -65,14 +67,14 @@ export default function App() {
     sort_field: sort.field, sort_dir: sort.dir,
     ...queryFilters,
   }), [rootId, folderRelPath, includeSubfolders, queryFilters, crossSearch, lib.rightsAcrossFolders, sort]);
-  const aiSearch = useAiSearch(lib, filters, site === null && !trashOpen, preferences.sortExplicit === true);
+  const aiSearch = useAiSearch(lib, filters, !opened && !trashOpen, preferences.sortExplicit === true);
   const { pages } = aiSearch;
-  const folders = useSubfolderCovers(lib, !crossSearch && !trashOpen && site === null);
+  const folders = useSubfolderCovers(lib, !crossSearch && !trashOpen && !opened);
   const [expanded, setExpanded] = useSubfolderPreference(SUBFOLDERS_EXPANDED_KEY);
-  const coverDrop = useCoverDrop(lib, !crossSearch && !trashOpen && site === null);
+  const coverDrop = useCoverDrop(lib, !crossSearch && !trashOpen && !opened);
   const inboxFilters = useMemo(() => ({ root_id: rootId, folder_rel_path: INBOX_PATH, include_subfolders: false, media_type: null }), [rootId]);
   const inboxPages = useAssetPages(inboxFilters, lib.reloadToken, scopeEpoch, readScope, inbox.open,
-    undefined, undefined, undefined, lib.portalBrowseRevision);
+    undefined, undefined, undefined, lib.portalBrowseRevision + lib.indexRevision);
   const browseSelection = useAssetSelection(pages);
   const inboxSelection = useAssetSelection(inboxPages);
   const browseEdits = useAssetEdits(pages, filters, lib.refreshTags, scopeEpoch, readScope, lib.history);
@@ -95,7 +97,7 @@ export default function App() {
   const [folderMenu, setFolderMenu] = useState<FolderMenuTarget | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
-  const { thumbSize, setThumbSize, root } = useSceneZoom(site === null && !trashOpen && !settingsTab && !onboarding.open, inboxActive ? "inbox" : "browse");
+  const { thumbSize, setThumbSize, root } = useSceneZoom(!opened && !trashOpen && !settingsTab && !onboarding.open, inboxActive ? "inbox" : "browse");
   useLayoutEffect(() => {
     if (root.current) root.current.inert = onboarding.open;
   }, [onboarding.open, root]);
@@ -134,11 +136,10 @@ export default function App() {
     };
   }
   const closeMenu = useCallback(() => setMenu(null), []);
-  const openPortal = (next: PortalSite) => {
+  const openPortal = () => {
     if (menu || settingsTab || onboarding.open) return;
-    if (site?.id === next.id) { setSite(null); return; }
     stopAllPreview();
-    setSite(next);
+    portal.enter();
   };
   const toggleTrash = useCallback(() => {
     closeMenu();
@@ -184,7 +185,7 @@ export default function App() {
     },
     selectAll,
     rename: () => !!card && idList.length === 1 && rename.start(card, inspectorOpen ? "inspector" : inboxActive ? "inbox" : "browse"),
-    menuOpen: folderMenu !== null || site !== null || trashOpen || menu !== null || settingsTab !== null || onboarding.open,
+    menuOpen: folderMenu !== null || opened || trashOpen || menu !== null || settingsTab !== null || onboarding.open,
   });
   const commonGrid = {
     hasRoots: lib.roots.length > 0, rootsLoaded: lib.rootsLoaded, scanning: lib.scanning !== null,
@@ -202,9 +203,9 @@ export default function App() {
         if (!isTypingTarget(e.target)) e.preventDefault();
       }}
     >
-      <WorkspaceTabBar {...lib} portal={portal} onOpenSite={openPortal} onCloseSite={() => setSite(null)} />
-      {site && <PortalWorkspacePane key={site.id} site={site} workspace={portal} lib={lib} onClose={() => setSite(null)} />}
-      <div className={site ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+      <WorkspaceTabBar {...lib} opened={opened} onEnter={openPortal} onLeave={leave} />
+      {opened && <PortalWorkspacePane workspace={portal} lib={lib} />}
+      <div className={opened ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <GuardedToolbar
         lib={lib}
         semanticSearch={aiSearch.semantic}
@@ -219,7 +220,7 @@ export default function App() {
         settingsTab={settingsTab}
         onOpenSettings={(tab) => { closeMenu(); setSettingsTab(tab); }}
         onCloseSettings={() => setSettingsTab(null)}
-        onReopenOnboarding={() => { stopAllPreview(); setSite(null); setSettingsTab(null); onboarding.reopen(); }}
+        onReopenOnboarding={() => { stopAllPreview(); leave(); setSettingsTab(null); onboarding.reopen(); }}
       />
       <div className="flex min-h-0 flex-1">
         <Sidebar popup={folderMenu} setPopup={setFolderMenu} key={rootId ?? "empty"} lib={lib} dropTarget={drop.target} trashOpen={trashOpen} assetDrop={coverDrop.highlight} inboxDrop={inbox.target}
@@ -242,6 +243,7 @@ export default function App() {
               </div>
             </>
           )}
+          {!trashOpen && <ExternalDropHelp />}
           {mainDrop?.["data-inbox-drop-active"] && <div className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center border-2 border-sky-400/75 pt-12">
             <span data-inbox-drop-indicator className="rounded bg-sky-950 px-3 py-1 text-xs text-sky-100 ring-1 ring-sky-400">
               移动到 {folderRelPath ? baseName(folderRelPath) : "库根目录"}
@@ -257,7 +259,7 @@ export default function App() {
             thumbsRoot={lib.thumbsRoot}
             selectedIds={idList}
             tags={lib.tags}
-            reloadToken={lib.reloadToken + lib.portalBrowseRevision + detailVersion}
+            reloadToken={lib.reloadToken + lib.portalBrowseRevision + lib.indexRevision + detailVersion}
             onCancelMulti={cancelMulti}
             onColor={lib.setColorLab}
             noteFocus={noteFocus}
@@ -267,17 +269,19 @@ export default function App() {
       </div>
       <MediaStage />
       <QuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} />
+      <TrashConfirm />
       {menu && <CardMenu target={menu} ids={idList} lib={lib} onClose={closeMenu} onQuickLook={selectedPreview}
         onRename={(item) => rename.start(item, inboxActive ? "inbox" : "browse")} onRate={edits.onRate}
         onTag={focusTag} onTrash={actions.trashAssets} refresh={() => { activePages.reconcile(); void lib.refreshTags(); bumpDetail((n) => n + 1); }} />}
       </div>
       <McpUndoBar batches={lib.mcpBatches} onOpenHistory={() => {
         closeMenu();
-        setSite(null);
+        leave();
         setSettingsTab("mcp");
       }} />
-      <NoticeBar inline={site !== null} />
-      {!site && drop.hint && <ExternalDropNotice hint={drop.hint} />}
+      <IndexProgress foreground={lib.foregroundLock} />
+      <NoticeBar inline={opened} />
+      {!opened && drop.hint && <ExternalDropNotice hint={drop.hint} />}
     </div>
     {onboarding.open && <OnboardingDialog settings={onboarding.settings} readError={onboarding.readError}
       onReload={onboarding.reload} mount={lib.mountForOnboarding} onDismiss={onboarding.dismiss}

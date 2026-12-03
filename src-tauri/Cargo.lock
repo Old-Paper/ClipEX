@@ -427,6 +427,7 @@ dependencies = [
  "psd",
  "rand 0.9.5",
  "reqwest 0.12.28",
+ "ring",
  "rusqlite",
  "semver",
  "serde",

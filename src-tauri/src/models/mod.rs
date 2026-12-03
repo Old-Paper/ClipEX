@@ -18,10 +18,16 @@ mod mcp;
 mod media_specs;
 mod metadata;
 mod network_proxy;
+mod browser_tabs;
 mod portal;
+mod portal_export;
 mod rights;
 mod sniffer;
-pub use sniffer::{SnifferDownloadRequest, SnifferItem, SnifferKind, SnifferPage};
+pub use browser_tabs::*;
+pub use sniffer::{
+    PortalDirectRequest, PortalJobState, PortalJobStatus, SnifferChange, SnifferDownloadRequest,
+    SnifferItem, SnifferKind, SnifferPage,
+};
 mod sync;
 
 pub use ai::*;

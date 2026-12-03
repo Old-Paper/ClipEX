@@ -35,10 +35,11 @@ fn reopen_populated_v1_copy_preserves_constraints_trigger_and_failed_write_versi
     drop(fixture.state); // close both connections so the committed WAL is checkpointed before copy
     fs::copy(db_path, &copy).unwrap();
     {
-        // Remove v2–v5 additions from the copy to simulate an installed v1 database.
+        // Remove v2–v6 additions from the copy to simulate an installed v1 database.
         let conn = open_writer(&copy).unwrap();
         conn.execute_batch(
-            "DROP TRIGGER locations_first_import;
+            "ALTER TABLE locations DROP COLUMN fast_rebind_state;
+             DROP TRIGGER locations_first_import;
              ALTER TABLE locations DROP COLUMN file_created;
              ALTER TABLE assets DROP COLUMN imported_at;
              DROP TABLE asset_ai; DROP TABLE asset_ai_fts; DROP TABLE asset_rights;
@@ -47,8 +48,8 @@ fn reopen_populated_v1_copy_preserves_constraints_trigger_and_failed_write_versi
         .unwrap();
     }
     let state = AppState::open(copy_dir.path().to_owned(), None).unwrap();
-    assert_eq!(state.db.migration().applied, vec![2, 3, 4, 5]);
-    assert_eq!(state.db.health().unwrap().user_version, 5);
+    assert_eq!(state.db.migration().applied, vec![2, 3, 4, 5, 6]);
+    assert_eq!(state.db.health().unwrap().user_version, 6);
     assert!(state.db.health().unwrap().foreign_keys);
     assert_eq!(state.db.get_asset_detail(&id).unwrap().note_body, "旧版词");
     let query = |s: &str| AssetCardQuery {
@@ -82,7 +83,7 @@ fn reopen_populated_v1_copy_preserves_constraints_trigger_and_failed_write_versi
             tx.commit()
         })
         .is_err());
-    assert_eq!(state.db.health().unwrap().user_version, 5);
+    assert_eq!(state.db.health().unwrap().user_version, 6);
     for (term, total) in [("旧版词", 0), ("新版词", 1), ("回滚词", 0)] {
         assert_eq!(state.db.list_asset_cards(query(term)).unwrap().total, total);
     }

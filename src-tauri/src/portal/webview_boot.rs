@@ -2,32 +2,28 @@
 // 输入：宿主 HWND、隔离配置与当前会话代数。
 // 输出：成功初始化的原生视图，或保留真实错误码的分阶段诊断。
 use std::{
-    cell::RefCell,
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, CoreWebView2EnvironmentOptions,
-    CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
+    CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler,
+    ProcessFailedEventHandler,
 };
-use windows::{
-    core::{Interface, PCWSTR},
-    Win32::Foundation::HWND,
-};
+use windows::core::{Interface, PCWSTR};
 
 use super::{
-    close_controller,
-    webview_filter::{read_text, CLEANUP},
-    webview_host::Host,
-    wide, Context, Native,
+    child_builder,
+    child_security::{event, Hooks},
+    webview_filter::read_text,
+    wide, Context,
 };
 use crate::{
     models::PortalDiagnostic,
     portal::{
-        diagnostics::{hresult, io, issue},
-        lifecycle, webview_proxy,
+        diagnostics::{hresult, io, issue, warning},
+        lifecycle, url_policy,
     },
 };
 
@@ -91,132 +87,8 @@ fn verify_profile(
     Ok(())
 }
 
-// Keep the in-progress Native on the STA, out of COM's completion handler: this
-// permits synchronous cancellation even if WebView2 never invokes the handler.
-thread_local! {
-    static STARTUP: RefCell<Option<(u64, Native)>> = const { RefCell::new(None) };
-    static PENDING_HOST: RefCell<Option<(u64, Host)>> = const { RefCell::new(None) };
-}
-
-pub(in crate::portal) fn cancel_startup() {
-    let pending = STARTUP.with_borrow_mut(Option::take);
-    let host = PENDING_HOST.with_borrow_mut(Option::take);
-    // Close and HWND destruction can reenter Windows. Release both TLS borrows first.
-    drop(pending);
-    drop(host);
-}
-
-fn take_pending<T>(
-    slot: &'static std::thread::LocalKey<RefCell<Option<(u64, T)>>>,
-    generation: u64,
-) -> Option<T> {
-    slot.with_borrow_mut(|pending| {
-        if pending.as_ref().is_some_and(|(id, _)| *id == generation) {
-            pending.take().map(|(_, native)| native)
-        } else {
-            None
-        }
-    })
-}
-
-fn load_script(native: Native, ctx: Context) -> Result<(), PortalDiagnostic> {
-    let generation = ctx.generation;
-    if !lifecycle::still_starting(generation) {
-        return Ok(());
-    }
-    let view = native.view.clone();
-    let probe = crate::portal::sniffer::native::script(&native.sniffer_token);
-    let previous = STARTUP.with_borrow_mut(|pending| pending.replace((generation, native)));
-    drop(previous);
-    let callback =
-        AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |result, id| {
-            let Some(native) = take_pending(&STARTUP, generation) else {
-                return Ok(());
-            };
-            if !lifecycle::still_starting(ctx.generation) {
-                return Ok(()); // Native::drop closes the stale controller.
-            }
-            let outcome = result
-                .map_err(|error| hresult("init_script", error))
-                .and_then(|()| {
-                    if id.is_empty() {
-                        Err(issue(
-                            "init_script",
-                            "missing_script_id",
-                            "WebView2 未返回初始化脚本标识。",
-                        ))
-                    } else {
-                        Ok(native)
-                    }
-                });
-            lifecycle::ready(&ctx, outcome);
-            Ok(())
-        }));
-    let script: Vec<u16> = format!("{CLEANUP};\n{probe}").encode_utf16().chain([0]).collect();
-    if let Err(error) =
-        unsafe { view.AddScriptToExecuteOnDocumentCreated(PCWSTR(script.as_ptr()), &callback) }
-    {
-        drop(take_pending(&STARTUP, generation));
-        return Err(hresult("init_script", error));
-    }
-    Ok(())
-}
-
-fn load_controller(
-    environment: ICoreWebView2Environment,
-    expected_profile: &Path,
-    parent: HWND,
-    ctx: Context,
-) -> Result<(), PortalDiagnostic> {
-    verify_profile(&environment, expected_profile)?;
-    let host = Host::create(parent)?;
-    let hwnd = host.hwnd();
-    let generation = ctx.generation;
-    drop(PENDING_HOST.with_borrow_mut(|pending| pending.replace((generation, host))));
-    let env = environment.clone();
-    let callback =
-        CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |result, value| {
-            let host = take_pending(&PENDING_HOST, generation);
-            if host.is_none() || !lifecycle::still_starting(generation) {
-                if let Some(controller) = value {
-                    close_controller(&controller);
-                }
-                return Ok(());
-            }
-            if let Err(error) = result {
-                if let Some(controller) = value {
-                    close_controller(&controller);
-                }
-                lifecycle::ready(&ctx, Err(hresult("controller_create", error)));
-                return Ok(());
-            }
-            let Some(controller) = value else {
-                lifecycle::ready(
-                    &ctx,
-                    Err(issue(
-                        "controller_create",
-                        "missing_controller",
-                        "WebView2 未返回网页控制器。",
-                    )),
-                );
-                return Ok(());
-            };
-            let outcome = unsafe { Native::attach(controller, env.clone(), &ctx, host.unwrap()) }
-                .and_then(|native| load_script(native, ctx.clone()));
-            if let Err(diagnostic) = outcome {
-                lifecycle::ready(&ctx, Err(diagnostic));
-            }
-            Ok(())
-        }));
-    if let Err(error) = unsafe { environment.CreateCoreWebView2Controller(hwnd, &callback) } {
-        drop(take_pending(&PENDING_HOST, generation));
-        return Err(hresult("controller_create", error));
-    }
-    Ok(())
-}
-
-pub(in crate::portal) fn create(parent: HWND, ctx: Context) -> Result<(), PortalDiagnostic> {
-    let proxy = webview_proxy::arguments(&ctx.config)?;
+pub(in crate::portal) fn create(ctx: Context) -> Result<(), PortalDiagnostic> {
+    let proxy = url_policy::browser_arguments(&ctx.config, ctx.generation)?;
     let expected_profile = prepare_profile(&ctx.config.profile)?;
     let path = wide(&ctx.config.profile);
     let options = CoreWebView2EnvironmentOptions::default();
@@ -233,7 +105,8 @@ pub(in crate::portal) fn create(parent: HWND, ctx: Context) -> Result<(), Portal
     }
     let callback = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
         move |result, environment| {
-            if !lifecycle::still_starting(ctx.generation) {
+            if !lifecycle::current(&ctx) {
+                lifecycle::closed(&ctx);
                 return Ok(());
             }
             let outcome = result
@@ -246,10 +119,11 @@ pub(in crate::portal) fn create(parent: HWND, ctx: Context) -> Result<(), Portal
                             "WebView2 未返回浏览器环境。",
                         )
                     })?;
-                    load_controller(env, &expected_profile, parent, ctx.clone())
+                    verify_profile(&env, &expected_profile)?;
+                    child_builder::schedule(ctx.clone(), env)
                 });
             if let Err(diagnostic) = outcome {
-                lifecycle::ready(&ctx, Err(diagnostic));
+                child_builder::failed(ctx.clone(), diagnostic);
             }
             Ok(())
         },
@@ -263,4 +137,42 @@ pub(in crate::portal) fn create(parent: HWND, ctx: Context) -> Result<(), Portal
         )
     }
     .map_err(|error| hresult("environment_create", error))
+}
+
+pub(super) unsafe fn monitor_process(
+    view: &ICoreWebView2,
+    ctx: Context,
+    hooks: &mut Hooks,
+) -> Result<(), PortalDiagnostic> {
+    let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| unsafe {
+        if let Some(args) = args {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            match args.ProcessFailedKind(&mut kind) {
+                Ok(())
+                    if matches!(
+                        kind,
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                            | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                            | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                    ) =>
+                {
+                    lifecycle::browser_failed(
+                        &ctx,
+                        issue(
+                            "browser_process",
+                            "browser_process_exited",
+                            "WebView2 浏览器进程已退出。请重试。",
+                        ),
+                    );
+                }
+                Err(error) => {
+                    lifecycle::browser_failed(&ctx, hresult("browser_process_kind", error))
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }));
+    event!(hooks, view, add_ProcessFailed, remove_ProcessFailed, failed);
+    Ok(())
 }

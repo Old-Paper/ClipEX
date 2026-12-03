@@ -135,15 +135,30 @@ impl ProxyCache {
         Ok(Self { root, budget })
     }
 
-    pub(crate) fn open_still_thumb(&self, relative: &str) -> Option<File> {
+    fn still_thumb_path(&self, relative: &str) -> Option<PathBuf> {
         let (bucket, file) = relative.split_once('/')?;
         let digest = file.strip_suffix(".webp")?;
-        if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        if digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
             || bucket != &digest[62..]
         {
             return None;
         }
-        self.open_still(&self.root.join(relative), 360)
+        Some(self.root.join(relative))
+    }
+
+    pub(crate) fn open_still_thumb(&self, relative: &str) -> Option<File> {
+        self.open_still(&self.still_thumb_path(relative)?, 360)
+    }
+
+    pub(super) fn discard_still_thumb(&self, relative: &str) -> Option<()> {
+        let _lock = lock();
+        self.ensure_root().ok()?;
+        let path = self.still_thumb_path(relative)?;
+        disk::plain_dir(path.parent()?, false).ok()?;
+        meta::remove_pair(&path).ok()
     }
 
     pub(super) fn open_still(&self, path: &Path, edge: u32) -> Option<File> {

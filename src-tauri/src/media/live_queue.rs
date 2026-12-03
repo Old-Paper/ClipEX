@@ -68,6 +68,7 @@ impl LiveMedia {
             callback_handle,
             updates: Default::default(),
         });
+        app.state::<AppState>().enrichment.start(app);
         refresh_watches(app);
     }
 
@@ -203,9 +204,11 @@ async fn run(app: AppHandle, queue: Arc<Queue>) {
         })
         .await;
         let retry = match result {
-            Ok(Ok(Some((update, retry)))) => {
+            Ok(Ok(Some(update))) => {
+                let id = update.asset_id.clone();
                 live_events::publish(&app, update);
-                retry.then_some(live_index::Retry::File)
+                app.state::<AppState>().enrichment.enqueue(id);
+                None
             }
             Ok(Err(retry)) => Some(retry),
             _ => None,

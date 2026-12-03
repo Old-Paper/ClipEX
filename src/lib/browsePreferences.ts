@@ -57,20 +57,6 @@ export function readBrowsePreferences(storage?: Pick<Storage, "getItem">): Brows
   }
 }
 
-export function formatFileSize(value: string | null | undefined): string {
-  if (value == null || !/^\d+$/.test(value)) return "";
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes)) return "";
-  const units = ["字节", "千字节", "兆字节", "吉字节", "太字节", "拍字节"];
-  let unit = 0;
-  let amount = bytes;
-  while (amount >= 1024 && unit < units.length - 1) {
-    amount /= 1024;
-    unit += 1;
-  }
-  return `${amount.toLocaleString("zh-CN", { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
-}
-
 export function writeBrowsePreferences(storage: Pick<Storage, "setItem"> | undefined, prefs: BrowsePreferences) {
   try { storage?.setItem(BROWSE_PREFERENCES_KEY, JSON.stringify(prefs)); }
   catch { /* The session still keeps the in-memory preferences. */ }

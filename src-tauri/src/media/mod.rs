@@ -2,6 +2,11 @@
 // 输入：挂载根、媒体文件及阶段 1 资源预算。
 // 输出：扫描及采样入口、缩略图规格与资源上限。
 pub(crate) mod color;
+mod enrichment;
+mod enrichment_work;
+mod fast_index;
+pub use fast_index::scan_root_fast;
+pub(crate) use enrichment::EnrichmentQueue;
 pub(crate) mod fingerprint;
 pub(crate) mod ignore_rules;
 pub(crate) mod live_events;

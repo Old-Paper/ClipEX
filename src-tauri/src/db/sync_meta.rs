@@ -65,8 +65,16 @@ pub(crate) fn visit_records_in<E: From<rusqlite::Error>>(
     mut visit: impl FnMut(SyncRow) -> Result<(), E>,
 ) -> Result<(), E> {
     for kind in Kind::ALL {
-        let mut stmt = conn.prepare(&format!("{} ORDER BY asset_id", select(kind)))?;
-        let mut rows = stmt.query([])?;
+        let table = match kind {
+            Kind::Asset => "assets",
+            Kind::Note => "notes",
+            Kind::Labels => "label_sets",
+        };
+        let mut stmt = conn.prepare(&format!(
+            "{} WHERE EXISTS (SELECT 1 FROM assets verified WHERE verified.asset_id={table}.asset_id
+                              AND verified.fingerprint!=?1) ORDER BY asset_id", select(kind)
+        ))?;
+        let mut rows = stmt.query([super::enrichment::PENDING_FINGERPRINT])?;
         while let Some(row) = rows.next()? {
             visit(read_row(conn, kind, row)?)?;
         }

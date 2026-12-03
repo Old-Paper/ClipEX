@@ -15,6 +15,10 @@ use super::{
     paths::{contains, CheckedPath},
 };
 
+#[cfg(all(test, windows))]
+#[path = "locked_tests.rs"]
+mod locked_tests;
+
 struct Target {
     // Keep both path chains pinned for the duration of copying.
     _root: CheckedPath,
@@ -105,6 +109,26 @@ pub(super) fn import(
     let mut target_changed = false;
     let mut sources = Vec::with_capacity(paths.len());
     for path in paths.iter().map(Path::new) {
+        // A drop onto the file's own directory only requests a scan of an already
+        // authorized root. Never open its bytes, copy it or widen the asset scope.
+        if let Some(target) = &destination {
+            let under_target = path.parent().and_then(|p| crate::media::paths::path_key(p).ok())
+                .is_some_and(|parent| parent == target.folder.key);
+            if under_target && path.file_name().is_some_and(|n| super::paths::validate_name(n).is_ok())
+                && !is_ignored_path(path, false)
+                && path.symlink_metadata().is_ok_and(|m| m.is_file() && super::paths::ordinary(&m).is_ok())
+            {
+                if let Ok(key) = crate::media::paths::path_key(path) {
+                    if seen.insert(key) {
+                        target_changed = true;
+                        result.in_place += 1;
+                    } else {
+                        result.skipped += 1;
+                    }
+                    continue;
+                }
+            }
+        }
         match CheckedPath::inspect(path) {
             Ok(source) if is_ignored_path(&source.path, source.is_dir) => result.skipped += 1,
             Ok(source) => {
@@ -120,7 +144,7 @@ pub(super) fn import(
                 }
                 if seen.insert(source.key.clone()) {
                     // Do not hold handles for the whole drag batch; reopen immediately before use.
-                    sources.push((path, source.key, source.is_dir));
+                    sources.push((path, source.key, source.is_dir, source.version));
                 } else {
                     result.skipped += 1;
                 }
@@ -128,9 +152,9 @@ pub(super) fn import(
             Err(err) => skip(&mut result, path, err),
         }
     }
-    for (path, expected, is_dir) in sources {
-        let source = match CheckedPath::open(path, &state.data_dir) {
-            Ok(source) if source.key == expected && source.is_dir == is_dir => source,
+    for (path, expected, is_dir, version) in sources {
+        let source = match CheckedPath::open_source(path, &state.data_dir) {
+            Ok(source) if source.key == expected && source.is_dir == is_dir && source.version == version => source,
             Ok(_) => {
                 skip(&mut result, path, super::paths::invalid());
                 continue;
@@ -184,10 +208,8 @@ pub(super) fn import(
     // A completed scan may acquire the import slot to apply historical metadata.
     drop(slot);
     for id in affected {
-        let scan = state
-            .guard
-            .begin_work()
-            .and_then(|work| crate::media::scan_root(state, &id, false, &work.cancel));
+        let cancel = crate::cancel::CancelToken::new();
+        let scan = crate::billfish::scan_and_notify(state, &id, false, &cancel);
         let message = match scan {
             Ok(summary) if summary.complete => continue,
             Ok(_) => "索引扫描未完成，可稍后重新扫描。",

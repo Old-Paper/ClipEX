@@ -35,6 +35,7 @@ interface SearchOutcome extends SearchSnapshot {
 export function useAiSearch(lib: Library, filters: CardFilters, visible: boolean, sortExplicit: boolean) {
   const { rootId, readScope, scopeEpoch, searchDraft, reloadToken, portalBrowseRevision,
     searchRevision, readSearchRevision, searchSettled, runLocalSearch } = lib;
+  const browseRevision = portalBrowseRevision + lib.indexRevision;
   const { config, indexRevision } = useAiRuntime();
   const [selection, setSelection] = useState<FacetSelection | null>(null);
   const category = selection?.scopeEpoch === scopeEpoch ? selection.category : null;
@@ -75,7 +76,7 @@ export function useAiSearch(lib: Library, filters: CardFilters, visible: boolean
     };
     void aiListFacets(filters.root_id).then(update, () => update(null));
     return () => { live = false; };
-  }, [rootId, filters.root_id, visible, scopeEpoch, readScope, reloadToken, portalBrowseRevision, indexRevision]);
+  }, [rootId, filters.root_id, visible, scopeEpoch, readScope, reloadToken, browseRevision, indexRevision]);
 
   const ticket = { revision: searchRevision, scopeEpoch };
   const usableOutcome = semanticEnabled && outcome && isSearchTicketCurrent(outcome, ticket) ? outcome : null;
@@ -91,7 +92,7 @@ export function useAiSearch(lib: Library, filters: CardFilters, visible: boolean
   const local = usesLocalAi(effectiveText, category, mood);
   const pages = useAssetPages(effectiveFilters, local ? reloadToken + indexRevision : reloadToken, scopeEpoch, readScope,
     visible && rootId !== null && (searchSettled || activeSemantic), local ? loadPage : undefined,
-    searchRevision, readSearchRevision, portalBrowseRevision);
+    searchRevision, readSearchRevision, browseRevision);
   const currentPending = pending !== null && isSearchTicketCurrent(pending, ticket);
 
   async function runSemantic() {

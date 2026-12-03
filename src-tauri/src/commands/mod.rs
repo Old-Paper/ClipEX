@@ -3,12 +3,14 @@
 // 输出：可注册到 generate_handler! 的命令函数；新增命令须同步 build.rs 清单与 capability。
 pub(crate) mod ai;
 pub(crate) mod ai_search;
+pub(crate) mod browser_tabs;
 pub mod drag;
 pub mod folders;
 pub mod health;
 pub mod import;
 pub mod library;
 pub(crate) mod mcp;
+pub mod media;
 pub(crate) mod media_specs;
 pub mod metadata;
 pub(crate) mod onboarding;

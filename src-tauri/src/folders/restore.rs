@@ -99,10 +99,8 @@ pub fn restore_trash(
         }
         Ok(outcome)
     })?;
-    let scan = s
-        .guard
-        .begin_work()
-        .and_then(|work| crate::media::scan_root(s, root_id, false, &work.cancel));
+    let cancel = crate::cancel::CancelToken::new();
+    let scan = crate::billfish::scan_and_notify(s, root_id, false, &cancel);
     let warning = match scan {
         Ok(summary) if summary.complete => None,
         Ok(_) => Some("已还原，但索引复扫未完成；可稍后手动复扫。".to_owned()),

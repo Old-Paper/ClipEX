@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, Row};
 use super::AppDb;
 use crate::identity::validate_uuid;
 use crate::media::paths::{current_root, reject_private_overlap, resolve_current_file};
-use crate::media::probe::thumbnail_rel_path;
+use crate::media::probe::valid_thumbnail_rel_path;
 use crate::models::{AssetCardView, AssetPathInfo, IpcError, MediaType, ThumbStatus};
 
 pub(super) const CARD_FIELDS: &str = "a.asset_id, a.rating, l.file_name, m.media_type, m.ext,
@@ -104,13 +104,12 @@ impl AppDb {
             data_dir,
         )?;
         let thumb_abs_path = indexed.card.thumb_rel_path.as_deref().and_then(|stored| {
-            let expected = thumbnail_rel_path(asset_id);
-            if expected.is_empty() || stored != expected {
+            if !valid_thumbnail_rel_path(asset_id, stored) {
                 return None;
             }
             // Traverse `thumbs` from the private directory so the cache root itself
             // cannot redirect the lookup through a junction or symbolic link.
-            let relative = Path::new("thumbs").join(expected);
+            let relative = Path::new("thumbs").join(stored);
             let path = resolve_current_file(data_dir, &relative).ok()?;
             path.to_str().map(str::to_owned)
         });

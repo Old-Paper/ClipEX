@@ -3,6 +3,7 @@
 // 输出：按媒体类型组织的规格、空值占位与简洁异常提示。
 import type { ReactNode } from "react";
 import { useAssetMediaSpecs } from "../hooks/useAssetMediaSpecs";
+import { formatFileSize } from "../lib/fileSize";
 import { formatDuration, MEDIA_LABEL } from "../lib/media";
 import type { ScopeReader } from "../lib/workspaceTabs";
 import type { AssetCardView } from "../types/generated/AssetCardView";
@@ -35,7 +36,7 @@ export function InspectorSpecsCard({ card, indexedSize, indexedCodec, reloadToke
   return (
     <section data-testid="inspector-specs" data-state={state} aria-label="素材规格" className="mt-1.5 space-y-2">
       <dl className="grid gap-1 text-[11px]">
-        <Field spec="file-size" label="大小" value={fileSize(specs?.fileSize ?? indexedSize)} />
+        <Field spec="file-size" label="大小" value={formatFileSize(specs?.fileSize ?? indexedSize ?? card.size_bytes)} />
         <Field spec="modified" label="修改时间" value={modified(specs?.modifiedAtMs)} />
       </dl>
       {children}
@@ -143,15 +144,6 @@ function unit(value: number | null | undefined, suffix: string, precision = 0): 
 
 function join(...values: Array<string | null | undefined>): string {
   return values.filter(Boolean).join(" · ");
-}
-
-function fileSize(value: number | string | null): string | null {
-  if (value == null || value === "") return null;
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes < 0) return null;
-  if (bytes < 1024) return `${bytes} B`;
-  const power = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
-  return `${Number((bytes / 1024 ** power).toFixed(2))} ${["B", "KiB", "MiB", "GiB", "TiB"][power]}`;
 }
 
 function modified(ms: number | undefined): string | null {

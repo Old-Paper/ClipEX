@@ -40,6 +40,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "005_card_timestamps",
         sql: include_str!("../../../migrations/005_card_timestamps.sql"),
     },
+    Migration {
+        version: 6,
+        name: "006_fast_rebind",
+        sql: include_str!("../../../migrations/006_fast_rebind.sql"),
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

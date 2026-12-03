@@ -24,7 +24,7 @@ struct Inner {
     settings: AppSettings,
     stopped: bool,
     next_work_id: u64,
-    work: Vec<(u64, CancelToken)>,
+    work: Vec<(u64, CancelToken, bool)>,
     idle_token: Option<CancelToken>,
     idle_delivered: bool,
 }
@@ -42,15 +42,15 @@ impl Drop for Work<'_> {
             .lock()
             .unwrap()
             .work
-            .retain(|(id, _)| *id != self.id);
+            .retain(|(id, _, _)| *id != self.id);
     }
 }
 
 impl Inner {
     fn react(&mut self) {
         let status = self.monitor.status();
-        if status.background_paused || self.stopped {
-            for (_, token) in &self.work {
+        for (_, token, allow_editor) in &self.work {
+            if self.stopped || status.memory_shedding || (status.editor_active && !allow_editor) {
                 token.cancel();
             }
         }
@@ -91,9 +91,17 @@ impl Guard {
     }
 
     pub fn begin_work(&self) -> Result<Work<'_>, IpcError> {
+        self.begin_work_with(CancelToken::new(), false)
+    }
+
+    pub(crate) fn begin_enrichment(&self, cancel: CancelToken) -> Result<Work<'_>, IpcError> {
+        self.begin_work_with(cancel, true)
+    }
+
+    fn begin_work_with(&self, cancel: CancelToken, allow_editor: bool) -> Result<Work<'_>, IpcError> {
         let mut state = self.inner.lock().unwrap();
         let status = state.monitor.status();
-        if state.stopped || status.background_paused {
+        if state.stopped || status.memory_shedding || (status.editor_active && !allow_editor) {
             return Err(IpcError::new(
                 "guard_paused",
                 if state.stopped {
@@ -107,8 +115,7 @@ impl Guard {
         }
         let id = state.next_work_id;
         state.next_work_id += 1;
-        let cancel = CancelToken::new();
-        state.work.push((id, cancel.clone()));
+        state.work.push((id, cancel.clone(), allow_editor));
         Ok(Work {
             guard: self,
             id,

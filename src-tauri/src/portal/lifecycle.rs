@@ -1,286 +1,186 @@
-// 职责：管理唯一素材网控制器、休眠、避让及标签快照。
-// 输入：主线程视口与标签命令、资源守护状态和原生浏览器事件。
-// 输出：状态快照和与代次绑定的原生视图生命周期。
+// 职责：串行裁决主窗标签、导航、释放与原生布局命令。
+// 输入：经过主窗认证的 IPC 及当前工作区 epoch。
+// 输出：更新的轻量状态、布局确认及有界的原生槽位。
 #[path = "lifecycle_callbacks.rs"]
 mod callbacks;
 #[path = "lifecycle_state.rs"]
 mod state;
-pub(super) use callbacks::{
-    browser_failed, commit, follow_popup, navigation_completed, navigation_failed,
-    navigation_starting, ready, still_starting,
-};
-use callbacks::{layout, window_geometry};
-use state::{changed, fail, guard, start, transition};
-pub(crate) use state::{monitor_needed, snapshot, tick};
 
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Instant};
-
+#[path = "lifecycle_boot.rs"]
+mod boot;
+#[path = "lifecycle_document.rs"]
+mod document;
+pub(super) use boot::*;
+pub(super) use callbacks::*;
+pub(super) use document::*;
+#[path = "lifecycle_commands.rs"]
+mod commands;
+#[path = "lifecycle_layout.rs"]
+mod layout;
+pub(crate) use boot::{monitor_needed, tick};
+use callbacks::navigate_to;
+use commands::open;
+pub(crate) use commands::{go, navigate};
+pub(crate) use document::snapshot;
+pub(crate) use layout::resize;
+use layout::show_active;
+use state::{changed, close_slot, ensure, fail, guard, release, STORE};
+use std::rc::Rc;
 use tauri::{AppHandle, Manager};
 
-use super::{
-    boot_gate::BootGate,
-    diagnostics,
-    webview_win::{self, Native},
-    Portal,
-};
+use super::{diagnostics, tab_registry::stale, viewport_layout, webview_win::Native, Portal};
 use crate::models::{
-    IpcError, PortalDiagnostic, PortalNavigation, PortalSite, PortalTabView, PortalViewport,
+    IpcError, PortalLayoutAck, PortalNavigation, PortalTabKind, PortalTabView, PortalViewport,
     PortalViewportStatus as Status,
 };
 
-#[derive(Clone)]
-struct Selection {
-    site: PortalSite,
-    viewport: PortalViewport,
-    target: String,
+const HIDDEN_VIEWPORT: PortalViewport = PortalViewport {
+    x: 0.,
+    y: 0.,
+    width: 0.,
+    height: 0.,
+};
+
+pub(crate) fn validate_tab(_: &AppHandle, epoch: &str, tab: &str) -> Result<(), IpcError> {
+    STORE.with_borrow(|state| state.tabs.validate(epoch, Some(tab)))
 }
 
-#[derive(Default)]
-struct Slot {
-    boot: BootGate,
-    native: Option<Rc<Native>>,
-    selected: Option<Selection>,
-    committed_site: Option<String>,
-    navigation: Option<u64>,
-    revision: u64,
-    hidden: Option<Instant>,
-    tabs: BTreeMap<String, PortalTabView>,
-    status: Status,
-    diagnostic: Option<PortalDiagnostic>,
-    guard_process: Option<String>,
-}
-
-// COM objects never leave the event-loop STA. Only DTOs leave through snapshots.
-thread_local! {
-    static SLOT: RefCell<Slot> = RefCell::new(Slot::default());
-}
-
-pub(super) fn download_source(generation: u64) -> Option<(PortalSite, String)> {
-    SLOT.with_borrow(|slot| {
-        let active = slot.selected.as_ref()?;
-        let tab = slot.tabs.get(&active.site.id)?;
-        (slot.boot.generation == generation
-            && slot.hidden.is_none()
-            && slot.native.is_some()
-            && slot.committed_site.as_ref() == Some(&active.site.id))
-        .then(|| (active.site.clone(), tab.url.clone()))
+fn active(epoch: &str, tab: &str) -> Result<(), IpcError> {
+    STORE.with_borrow(|state| {
+        state.tabs.validate(epoch, Some(tab))?;
+        (state.tabs.active.as_deref() == Some(tab))
+            .then_some(())
+            .ok_or_else(stale)
     })
 }
 
-pub(super) fn sniffer_active(generation: u64) -> bool {
-    SLOT.with_borrow(|slot| slot.boot.generation == generation && slot.native.is_some()
-        && slot.selected.is_some() && slot.hidden.is_none())
-}
-
-pub(super) fn sniffer_feedback(generation: u64, id: &str, state: &str, message: &str) {
-    let native = SLOT.with_borrow(|slot| {
-        (slot.boot.generation == generation).then(|| slot.native.clone()).flatten()
+fn hide_others(app: &AppHandle, owner: &str) {
+    let views = STORE.with_borrow_mut(|state| {
+        let mut views = Vec::new();
+        for (id, slot) in &mut state.slots {
+            if id != owner {
+                slot.visible = false;
+                if let Some(view) = &slot.native {
+                    views.push((id.clone(), view.clone()));
+                }
+                if let Some(tab) = state.tabs.tab_mut(id) {
+                    if tab.status == Status::Ready {
+                        tab.status = Status::Sleeping;
+                    }
+                }
+            }
+        }
+        views
     });
-    if let Some(native) = native {
-        native.sniffer_feedback(id, state, message);
+    for (id, view) in views {
+        if let Err(error) = view.visibility(false) {
+            fail(app, &id, error);
+        }
     }
 }
 
-pub(super) fn consume_download(ctx: &webview_win::Context, id: u64) -> bool {
-    SLOT.with_borrow(|slot| {
-        ctx.generation == slot.boot.generation
-            && slot.navigation == Some(id)
-            && slot
-                .native
-                .as_ref()
-                .is_some_and(|view| view.consume_download(id))
-    })
-}
-
-fn select(
-    app: &AppHandle,
-    site: PortalSite,
-    resume_url: Option<String>,
-    viewport: PortalViewport,
-) -> Result<bool, IpcError> {
-    let portal = app.state::<Portal>();
-    let config = &portal.config;
-    let resume = resume_url
-        .as_deref()
-        .and_then(|url| webview_win::navigation_url(config, url));
-    let home = config
-        .mock
-        .as_ref()
-        .map(url::Url::as_str)
-        .unwrap_or(&site.url);
-    let home = webview_win::navigation_url(config, home)
-        .ok_or_else(|| IpcError::new("portal_site", "此素材网址不在允许范围内"))?;
-    Ok(SLOT.with_borrow_mut(|slot| {
-        let same = slot
-            .selected
-            .as_ref()
-            .is_some_and(|old| old.site.id == site.id);
-        let target = slot
-            .selected
-            .as_ref()
-            .filter(|_| same)
-            .map(|old| old.target.clone())
-            .or_else(|| slot.tabs.get(&site.id).map(|tab| tab.url.clone()))
-            .unwrap_or_else(|| resume.unwrap_or(home).into());
-        slot.selected = Some(Selection {
-            site,
-            viewport,
-            target,
-        });
-        slot.hidden = None;
-        if !same {
-            slot.committed_site = None;
-            slot.navigation = None;
-            slot.revision = slot.revision.wrapping_add(1);
-        }
-        same
-    }))
+pub(crate) fn new_tab(app: &AppHandle, epoch: &str) -> Result<PortalTabView, IpcError> {
+    if guard(app) {
+        return Err(stale());
+    }
+    let tab = STORE.with_borrow_mut(|state| {
+        state.tabs.validate(epoch, None)?;
+        state.tabs.new_tab()
+    })?;
+    hide_others(app, &tab.tab_id);
+    changed(app);
+    Ok(tab)
 }
 
 pub(crate) fn activate(
     app: &AppHandle,
-    site: PortalSite,
-    resume_url: Option<String>,
+    epoch: &str,
+    tab: &str,
     viewport: PortalViewport,
     retry: bool,
 ) -> Result<(), IpcError> {
-    if !viewport.valid() {
-        return Err(IpcError::new("portal_viewport", "素材网视口无效"));
-    }
-    let same = select(app, site, resume_url, viewport)?;
-    if !same {
-        super::sniffer::invalidate(app, false);
-    }
-    if guard(app) {
-        if !same {
-            changed(app);
+    validate_tab(app, epoch, tab)?;
+    viewport_layout::validate(viewport)?;
+    STORE.with_borrow_mut(|state| {
+        let changed_tab = state.tabs.active.as_deref() != Some(tab);
+        state.tabs.select(tab);
+        if changed_tab {
+            state.occluded = false;
         }
-        return Ok(()); // The authoritative Guard reason is in the workspace snapshot.
+        let ready = state
+            .slots
+            .get(tab)
+            .is_some_and(|slot| slot.committed.is_some());
+        if let Some(view) = state.tabs.tab_mut(tab) {
+            if retry && view.status == Status::Error {
+                view.status = Status::Booting;
+            }
+            if ready && view.status == Status::Sleeping {
+                view.status = Status::Ready;
+            }
+        }
+        state.viewport = viewport;
+    });
+    hide_others(app, tab);
+    if !guard(app) {
+        let errored = STORE.with_borrow(|state| {
+            state
+                .tabs
+                .tab(tab)
+                .is_some_and(|t| t.status == Status::Error)
+        });
+        if retry || !errored {
+            ensure(app);
+            show_active(app, tab)?;
+        }
     }
-    let (native, target, committed) = SLOT.with_borrow(|slot| {
-        (
-            slot.native.clone(),
-            slot.selected.as_ref().unwrap().target.clone(),
-            slot.committed_site.is_some(),
+    changed(app);
+    Ok(())
+}
+
+pub(crate) fn forget(app: &AppHandle, epoch: &str, tab: &str) -> Result<(), IpcError> {
+    validate_tab(app, epoch, tab)?;
+    close_slot(app, tab, Status::Sleeping, true);
+    let next = STORE.with_borrow_mut(|state| {
+        let was_active = state.tabs.active.as_deref() == Some(tab);
+        state.tabs.forget(tab);
+        if !was_active {
+            return None;
+        }
+        state.tabs.active.clone()
+    });
+    if let Some(next) = next {
+        activate(app, epoch, &next, HIDDEN_VIEWPORT, false)?;
+    }
+    changed(app);
+    Ok(())
+}
+
+pub(crate) fn suspend_background(app: &AppHandle, epoch: &str) -> Result<u32, IpcError> {
+    let ids = STORE.with_borrow(|state| {
+        state.tabs.validate(epoch, None)?;
+        Ok::<_, IpcError>(
+            state
+                .slots
+                .keys()
+                .filter(|id| state.tabs.active.as_ref() != Some(*id))
+                .cloned()
+                .collect::<Vec<_>>(),
         )
-    });
-    let outcome = if let Some(native) = native {
-        if !same || retry && !committed {
-            transition(app, Status::Booting);
-            native
-                .visibility(false)
-                .and_then(|()| native.navigate(&target))
-        } else if committed {
-            show(app, &native, viewport)
-        } else {
-            transition(app, Status::Booting);
-            layout(app, &native, viewport, true).map(|_| ())
-        }
-    } else {
-        // Reset an outstanding boot on an explicit retry or when changing its owner.
-        if !same || retry {
-            SLOT.with_borrow_mut(|slot| slot.boot.invalidate());
-            webview_win::cancel_startup();
-        }
-        start(app)
-    };
-    if let Err(error) = outcome {
-        fail(app, error);
+    })?;
+    for id in &ids {
+        close_slot(app, id, Status::Sleeping, false);
     }
-    Ok(())
+    changed(app);
+    Ok(ids.len() as u32)
 }
 
-fn show(app: &AppHandle, view: &Native, viewport: PortalViewport) -> Result<(), PortalDiagnostic> {
-    let shown = layout(app, view, viewport, false)?;
-    transition(
-        app,
-        if shown {
-            Status::Ready
-        } else {
-            Status::Booting
-        },
-    );
-    Ok(())
-}
-
-pub(crate) fn resize(app: &AppHandle, viewport: PortalViewport) -> Result<(), IpcError> {
-    if !viewport.valid() {
-        return Err(IpcError::new("portal_viewport", "素材网视口无效"));
-    }
-    let (native, hide) = SLOT.with_borrow_mut(|slot| {
-        if let Some(selected) = slot.selected.as_mut() {
-            selected.viewport = viewport;
-        }
-        (
-            slot.native.clone(),
-            slot.hidden.is_some() || slot.committed_site.is_none(),
-        )
-    });
-    if let Some(native) = native {
-        let outcome = if hide {
-            layout(app, &native, viewport, true).map(|_| ())
-        } else {
-            show(app, &native, viewport)
-        };
-        if let Err(error) = outcome {
-            fail(app, error.clone());
-            return Err(diagnostics::ipc(error));
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn hide(app: &AppHandle) -> Result<(), IpcError> {
-    let native = SLOT.with_borrow_mut(|slot| {
-        if slot.native.is_some() {
-            slot.hidden.get_or_insert_with(Instant::now);
-        }
-        slot.native.clone()
-    });
-    // A detached pane must not accept a late startup callback.
-    let Some(native) = native else {
-        return sleep(app);
-    };
-    if let Err(error) = native.visibility(false) {
-        fail(app, error.clone());
-        return Err(diagnostics::ipc(error));
-    }
-    if SLOT.with_borrow(|slot| slot.committed_site.is_none()) {
-        return sleep(app);
-    }
-    transition(app, Status::Sleeping);
-    Ok(())
+pub(crate) fn leave(app: &AppHandle, epoch: &str) -> Result<(), IpcError> {
+    STORE.with_borrow(|state| state.tabs.validate(epoch, None))?;
+    sleep(app)
 }
 
 pub(crate) fn sleep(app: &AppHandle) -> Result<(), IpcError> {
-    state::reset(app, Status::Sleeping, None, None, false);
-    Ok(())
-}
-
-pub(crate) fn forget(app: &AppHandle, id: &str) -> Result<(), IpcError> {
-    let active = SLOT.with_borrow_mut(|slot| {
-        slot.tabs.remove(id);
-        slot.selected.as_ref().is_some_and(|s| s.site.id == id)
-    });
-    if active {
-        sleep(app)
-    } else {
-        changed(app);
-        Ok(())
-    }
-}
-
-pub(crate) fn navigate(app: &AppHandle, action: PortalNavigation) -> Result<(), IpcError> {
-    if guard(app) {
-        return Ok(());
-    }
-    let native = SLOT.with_borrow(|slot| slot.native.clone());
-    let Some(native) = native else {
-        return Err(IpcError::new("portal_webview", "请先唤醒素材网浏览器。"));
-    };
-    if let Err(error) = native.action(action) {
-        fail(app, error.clone());
-        return Err(diagnostics::ipc(error));
-    }
+    release(app, None);
     Ok(())
 }

@@ -17,6 +17,9 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("warning: ClipEX could not lower process priority: {err}");
     }
     let isolation = crate::media_smoke::requested()?;
+    if crate::portal::phase4_fixture::requested() && isolation.is_none() {
+        return Err("Phase 4 requires an isolated temporary directory".into());
+    }
     let ai_smoke = std::env::var_os("CLIPEX_AI_SMOKE").is_some_and(|flag| flag == "1");
     let mcp_smoke = std::env::var_os("CLIPEX_MCP_SMOKE").is_some_and(|flag| flag == "1");
     if mcp_smoke && isolation.is_none() {
@@ -39,7 +42,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let portal = crate::portal::Portal::new(data_dir, isolation.is_some(), || {
         state.network_proxy_config()
     })?;
-    let portal_smoke = portal.config.mock.is_some();
+    let portal_smoke = portal.config.mock.is_some() || portal.config.phase4_fixture.is_some();
     app.manage(portal);
     if let Some(paths) = &isolation {
         let stage_root = paths
@@ -62,6 +65,9 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .subscribe(std::sync::Arc::new(HistoricalImportNotice(
             app.handle().clone(),
         )));
+    state.hooks.subscribe(std::sync::Arc::new(
+        crate::billfish::HistoricalJobs::new(app.handle().clone()),
+    ));
     state.bind_sync_progress(app.handle().clone());
     match crate::commands::video::VideoState::open(&state) {
         Ok(video) => {

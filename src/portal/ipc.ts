@@ -8,6 +8,8 @@ import type { PortalChange } from "../types/generated/PortalChange";
 import type { PortalContentKind } from "../types/generated/PortalContentKind";
 import type { PortalDirectoryMemory } from "../types/generated/PortalDirectoryMemory";
 import type { PortalInboxCount } from "../types/generated/PortalInboxCount";
+import type { PortalLayoutAck } from "../types/generated/PortalLayoutAck";
+import type { PortalTabView } from "../types/generated/PortalTabView";
 import type { PortalMode } from "../types/generated/PortalMode";
 import type { PortalNavigation } from "../types/generated/PortalNavigation";
 import type { PortalSite } from "../types/generated/PortalSite";
@@ -21,13 +23,18 @@ export const portal = {
   changed: (receive: (change: PortalChange) => void) =>
     listen<PortalChange>("portal-changed", (event) => receive(event.payload)),
   validate: (site: PortalSite) => invoke<PortalSite>("portal_validate_site", { site }),
-  activate: (site: PortalSite, resumeUrl: string | null, viewport: PortalViewport, retry: boolean) =>
-    invoke<void>("portal_activate", { site, resumeUrl, viewport, retry }),
-  resize: (viewport: PortalViewport) => invoke<void>("portal_resize", { viewport }),
-  navigate: (action: PortalNavigation) => invoke<void>("portal_navigate", { action }),
-  hide: () => invoke<void>("portal_hide"),
-  sleep: () => invoke<void>("portal_sleep"),
-  forget: (id: string) => invoke<void>("portal_forget", { id }),
+  newTab: (workspaceEpoch: string) => invoke<PortalTabView>("portal_tab_new", { workspaceEpoch }),
+  activate: (workspaceEpoch: string, tabId: string, viewport: PortalViewport, retry: boolean) =>
+    invoke<void>("portal_activate", { workspaceEpoch, tabId, viewport, retry }),
+  go: (workspaceEpoch: string, tabId: string, url: string, siteId: string | null, viewport: PortalViewport) =>
+    invoke<void>("portal_tab_go", { workspaceEpoch, tabId, url, siteId, viewport }),
+  resize: (workspaceEpoch: string, tabId: string, layoutSeq: number, viewport: PortalViewport, occluded: boolean) =>
+    invoke<PortalLayoutAck>("portal_resize", { workspaceEpoch, tabId, layoutSeq, viewport, occluded }),
+  navigate: (workspaceEpoch: string, tabId: string, action: PortalNavigation) =>
+    invoke<void>("portal_navigate", { workspaceEpoch, tabId, action }),
+  sleep: (workspaceEpoch: string) => invoke<void>("portal_sleep", { workspaceEpoch }),
+  forget: (workspaceEpoch: string, tabId: string) => invoke<void>("portal_forget", { workspaceEpoch, tabId }),
+  suspendBackground: (workspaceEpoch: string) => invoke<number>("portal_tab_suspend_background", { workspaceEpoch }),
   settings: (mode: PortalMode, targets: PortalTargets, includeWebTags: boolean, includeCertificate: boolean) =>
     invoke<void>("portal_settings", { mode, targets, includeWebTags, includeCertificate }),
   archive: (request: PortalArchiveRequest, remember: boolean, includeCertificate: boolean) =>

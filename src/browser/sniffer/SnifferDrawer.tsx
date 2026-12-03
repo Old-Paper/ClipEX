@@ -13,6 +13,15 @@ const KINDS = { image: "图片", video: "视频", audio: "音频" } satisfies Re
 const FILTERS = ["all", "image", "video", "audio"] as const;
 const STATUS = { queued: "排队中", downloading: "下载中", saved: "已保存", failed: "下载失败" };
 const BUTTON = "inline-flex items-center justify-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40";
+const FORMATS = new Set("avif bmp gif jpeg jpg png webp m3u8 mp4 m4v mov webm mkv aac flac m4a mp3 ogg opus wav".split(" "));
+
+function FormatBadge({ name }: { name: string }) {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
+  if (!ext || !FORMATS.has(ext)) return null;
+  return <span className="shrink-0 rounded border border-white/10 px-1 text-[10px] text-zinc-400">
+    {ext === "m3u8" ? "HLS" : ext.toUpperCase()}
+  </span>;
+}
 
 type Target = {
   destination: PortalDestination | null;
@@ -35,7 +44,7 @@ export function SnifferDrawer({ state, page, destination, targetName, targetErro
         </button>
       </header>
       {(state.error ?? targetError) && <p role="alert" className="break-words px-2.5 py-2 text-red-200">{state.error ?? targetError}</p>}
-      {page ? <SnifferResults key={page.epoch} page={page} state={state} destination={destination} targetName={targetName} />
+      {page ? <SnifferResults key={`${page.tab_id}:${page.epoch}`} page={page} state={state} destination={destination} targetName={targetName} />
         : <p className="p-2.5 text-zinc-400">暂无活动页面。</p>}
     </aside>
   );
@@ -51,11 +60,16 @@ function SnifferResults({ page, state, destination, targetName }: {
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const selectAll = useRef<HTMLInputElement>(null);
   const visible = page.items.filter((item) => filter === "all" || item.kind === filter);
+  const primary = page.items.find((item) => item.key === page.primary_key);
+  const soundSite = /^https:\/\/(?:www\.)?myinstants\.com(?::443)?\//i.test(page.page);
   const eligible = (key: string) => canQueueDownload(state.downloads.get(key));
   const visibleKeys = visible.map(({ key }) => key).filter(eligible);
   const selected = page.items.map(({ key }) => key).filter((key) => picked.has(key) && eligible(key));
   const selectedVisible = visibleKeys.filter((key) => picked.has(key)).length;
   const allVisible = visibleKeys.length > 0 && selectedVisible === visibleKeys.length;
+  const primaryStatus = primary && state.downloads.get(primary.key);
+  const primaryNote = !destination ? "请先确认保存目录。" : !primary
+    ? soundSite ? "当前没有可保存的音效，请先试听。" : "当前页没有识别到主素材。" : undefined;
 
   useLayoutEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = selectedVisible > 0 && !allVisible;
@@ -77,6 +91,16 @@ function SnifferResults({ page, state, destination, targetName }: {
 
   return (
     <>
+      <div className="grid gap-1 border-b border-white/10 px-2.5 py-2">
+        <button type="button" data-portal-sniffer-primary title={primaryNote ?? primary?.name}
+          disabled={!destination || !primary || state.clearing || !canQueueDownload(primaryStatus)}
+          onClick={() => { if (destination && primary) state.enqueue(page.epoch, [primary.key], destination, true); }}
+          className={`${BUTTON} bg-emerald-900/70 text-emerald-100`}>
+          <Download size={14} aria-hidden="true" />{soundSite ? "保存当前音效" : "直接下载主素材"}
+        </button>
+        {primaryNote && <p className="text-zinc-400">{primaryNote}</p>}
+        <RowStatus status={primaryStatus} />
+      </div>
       <div className="flex flex-wrap items-center gap-1 border-b border-white/10 p-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label="素材类型筛选">
           {FILTERS.map((kind) => (
@@ -101,12 +125,13 @@ function SnifferResults({ page, state, destination, targetName }: {
             <input type="checkbox" aria-label={`选择 ${item.name}`} checked={picked.has(item.key) && eligible(item.key)}
               disabled={state.clearing || !eligible(item.key)} onChange={(event) => toggle([item.key], event.currentTarget.checked)}
               className="shrink-0 accent-emerald-500" />
-            <SnifferThumbnail epoch={page.epoch} item={item} />
+            <SnifferThumbnail tabId={page.tab_id} epoch={page.epoch} item={item} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-zinc-100" title={item.name}>{item.name}</p>
               <p className="truncate text-zinc-400" title={item.label}>{KINDS[item.kind]}{item.label ? ` · ${item.label}` : ""}</p>
               <RowStatus status={state.downloads.get(item.key)} />
             </div>
+            <FormatBadge name={item.name} />
           </li>
         ))}
       </ul>

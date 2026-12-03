@@ -1,8 +1,6 @@
 // 职责：连接原生素材网、下载暂存、归档工作线程及主窗口事件。
 // 输入：启动配置、已接管的下载、原生窗口事件与类型化 IPC。
 // 输出：会话队列和仅发送至 main 的脱敏通知。
-#[cfg(windows)]
-mod boot_gate;
 pub mod certificate;
 mod config;
 #[cfg(windows)]
@@ -11,6 +9,7 @@ pub mod filing;
 #[cfg(windows)]
 pub(crate) mod lifecycle;
 pub mod metadata;
+pub(crate) mod phase4_fixture;
 mod pixabay_auto;
 pub mod pixabay_modal;
 pub mod pixabay_tags;
@@ -18,8 +17,12 @@ mod runtime;
 pub(crate) mod sniffer;
 pub mod sites;
 mod stage;
+#[cfg(windows)]
+mod tab_registry;
 pub mod transfer;
 mod url_policy;
+#[cfg(windows)]
+mod viewport_layout;
 #[cfg(windows)]
 mod webview_proxy;
 #[cfg(windows)]
@@ -77,7 +80,7 @@ impl Portal {
         proxy: impl FnOnce() -> NetworkProxyConfig,
     ) -> std::io::Result<Self> {
         let config = PortalConfig::new(data_dir.clone(), isolated, proxy)?;
-        let temp = if config.mock.is_some() {
+        let temp = if config.mock.is_some() || config.phase4_fixture.is_some() {
             data_dir
                 .parent()
                 .expect("isolated smoke root")
@@ -108,6 +111,12 @@ impl Portal {
 
     pub fn window_cancel(&self) -> CancelToken {
         self.window_cancel.lock().unwrap().clone()
+    }
+
+    fn cancel_window_jobs(&self) {
+        let mut cancel = self.window_cancel.lock().unwrap();
+        cancel.cancel();
+        *cancel = CancelToken::new();
     }
 
     fn preferences(&self) -> Preferences {
@@ -145,10 +154,10 @@ pub(crate) fn close(app: &AppHandle) {
     };
     #[cfg(windows)]
     let _ = lifecycle::sleep(app);
-    portal.window_cancel.lock().unwrap().cancel();
+    #[cfg(not(windows))]
+    portal.cancel_window_jobs();
     portal.filing.lock().unwrap().clear();
     portal.stage.lock().unwrap().close();
-    *portal.window_cancel.lock().unwrap() = CancelToken::new();
 }
 
 #[cfg(windows)]

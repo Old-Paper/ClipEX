@@ -88,7 +88,7 @@ pub(super) fn find(db: &AppDb, data: &Path, args: Args) -> Result<Value, IpcErro
             let key = match args.mode {
                 Mode::Hash => {
                     let fp: String = row.get(4)?;
-                    if fp.trim().is_empty() {
+                    if fp.trim().is_empty() || fp == crate::db::enrichment::PENDING_FINGERPRINT {
                         missing_hash += 1;
                         continue;
                     }

@@ -3,12 +3,26 @@
 // 输出：已验证工具的绝对路径，或成功进程的限量 stdout。
 use std::env;
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::cancel::CancelToken;
+
+pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const RENDER_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ToolError {
+    TimedOut,
+    Cancelled,
+    Failed,
+}
+
+use ToolError::{Cancelled, Failed, TimedOut};
 
 #[derive(Debug, Default)]
 pub(crate) struct MediaTools {
@@ -31,8 +45,8 @@ impl MediaTools {
         cancel: &CancelToken,
     ) -> Self {
         Self {
-            ffprobe: find("ffprobe", sidecar_dir, path, cancel),
-            ffmpeg: find("ffmpeg", sidecar_dir, path, cancel),
+            ffprobe: find("ffprobe", sidecar_dir, path, cancel, true),
+            ffmpeg: find("ffmpeg", sidecar_dir, path, cancel, true),
         }
     }
 
@@ -45,6 +59,7 @@ impl MediaTools {
             sidecar_dir,
             &env::var_os("PATH").unwrap_or_default(),
             cancel,
+            false,
         )
     }
 
@@ -57,6 +72,7 @@ impl MediaTools {
             sidecar_dir,
             &env::var_os("PATH").unwrap_or_default(),
             cancel,
+            false,
         )
     }
 
@@ -74,10 +90,11 @@ fn find(
     sidecar_dir: Option<&Path>,
     path: &std::ffi::OsStr,
     cancel: &CancelToken,
+    seekable: bool,
 ) -> Option<PathBuf> {
     let exe = format!("{name}{}", env::consts::EXE_SUFFIX);
     let banner = format!("{name} version ");
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + PROBE_TIMEOUT;
     let mut checked = std::collections::HashSet::new();
     for dir in sidecar_dir
         .into_iter()
@@ -101,11 +118,24 @@ fn find(
             .min(Duration::from_secs(2));
         if run(&candidate, &["-version".into()], timeout, 64 * 1024, cancel)
             .is_some_and(|output| output.starts_with(banner.as_bytes()))
+            && (!seekable || supports_fd(&candidate, deadline, cancel))
         {
             return Some(candidate);
         }
     }
     None
+}
+
+fn supports_fd(path: &Path, deadline: Instant, cancel: &CancelToken) -> bool {
+    let timeout = deadline
+        .saturating_duration_since(Instant::now())
+        .min(Duration::from_secs(2));
+    run(path, &["-protocols".into()], timeout, 64 * 1024, cancel).is_some_and(|bytes| {
+        let text = String::from_utf8_lossy(&bytes);
+        text.split_once("Input:")
+            .and_then(|(_, rest)| rest.split_once("Output:"))
+            .is_some_and(|(input, _)| input.lines().any(|line| line.trim() == "fd"))
+    })
 }
 
 pub(crate) fn run(
@@ -115,10 +145,34 @@ pub(crate) fn run(
     max_stdout: usize,
     cancel: &CancelToken,
 ) -> Option<Vec<u8>> {
-    if cancel.is_cancelled() || timeout.is_zero() || !executable.is_absolute() {
-        return None;
-    }
+    capture(executable, args, timeout, max_stdout, cancel, None).ok()
+}
+
+pub(super) fn run_source(
+    executable: &Path,
+    args: &[OsString],
+    timeout: Duration,
+    max_stdout: usize,
+    cancel: &CancelToken,
+    mut source: &File,
+) -> Result<Vec<u8>, ToolError> {
+    source.seek(SeekFrom::Start(0)).map_err(|_| Failed)?;
+    capture(executable, args, timeout, max_stdout, cancel, Some(source))
+}
+
+fn capture(
+    executable: &Path,
+    args: &[OsString],
+    timeout: Duration,
+    max_stdout: usize,
+    cancel: &CancelToken,
+    source: Option<&File>,
+) -> Result<Vec<u8>, ToolError> {
     let deadline = Instant::now() + timeout;
+    running(deadline, cancel)?;
+    if !executable.is_absolute() {
+        return Err(Failed);
+    }
     let mut command = Command::new(executable);
     command
         .args(args)
@@ -126,11 +180,17 @@ pub(crate) fn run(
         .stderr(Stdio::null());
     // FFREPORT can request file writes even without the -report flag.
     command.env_remove("FFREPORT");
-    platform::capture(command, deadline, max_stdout, cancel)
+    platform::capture(command, deadline, max_stdout, cancel, source)
 }
 
-fn running(deadline: Instant, cancel: &CancelToken) -> bool {
-    !cancel.is_cancelled() && Instant::now() < deadline
+fn running(deadline: Instant, cancel: &CancelToken) -> Result<(), ToolError> {
+    if cancel.is_cancelled() {
+        Err(Cancelled)
+    } else if Instant::now() >= deadline {
+        Err(TimedOut)
+    } else {
+        Ok(())
+    }
 }
 
 const POLL: Duration = Duration::from_millis(15);
@@ -163,38 +223,42 @@ mod platform {
         deadline: Instant,
         max_stdout: usize,
         cancel: &CancelToken,
-    ) -> Option<Vec<u8>> {
-        let mut child = crate::guard::job::spawn_probe(&command).ok()?;
+        source: Option<&File>,
+    ) -> Result<Vec<u8>, ToolError> {
+        let mut child = crate::guard::job::spawn_with_input(
+            Path::new(command.get_program()),
+            command.get_args(),
+            source,
+        )
+        .map_err(|_| Failed)?;
         let output = (|| {
-            let mut stdout = child.stdout.take()?;
+            let mut stdout = child.stdout.take().ok_or(Failed)?;
             let mut bytes = Vec::new();
             let mut buffer = [0u8; 8192];
             loop {
-                if !running(deadline, cancel) {
-                    return None;
-                }
+                running(deadline, cancel)?;
                 // Check exit before peeking so the final peek sees all output written by the child.
-                let status = child.try_wait().ok()?;
-                let count = available(&stdout)?;
+                let status = child.try_wait().map_err(|_| Failed)?;
+                let count = available(&stdout).ok_or(Failed)?;
                 if count > max_stdout.saturating_sub(bytes.len()) {
-                    return None;
+                    return Err(Failed);
                 }
                 if count > 0 {
                     let len = count.min(buffer.len());
                     // Only this thread reads, so no other consumer can take the available bytes.
-                    let read = stdout.read(&mut buffer[..len]).ok()?;
+                    let read = stdout.read(&mut buffer[..len]).map_err(|_| Failed)?;
                     if read == 0 {
-                        return None;
+                        return Err(Failed);
                     }
                     bytes.extend_from_slice(&buffer[..read]);
                 } else if let Some(status) = status {
-                    return status.success().then_some(bytes);
+                    return status.success().then_some(bytes).ok_or(Failed);
                 } else {
                     thread::sleep(POLL);
                 }
             }
         })();
-        if output.is_none() {
+        if output.is_err() {
             // Closing the Job terminates the whole tree; do not wait on pipe
             // EOF that a descendant could keep open.
             let _ = child.kill();
@@ -227,45 +291,5 @@ mod platform {
 }
 
 #[cfg(not(windows))]
-mod platform {
-    use super::*;
-    use std::io::Read;
-
-    // Portable development fallback. The shipping Windows path only uses pipes.
-    pub(super) fn capture(
-        mut command: Command,
-        deadline: Instant,
-        max_stdout: usize,
-        cancel: &CancelToken,
-    ) -> Option<Vec<u8>> {
-        let output = tempfile::tempfile().ok()?;
-        let mut child = command
-            .stdout(Stdio::from(output.try_clone().ok()?))
-            .spawn()
-            .ok()?;
-        let captured = (|| loop {
-            if !running(deadline, cancel) || output.metadata().ok()?.len() > max_stdout as u64 {
-                return None;
-            }
-            if let Some(status) = child.try_wait().ok()? {
-                if !status.success() {
-                    return None;
-                }
-                let mut file = output.try_clone().ok()?;
-                use std::io::{Seek, SeekFrom};
-                file.seek(SeekFrom::Start(0)).ok()?;
-                let mut bytes = Vec::new();
-                file.take(max_stdout as u64 + 1)
-                    .read_to_end(&mut bytes)
-                    .ok()?;
-                return (bytes.len() <= max_stdout).then_some(bytes);
-            }
-            thread::sleep(POLL);
-        })();
-        if captured.is_none() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        captured
-    }
-}
+#[path = "probe_process_portable.rs"]
+mod platform;

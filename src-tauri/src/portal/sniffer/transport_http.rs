@@ -1,6 +1,6 @@
-// 职责：限制素材嗅探 HTTP 传输范围、请求时限、重定向和响应体大小。
-// 输入：候选或 HLS 资源 URL、原始页面 Referer 和取消令牌。
-// 输出：仅连接经验证 IP 的无状态响应及有界读写辅助方法。
+// 职责：限制媒体下载范围、重定向、时限及体积。
+// 输入：候选与 HLS 资源 URL、页面来源及取消令牌。
+// 输出：无状态、固定目的地的回应与有界读写。
 use std::future::Future;
 #[cfg(test)]
 use std::net::SocketAddr;
@@ -10,15 +10,25 @@ use reqwest::header::{HeaderValue, CONTENT_ENCODING, CONTENT_TYPE, LOCATION, REF
 use reqwest::{Client, Response, StatusCode};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::time::{self, Instant};
-use url::{Host, Url};
+use url::Url;
 
 use crate::cancel::CancelToken;
 use crate::models::IpcError;
 
 #[path = "transport_url.rs"]
 mod url_policy;
-use url_policy::{blocked, public_ip};
-pub(super) use url_policy::{join_url, parse_url};
+use url_policy::blocked;
+#[path = "pinned_route.rs"]
+mod pinned_route;
+pub(in crate::portal::sniffer) use pinned_route::{verified_proxy, Scope};
+pub(super) use url_policy::parse_url;
+pub(super) fn join_url(base: &Url, raw: &str) -> Result<Url, IpcError> {
+    let next = url_policy::join_url(base, raw)?;
+    if base.scheme() == "https" && next.scheme() != "https" {
+        return Err(blocked());
+    }
+    Ok(next)
+}
 const MAX_REDIRECTS: usize = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -27,6 +37,8 @@ pub(super) struct Net<'a> {
     pub(super) cancel: &'a CancelToken,
     deadline: Instant,
     referer: Option<Url>,
+    scope: Scope,
+    pub(super) offline: Option<&'a crate::portal::phase4_fixture::Phase4Fixture>,
     #[cfg(test)]
     pub(super) fixture: Option<SocketAddr>,
 }
@@ -42,9 +54,16 @@ impl<'a> Net<'a> {
             cancel,
             deadline: Instant::now() + timeout,
             referer,
+            scope: Scope::Public,
+            offline: None,
             #[cfg(test)]
             fixture: None,
         }
+    }
+
+    pub(super) fn scoped(mut self, scope: Scope) -> Self {
+        self.scope = scope;
+        self
     }
 
     pub(super) fn remaining(&self) -> Result<Duration, IpcError> {
@@ -72,6 +91,16 @@ impl<'a> Net<'a> {
     }
 
     pub(super) async fn get(&self, mut url: Url) -> Result<Response, IpcError> {
+        if let Some(fixture) = self.offline {
+            self.remaining()?;
+            pinned_route::check_scope(self.scope, self.referer.as_ref(), &url)?;
+            let (mime, bytes) = fixture.media(url.as_str()).ok_or_else(blocked)?;
+            return tauri::http::Response::builder()
+                .header(CONTENT_TYPE, mime)
+                .body(bytes.to_vec())
+                .map(Response::from)
+                .map_err(|_| blocked());
+        }
         for hop in 0..=MAX_REDIRECTS {
             let client = self.client(&url).await?;
             let mut request = client.get(url.clone());
@@ -109,52 +138,16 @@ impl<'a> Net<'a> {
     }
 
     async fn client(&self, url: &Url) -> Result<Client, IpcError> {
-        let port = url.port_or_known_default().ok_or_else(blocked)?;
-        let mut builder = Client::builder()
+        let builder = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(6))
             .timeout(self.remaining()?.min(REQUEST_TIMEOUT))
             .user_agent(USER_AGENT);
-        match url.host().ok_or_else(blocked)? {
-            Host::Domain(domain) => {
-                #[cfg(test)]
-                if let Some(addr) = self.fixture.filter(|_| domain == "fixture.test") {
-                    return builder
-                        .resolve_to_addrs(domain, &[addr])
-                        .build()
-                        .map_err(request_error);
-                }
-                if domain.eq_ignore_ascii_case("localhost") || domain.ends_with(".localhost") {
-                    return Err(blocked());
-                }
-                let mut addresses = Vec::new();
-                for addr in self
-                    .wait(time::timeout(
-                        Duration::from_secs(6),
-                        tokio::net::lookup_host((domain, port)),
-                    ))
-                    .await?
-                    .map_err(|_| timeout())?
-                    .map_err(|_| error("sniffer_network", "无法解析素材服务器"))?
-                {
-                    if !public_ip(addr.ip()) || addresses.len() >= 64 {
-                        return Err(blocked());
-                    }
-                    addresses.push(addr);
-                }
-                if addresses.is_empty() {
-                    return Err(error("sniffer_network", "素材服务器没有可用地址"));
-                }
-                // Pin the answers directly in a new client for this hop. The URL retains
-                // the original hostname so Host/SNI/certificate checks remain correct.
-                builder = builder.resolve_to_addrs(domain, &addresses);
-            }
-            Host::Ipv4(ip) if !public_ip(ip.into()) => return Err(blocked()),
-            Host::Ipv6(ip) if !public_ip(ip.into()) => return Err(blocked()),
-            _ => {}
-        }
-        builder.build().map_err(request_error)
+        pinned_route::pin(self, builder, url, self.scope, self.referer.as_ref())
+            .await?
+            .build()
+            .map_err(request_error)
     }
 }
 

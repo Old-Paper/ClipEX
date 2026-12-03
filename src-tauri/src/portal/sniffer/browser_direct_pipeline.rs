@@ -1,0 +1,161 @@
+// 职责：验证直存归档、来源、并发、取消与素材 ID 的保持。
+// 输入：临时 SQLite、合成 1 秒 WAV、测试专用工具发现路径。
+// 输出：落盘、元数据降级和任务状态断言。
+use std::{fs, path::PathBuf};
+
+use super::super::jobs::Limits;
+use super::*;
+use crate::{
+    media::probe::{probe, MediaTools},
+    models::{LicenseStatus, MediaType, ThumbStatus},
+};
+
+fn fixture() -> (tempfile::TempDir, AppState, PathBuf, PortalDestination) {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let library = base.join("library");
+    fs::create_dir(&library).unwrap();
+    let state = AppState::open(base.join("data"), None).unwrap();
+    let root = state.db.add_root(&library, &state.data_dir).unwrap();
+    let target = PortalDestination {
+        root_id: root.root_id,
+        rel_dir: String::new(),
+    };
+    (temp, state, library, target)
+}
+
+fn wav() -> Vec<u8> {
+    let mut out = b"RIFF".to_vec();
+    out.extend(16036u32.to_le_bytes());
+    out.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data");
+    out.extend(16000u32.to_le_bytes());
+    for t in 0..8000 {
+        out.extend((if t % 16 < 8 { 3000i16 } else { -3000i16 }).to_le_bytes());
+    }
+    out
+}
+
+fn stage(
+    state: &AppState,
+    target: PortalDestination,
+    cancel: &CancelToken,
+) -> Result<(String, PathBuf), IpcError> {
+    // Production closes the writer before the read-only Windows sharing lock is acquired.
+    let staged = tempfile::NamedTempFile::new_in(&state.data_dir).unwrap().into_temp_path();
+    fs::write(&staged, wav()).unwrap();
+    let page =
+        Url::parse("https://www.myinstants.com/instant/fixture/?private=token#detail").unwrap();
+    let (id, _, path) = file(
+        state,
+        &staged,
+        "NUL.wav",
+        &page,
+        target,
+        transport::Downloaded {
+            extension: ".wav",
+            media_type: MediaType::Audio,
+        },
+        cancel,
+    )?;
+    Ok((id, path))
+}
+
+#[test]
+fn filing_uses_selected_folder_does_not_overwrite_and_records_only_source() {
+    let (_temp, state, library, mut target) = fixture();
+    let dir = library.join("selected");
+    fs::create_dir(&dir).unwrap();
+    target.rel_dir = "selected".into();
+    let original = dir.join("media_NUL.wav");
+    fs::write(&original, b"original").unwrap();
+    let (id, path) = stage(&state, target, &CancelToken::new()).unwrap();
+    assert_ne!(path, original);
+    assert_eq!(path.parent(), Some(dir.as_path()));
+    assert_eq!(fs::read(original).unwrap(), b"original");
+    assert_eq!(fs::read(&path).unwrap(), wav());
+    let indexed = state.db.resolve_asset_path(&id, &state.data_dir).unwrap();
+    assert_eq!(indexed.card.asset_id, id);
+    let rights = state.db.get_asset_rights(&id).unwrap().unwrap();
+    assert_eq!(
+        rights.source_url,
+        "https://www.myinstants.com/instant/fixture/"
+    );
+    assert_eq!(rights.license_status, LicenseStatus::Unverified);
+    assert!(rights.author_name.is_empty() && rights.certificate_text.is_empty());
+    assert!(state.db.list_tags().unwrap().is_empty());
+}
+
+#[test]
+fn cancelled_or_missing_target_never_publishes() {
+    let (_temp, state, library, target) = fixture();
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    assert_eq!(
+        stage(&state, target.clone(), &cancel).unwrap_err().code,
+        "sniffer_stale"
+    );
+    for rel_dir in ["missing", "../outside", "NUL", "file:stream"] {
+        let mut target = target.clone();
+        target.rel_dir = rel_dir.into();
+        assert_eq!(
+            stage(&state, target, &CancelToken::new()).unwrap_err().code,
+            "sniffer_no_target"
+        );
+    }
+    assert_eq!(fs::read_dir(library).unwrap().count(), 0);
+}
+
+#[test]
+fn filename_removes_traversal_and_distinguishes_windows_device_names() {
+    for raw in [
+        "../evil.mp3",
+        "..\\evil.mp3",
+        "bad:*?|<>.png",
+        "   ",
+        "NUL.mp3",
+        "foo..bar.mp4",
+    ] {
+        let result = stem(raw);
+        assert!(name(&result).is_ok(), "{result}");
+        assert!(!result.contains(".."));
+    }
+    assert_eq!(stem("海浪.MP3"), "海浪");
+}
+
+#[test]
+fn archive_succeeds_even_when_probe_tools_are_absent() {
+    let (_temp, state, _library, target) = fixture();
+    let cancel = CancelToken::new();
+    let (id, path) = stage(&state, target, &cancel).unwrap();
+    let tools = MediaTools::discover_with_path(None, std::ffi::OsStr::new(""), &cancel);
+    let result = probe(
+        &path,
+        &id,
+        &state.data_dir,
+        MediaType::Audio,
+        "wav",
+        &tools,
+        &cancel,
+    );
+    // Audio stays eligible for a retry after the user installs the missing tools.
+    assert_eq!(result.thumb_status, ThumbStatus::Pending);
+    assert!(result.duration_ms.is_none() && result.thumb_rel_path.is_none());
+    assert_eq!(
+        state
+            .db
+            .resolve_asset_path(&id, &state.data_dir)
+            .unwrap()
+            .card
+            .asset_id,
+        id
+    );
+}
+
+#[test]
+fn admission_is_shared_and_releases_after_drop() {
+    let limits = Limits::default();
+    let reserved: Vec<_> = (0..32).map(|_| limits.admit().unwrap()).collect();
+    assert_eq!(limits.admit().unwrap_err().code, "sniffer_busy");
+    drop(reserved);
+    assert!(limits.admit().is_ok());
+}

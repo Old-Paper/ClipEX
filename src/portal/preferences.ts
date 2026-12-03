@@ -22,25 +22,61 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isCustomSite(site: unknown): site is PortalSite {
-  return isRecord(site) && typeof site.id === "string" && site.id.startsWith("custom-")
-    && typeof site.name === "string" && typeof site.url === "string";
+  return isRecord(site) && typeof site.id === "string" && /^custom-[a-zA-Z0-9_-]{1,57}$/.test(site.id)
+    && typeof site.name === "string" && site.name.trim().length > 0 && typeof site.url === "string";
+}
+
+export function bookmark(site: PortalSite): PortalSite | null {
+  try {
+    const url = new URL(site.url);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    url.search = "";
+    url.hash = "";
+    return { ...site, url: url.href };
+  } catch { return null; }
 }
 
 export function readCustomSites(): PortalSite[] {
   const sites = read("sites");
-  return Array.isArray(sites) ? sites.filter(isCustomSite).slice(0, MAX_CUSTOM_SITES) : [];
+  return Array.isArray(sites) ? sites.filter(isCustomSite).flatMap((site) => bookmark(site) ?? []).slice(0, MAX_CUSTOM_SITES) : [];
 }
 
-export const saveCustomSites = (sites: PortalSite[]) => save("sites", sites);
+export const saveCustomSites = (sites: PortalSite[]) => save("sites", sites.flatMap((site) => bookmark(site) ?? []));
 
-export function readOpenTabs(): string[] {
-  const tabs = read("open-tabs");
-  if (!Array.isArray(tabs)) return ["pixabay"];
-  return [...new Set(tabs.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))]
-    .slice(0, MAX_CUSTOM_SITES + 7);
+function siteIds(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))]
+    .slice(0, MAX_CUSTOM_SITES + 9);
 }
 
-export const saveOpenTabs = (ids: string[]) => save("open-tabs", ids);
+export function readSitesOrder(): string[] {
+  const order = read("site-order");
+  return siteIds(order ?? read("open-tabs"));
+}
+
+export const saveSitesOrder = (ids: string[]) => save("site-order", ids);
+export const readHiddenSites = () => siteIds(read("hidden-sites"));
+export const saveHiddenSites = (ids: string[]) => save("hidden-sites", ids);
+
+export function orderSites(catalog: PortalSite[], order: string[], hidden: string[]) {
+  const ranked = new Map(catalog.map((site) => [site.id, site]));
+  const ordered = [];
+  for (const id of order) {
+    const site = ranked.get(id);
+    if (site) ordered.push(site);
+    ranked.delete(id);
+  }
+  return [...ordered, ...ranked.values()].filter(({ id }) => !hidden.includes(id));
+}
+
+export function readDirectDefaults(): Record<string, string> {
+  const stored = read("direct-defaults");
+  if (!isRecord(stored)) return {};
+  return Object.fromEntries(Object.entries(stored).filter((pair): pair is [string, string] =>
+    typeof pair[1] === "string" && pair[1].length <= 4096));
+}
+
+export const saveDirectDefaults = (values: Record<string, string>) => save("direct-defaults", values);
 
 export const readMode = (): PortalMode => read("mode") === "silent" ? "silent" : "archive";
 export const saveMode = (mode: PortalMode) => save("mode", mode);

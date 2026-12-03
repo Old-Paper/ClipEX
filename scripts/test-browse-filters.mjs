@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { semanticSort } from '../src/ai/searchRules.mjs';
-import { BROWSE_PREFERENCES_KEY, DEFAULT_BROWSE_PREFERENCES, SORT_LABELS, formatFileSize,
+import { BROWSE_PREFERENCES_KEY, DEFAULT_BROWSE_PREFERENCES, SORT_LABELS,
   readBrowsePreferences, writeBrowsePreferences } from '../src/lib/browsePreferences.ts';
 import { BROWSE_FILTER_DEBOUNCE_MS, changeDurationUnit, countBrowseFilters, defaultBrowseFilters,
   durationToSeconds, serializeBrowseFilters, toggleChoice } from '../src/lib/browseFilters.ts';
@@ -69,12 +69,6 @@ test('duration unit switches preserve physical bounds and reject inverted or inv
   const invalid = { ...defaultBrowseFilters(), duration: { ...value, min: '91' } };
   assert.equal(serializeBrowseFilters(invalid).duration_max_secs, null);
   assert.equal(countBrowseFilters(invalid), 0);
-});
-
-test('unknown file size is not a zero-byte size', () => {
-  assert.equal(formatFileSize(null), '');
-  assert.equal(formatFileSize('0'), '0 字节');
-  assert.equal(formatFileSize('1536'), '1.5 千字节');
 });
 
 test('semantic matches default to relevance unless the user selected a sort', () => {

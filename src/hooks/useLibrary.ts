@@ -1,9 +1,9 @@
-﻿// 职责：协调挂载、库内路径、筛选和索引维护；委托作用域与独立查询。
+// 职责：协调挂载、库内路径、筛选和索引维护；委托作用域与独立查询。
 // 输入：活动库与文件夹操作、扫描进度、Rust IPC 返回。
 // 输出：三栏共享的活动范围、全量挂载列表和库操作回调。
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addRoot, backfillMissingColors, errorText, healthCheck, importDroppedPaths, listRoots,
+import { addRoot, backfillMissingColors, errorText, healthCheck, listRoots,
   pickRootFolder, removeRoot, runtimePaths, scanRoot } from "../api/ipc";
 import { notify, notifyQueued } from "../lib/notice";
 import { useMcpBatches } from "../mcp/useMcpBatches";
@@ -12,6 +12,7 @@ import { clearPathCache } from "../preview/pathCache";
 import type { FolderNode } from "../types/generated/FolderNode";
 import type { HealthStatus } from "../types/generated/HealthStatus";
 import type { ScanSummary } from "../types/generated/ScanSummary";
+import { useFileImport } from "./useFileImport";
 import { useLibraryFilters } from "./useLibraryFilters";
 import { useUndoRedo } from './useUndoRedo';
 import { useWorkspaceQueries } from "./useWorkspaceQueries";
@@ -54,8 +55,11 @@ export function useLibrary() {
   const [reloadToken, setReloadToken] = useState(0);
   const [portalRevision, setPortalRevision] = useState(0);
   const [portalBrowseRevision, setPortalBrowseRevision] = useState(0);
+  const [indexRevision, setIndexRevision] = useState(0);
   const scanBusy = useRef(false);
-  const [changingRoots, setChangingRoots] = useState(false);
+  const [rootAction, setRootAction] = useState<string | null>(null);
+  const changingRoots = rootAction !== null;
+  const foregroundLock = scanning ? "正在登记素材路径" : backfillingColors ? "正在补提主色" : rootAction;
   const rootBusy = useRef(false);
   const rootRequest = useRef(0);
 
@@ -108,6 +112,12 @@ export function useLibrary() {
     await Promise.all([refreshFolders(), refreshTags()]);
     setReloadToken((token) => token + 1);
   }, [refreshFolders, refreshTags]);
+  const refreshIndexed = useCallback(() => {
+    clearPathCache();
+    setIndexRevision((revision) => revision + 1);
+    void refreshFolders();
+    void refreshTags();
+  }, [refreshFolders, refreshTags]);
   const refreshPortalArchive = useCallback(async (root: string) => {
     clearPathCache();
     const { activeRootId, crossSearch } = readScope();
@@ -142,7 +152,6 @@ export function useLibrary() {
     const ids = target ? [target] : readRoots().map((r) => r.root_id);
     if (!ids.length) return;
     scanBusy.current = true;
-    cancelHover();
     if (force) notify("正在强制全量重新扫描…");
     try {
       for (const id of ids) {
@@ -152,7 +161,7 @@ export function useLibrary() {
         try {
           const summary = await scanRoot(id, force);
           result = { summary, error: null, forced: force, elapsedMs: performance.now() - started };
-          clearPathCache();
+          refreshIndexed();
         } catch (e) {
           result = { summary: null, error: errorText(e), forced: force, elapsedMs: performance.now() - started };
           if (reportFailure) notify(`扫描失败：${result.error}`, "error");
@@ -161,27 +170,28 @@ export function useLibrary() {
         setLastScanRootId(id);
       }
     } finally {
-      try { await refreshLibrary(); }
-      finally { scanBusy.current = false; setScanning(null); }
+      scanBusy.current = false;
+      setScanning(null);
     }
-  }, [readRoots, refreshLibrary]);
+  }, [readRoots, refreshIndexed]);
 
   const scan = (target: string | null, force: boolean) => {
     if (!rootBusy.current) return runScan(target, force);
   };
 
-  const withRootLock = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+  const withRootLock = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T> => {
     if (rootBusy.current || scanBusy.current || backfillBusy.current) {
-      throw new Error("正在处理素材，请稍后再试。");
+      const reason = scanBusy.current ? "正在登记素材路径" : backfillBusy.current ? "正在补提主色" : "已有挂载、卸载或导入操作";
+      throw new Error(`${reason}，请待当前操作结束后再试。`);
     }
     rootBusy.current = true;
-    setChangingRoots(true);
+    setRootAction(label);
     try { return await action(); }
-    finally { rootBusy.current = false; setChangingRoots(false); }
+    finally { rootBusy.current = false; setRootAction(null); }
   }, []);
 
   const changeRoots = useCallback(async (label: string, action: () => Promise<void>) => {
-    try { await withRootLock(action); }
+    try { await withRootLock(`正在${label}`, action); }
     catch (e) { notify(`${label}失败：${errorText(e)}`, "error"); }
   }, [withRootLock]);
 
@@ -201,7 +211,7 @@ export function useLibrary() {
     await runScan(info.root_id, false);
   }), [changeRoots, mountRoot, runScan]);
 
-  const mountForOnboarding = useCallback((path: string) => withRootLock(async () => {
+  const mountForOnboarding = useCallback((path: string) => withRootLock("正在挂载", async () => {
     return (await mountRoot(path)).root_id;
   }), [mountRoot, withRootLock]);
 
@@ -219,26 +229,7 @@ export function useLibrary() {
     notify("已卸载素材库，本地文件未删除。");
   }), [changeRoots, readRoots, replaceRoots, refreshLibrary]);
 
-  const importDrop = useCallback((paths: string[], target: {
-    absolutePath: string;
-    rootId: string;
-    folderPath: string | null;
-  } | null) => changeRoots("导入", async () => {
-    cancelHover();
-    const { scopeEpoch: startEpoch } = readScope();
-    const result = await importDroppedPaths(paths, target?.absolutePath ?? null);
-    await refreshRoots(result.mounted_root_ids[0]);
-    if (result.copied && target && readScope().scopeEpoch === startEpoch) selectFolder(target.rootId, target.folderPath);
-    await refreshLibrary();
-    const summary = [
-      result.copied && `已导入 ${result.copied} 个文件`,
-      result.mounted && `已挂载 ${result.mounted} 个目录`,
-      result.skipped && `已跳过 ${result.skipped} 项`,
-    ].filter(Boolean).join("，") || "没有新增素材";
-    const detail = result.warnings[0];
-    notify(detail ? `${summary}；${detail}${result.warnings.length > 1 ? `（共 ${result.warnings.length} 条提示）` : ""}` : summary,
-      detail ? "error" : "info");
-  }), [changeRoots, readScope, refreshLibrary, refreshRoots, selectFolder]);
+  const imports = useFileImport({ folderRelPath, readScope, readRoots, changeRoots, refreshRoots, refreshIndexed });
 
   function clearSearch() {
     setCrossSearch(false);
@@ -259,13 +250,13 @@ export function useLibrary() {
     ...filters, clearSearch, setSearchDraft,
     health, healthError, thumbsRoot, roots, rootsLoaded, rootsReady, folders, rootId, scopeEpoch, readScope,
     activeRoot: roots.find((root) => root.root_id === rootId) ?? null,
-    crossSearch, setCrossSearch, activateRoot, detachRoot, changingRoots,
+    crossSearch, setCrossSearch, activateRoot, detachRoot, changingRoots, foregroundLock,
     folderRelPath, selectFolder, includeSubfolders, setIncludeSubfolders,
     tags, refreshTags, backfillColors, backfillingColors,
     hasFilters: filters.hasContentFilters || crossSearch || folderRelPath !== null,
     clearFilters, scanning, feedback, lastScanRootId, reloadToken, scan, addFolder,
-    refreshFolders, refreshLibrary, refreshPortalArchive, portalRevision, portalBrowseRevision,
-    importDrop, mcpBatches, history, mountForOnboarding, scanAfterOnboarding,
+    refreshFolders, refreshLibrary, refreshPortalArchive, portalRevision, portalBrowseRevision, indexRevision,
+    ...imports, mcpBatches, history, mountForOnboarding, scanAfterOnboarding,
   };
 }
 

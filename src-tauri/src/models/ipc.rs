@@ -73,8 +73,12 @@ pub struct ScanSummary {
 pub struct ImportDropResult {
     /// 实际复制成功的文件数（包括所拖目录中的文件）。
     pub copied: u32,
+    // 已在目标目录中的普通文件；本次只刷新索引，未复制文件。
+    pub in_place: u32,
     pub mounted: u32,
     pub mounted_root_ids: Vec<String>,
+    // 源被占用、本次未导入，须解除占用后重新选择；不计入 skipped。
+    pub locked_sources: u32,
     pub skipped: u32,
     /// 因冲突更名的顶层文件或目录数。
     pub renamed: u32,

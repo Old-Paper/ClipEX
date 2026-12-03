@@ -2,8 +2,8 @@
 // 输入：绝对本地路径、媒体类型及经启动验证的 FFmpeg 工具。
 // 输出：可用的元数据字段和视频封面 WebP，不写原件。
 use std::ffi::OsString;
+use std::fs::File;
 use std::path::Path;
-use std::time::Duration;
 
 use serde::Deserialize;
 
@@ -12,21 +12,21 @@ use crate::media::THUMB_MAX_EDGE_PX;
 use crate::models::{MediaType, ThumbStatus};
 
 use super::image_thumb::encode_video_frame;
-use super::process::{run, MediaTools};
-use super::ProbeResult;
+use super::process::{run_source, MediaTools, PROBE_TIMEOUT, RENDER_TIMEOUT};
+use super::{tool_output, BackgroundProbeError, ProbeResult};
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-const FRAME_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_BYTES: usize = 128 * 1024;
 const FRAME_BYTES: usize = 1024 * 1024;
 const MAX_FFMPEG_ALLOC: &str = "67108864";
 
 pub(super) fn thumbnail(
     path: &Path,
+    source: &File,
     kind: MediaType,
     tools: &MediaTools,
     result: &mut ProbeResult,
     cancel: &CancelToken,
+    retry: &mut Option<BackgroundProbeError>,
 ) -> Option<Vec<u8>> {
     let (format, _) = input_args(path)?;
     result.thumb_status = if tools.available() {
@@ -34,7 +34,7 @@ pub(super) fn thumbnail(
     } else {
         ThumbStatus::Pending
     };
-    let stream = read_stream(path, kind, tools, result, cancel)?;
+    let stream = read_stream(path, source, kind, tools, result, cancel, retry)?;
     result.width = stream.width.filter(|&width| width > 0);
     result.height = stream.height.filter(|&height| height > 0);
     result.video_codec = stream
@@ -60,9 +60,9 @@ pub(super) fn thumbnail(
         "-threads",
         "1",
     ]);
-    args.extend(common_input(format));
+    args.extend(fd_input(format));
     args.push("-i".into());
-    args.push(local_file_arg(path)?);
+    args.push("fd:".into());
     args.push("-map".into());
     args.push(format!("0:{stream_index}").into());
     let edge = THUMB_MAX_EDGE_PX;
@@ -88,21 +88,26 @@ pub(super) fn thumbnail(
         "image2pipe",
         "pipe:1",
     ]));
-    let stdout = run(ffmpeg, &args, FRAME_TIMEOUT, FRAME_BYTES, cancel)?;
+    let stdout = tool_output(
+        run_source(ffmpeg, &args, RENDER_TIMEOUT, FRAME_BYTES, cancel, source),
+        retry,
+    )?;
     encode_video_frame(&stdout, cancel)
 }
 
 pub(super) fn read_stream(
     path: &Path,
+    source: &File,
     kind: MediaType,
     tools: &MediaTools,
     result: &mut ProbeResult,
     cancel: &CancelToken,
+    retry: &mut Option<BackgroundProbeError>,
 ) -> Option<Stream> {
     let ffprobe = tools.ffprobe.as_ref()?;
-    let (_, input) = input_args(path)?;
+    let (format, _) = input_args(path)?;
     let mut args = argv(&["-v", "error", "-max_alloc", MAX_FFMPEG_ALLOC]);
-    args.extend(input);
+    args.extend(fd_input(format));
     args.extend(argv(&[
         "-select_streams",
         if kind == MediaType::Video {
@@ -116,8 +121,11 @@ pub(super) fn read_stream(
         "json",
         "-i",
     ]));
-    args.push(local_file_arg(path)?);
-    let stdout = run(ffprobe, &args, PROBE_TIMEOUT, PROBE_BYTES, cancel)?;
+    args.push("fd:".into());
+    let stdout = tool_output(
+        run_source(ffprobe, &args, PROBE_TIMEOUT, PROBE_BYTES, cancel, source),
+        retry,
+    )?;
     let metadata: Metadata = serde_json::from_slice(&stdout).ok()?;
     let stream = metadata.streams.into_iter().next()?;
     result.duration_ms = metadata
@@ -165,6 +173,12 @@ fn common_input(format: &str) -> Vec<OsString> {
     if format == "mov" {
         args.extend(argv(&["-enable_drefs", "0", "-use_absolute_path", "0"]));
     }
+    args
+}
+
+pub(super) fn fd_input(format: &str) -> Vec<OsString> {
+    let mut args = common_input(format);
+    args[1] = "fd".into();
     args
 }
 

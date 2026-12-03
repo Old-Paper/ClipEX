@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 const SHOW: &str = "show-clipex";
 const QUIT: &str = "quit-clipex";
+const PAUSE_MEDIA: &str = "pause-media-enrichment";
 const TRAY: &str = "clipex-tray";
 const MAIN: &str = "main";
 
@@ -25,13 +26,22 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, SHOW, "显示 ClipEX", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ClipEX · 资源守护中", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "完全退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &status, &quit])?;
+    let pause = MenuItem::with_id(app, PAUSE_MEDIA, "暂停后台媒体补齐", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &status, &pause, &quit])?;
     let mut builder = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .tooltip("ClipEX · 资源守护中")
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             SHOW => show_window(app),
+            PAUSE_MEDIA => {
+                let paused = app.state::<AppState>().enrichment.toggle_paused();
+                let _ = pause.set_text(if paused {
+                    "恢复后台媒体补齐"
+                } else {
+                    "暂停后台媒体补齐"
+                });
+            }
             QUIT => quit_app(app),
             _ => {}
         })
@@ -85,12 +95,14 @@ fn restore_window(app: &AppHandle) -> tauri::Result<()> {
         WebviewWindowBuilder::from_config(app, config)?.build()?
     };
     window.show()?;
+    app.state::<AppState>().enrichment.set_tray_paused(false);
     window.unminimize()?;
     window.set_focus()
 }
 
 fn stop(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
+        state.enrichment.stop();
         state.sync.stop();
         state.guard.stop();
     }
@@ -124,6 +136,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         .close_to_tray
     {
         quit_app(app);
+    } else {
+        app.state::<AppState>().enrichment.set_tray_paused(true);
     }
     // No prevent_close: tao destroys the window and the associated WebView controller.
 }

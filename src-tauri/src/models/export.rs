@@ -4,7 +4,7 @@
 use ts_rs::TS;
 
 use super::{
-    ai, ai_search, export_headers, mcp, portal, AppSettings, Asset, AssetCardPage, AssetCardQuery,
+    ai, ai_search, export_headers, mcp, portal_export, AppSettings, Asset, AssetCardPage, AssetCardQuery,
     AssetCardView, AssetDetail, AssetMediaSpecs, AssetPathInfo, AssetRights, DragOutcome,
     FolderMutationResult, FolderNode, GuardStatus, HealthStatus, ImportDropResult, IpcError,
     LabColor, Note, NoteSaveResult, RootInfo, RuntimePaths, SaveAssetRightsRequest, ScanSummary,
@@ -61,9 +61,10 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     ImportDropResult::export_all_to(out_dir)?;
     ai::export(out_dir)?;
     ai_search::export(out_dir)?;
-    portal::export(out_dir)?;
+    portal_export::export(out_dir)?;
     crate::update::UpdateCheckResult::export_all_to(out_dir)?;
     crate::media::live_events::MediaMetadataUpdate::export_all_to(out_dir)?;
+    crate::commands::media::MediaEnrichmentStatus::export_all_to(out_dir)?;
     export_headers::prepend(out_dir)?;
     Ok(())
 }

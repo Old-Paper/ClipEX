@@ -53,7 +53,7 @@ test("known error codes use Chinese text and keep validated codec context only",
     code: "video_source_missing", message: "原文件不存在或已被移动",
   });
   assert.deepEqual(videoPreviewError({ code: "video_source_damaged", message: privateMessage }), {
-    code: "video_source_damaged", message: "文件已损坏或为空（0 字节），无法预览",
+    code: "video_source_damaged", message: "文件已损坏或为空（0 B），无法预览",
   });
   assert.deepEqual(videoPreviewError(transcodeError), transcodeError);
   assert.equal(videoPreviewError({ ...transcodeError, message: "预览转码失败（编码：prores/yuv444p10le）" }).message,

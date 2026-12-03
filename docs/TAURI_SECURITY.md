@@ -51,6 +51,19 @@
 2. capability 不含任何 `dialog:*` 权限。WebView2 冒烟实测 `plugin:dialog|open` 被拒（`dialog.open not allowed`）。
 3. 选中路径仍须经 `add_root` 校验入库后，才由 `asset_scope::allow_root` 放行。
 
+### 为何不授予 `dialog:allow-message`（回收确认必须用应用内模态）
+
+`tauri-plugin-dialog` 2.8.4 的 `init()` 在 Windows 上通过 `builder.js_init_script(include_str!("init-iife.js"))` 注入脚本，**全局覆写 `window.confirm` 与 `window.alert`**：
+
+```js
+window.alert = function (e) { n("plugin:dialog|message", { message: e.toString() }) };
+window.confirm = async function (e) { return "Ok" === await n("plugin:dialog|message", { message: e.toString(), buttons: "OkCancel" }) };
+```
+
+即原生同步 `confirm()` 变成异步函数并改走 `plugin:dialog|message` IPC。本应用的 capability 不含任何 `dialog:*` 权限，该命令被 ACL 拒绝（`Command plugin:dialog|message not allowed by ACL`），返回的是 rejected Promise 而非 `false`，因此任何 `await window.confirm(...)` 的确认分支都永远不成立。2026-11-30 引入回收确认后，「移入回收站」在右键菜单、Delete 键与侧栏文件夹三处同时失效，直到 2026-12-03 改回应用内确认。
+
+因此：**不得使用 `window.confirm` / `window.alert` / `window.prompt`**。回收确认统一走 `src/lib/trashPrompt.ts` 的可等待存储与 `src/components/TrashConfirm.tsx` 的原生 `<dialog>` + `showModal()`；其他确认沿用 `TrashView`、`SyncTrashGuardModal`、`WorkspaceTabBar` 的同一 `<dialog>` 范式。授予 `dialog:allow-message` 只是把弹窗实现交给插件，既扩大了 IPC 面又不解决同步语义，故不采纳。
+
 ## 回环视频服务（STEP 11-A）
 
 - 仅 `main` 的 `begin_video_preview` / `cancel_video_preview` IPC 可签发或撤销会话。协商只接收 UUID、模式、时间及代数。后端从 SQLite 解析已挂载在线视频，复用根漂移、私有目录重叠和逐级重解析点校验；HTTP 不接收本地路径，读代理或启动转码前再次复核当前代数与源文件。
@@ -85,12 +98,13 @@
 
 ## 原生素材网（STEP 12-D）
 
-- 素材网的原生 WebView2 控制器托管在主窗口所属的专用 Win32 子 HWND 中，仅覆盖裁剪后的正文矩形；DOM 模态对话框开启时隐藏该子窗口。它不是 Tauri Webview，也不是主 DOM 的 iframe。它没有 Tauri 初始化脚本、协议、host object 或消息桥，不注册进 Tauri Webview 表；`portal-webview` 不在任何 capability 中。`portal_*` 命令只授予 `main`，命令层再核对窗口与视图的标签。事件只发给 `main`，不带暂存路径、证书原文或页面 cookies。
+- 浏览器 v2 为网页标签按需建立独立子宿主，用 Tauri `WebviewBuilder` 挂载 WebView2；起始页不建子视图。正文按主窗实测边界布局，设置面板等待隐藏确认、抽屉等待收窄确认。`portal_*` 命令只授予本地 `main` WebView，命令层另验调用身份；远端页没有主窗 capability。
 - 独立 Profile 为 `<app_local_data_dir>/portal_webview/`，加入资产协议拒绝清单；不共享主窗口 Profile 或 Drive OAuth，不修改 UA。普通站点入口要求 HTTPS；YouTube Audio Library 只能经固定 HTTPS 地址交给 ShellExecuteW，网页不能调用该通道。主窗口 CSP 无变更。
-- 页面元数据通过原生 `ExecuteScript` 单次读取 DOM/URL，不提供网页调用 Rust 的入口。元数据与下载文件名均不可信；预设主机、URL、许可链接、扩展名、文件名、证书字节数和唯一 ID 由后端复核。授权状态是归档建议，不代表站点的所有素材可商用。
+- 页面元数据通过原生 `ExecuteScript` 单次读取 DOM/URL，不提供通用网页 Rust IPC。元数据与下载文件名均不可信；预设主机、URL、许可链接、扩展名、文件名、证书字节数和唯一 ID 由后端复核。授权状态是归档建议，不代表站点的所有素材可商用。
+- 媒体探针使用原生 WebView2 消息，不开放 Tauri 的远程 capability。按标签、控制器代次与已提交文档核对令牌、挑战和页面轮次。宿主下行消息由当前控制器私钥签名；探针按序验签后才解释回执，不以 WebView2 消息的 `isTrusted` 标志鉴别宿主。保存仍须核销独立的原生输入。MyInstants 只允许同源 HTTPS 443 的 `/media/sounds/*.mp3`；Pinterest 快存须验证站点与媒体候选。下载逐跳解析并钉住经验证的公网地址；不能证明最终连接地址的上游代理不予使用。页面快存只接受当前前台子视图在文档握手后产生的短时、一次性原生输入；普通回环 Mock 不开放。候选版须经同哈希隔离点击验收才能发布。不会转发浏览器 Cookie 或凭据。
 - `DownloadStarting` 在浏览器创建目标文件前转向 `%TEMP%/clipex_portal_stage/<session>/<uuid>.part`。归档端依据已挂载的在线根和相对目录定位，使用钉住的目录句柄与防覆盖发布，落盘后才索引。Pixabay 证书只写入版权记录或暂存内存，不写入素材库目录。
-- 只有已有的隔离启动校验通过，且设置 `CLIPEX_PORTAL_SMOKE_URL` 时才允许指定 `http://127.0.0.1:<port>/…`；独立主/子 CDP 端口同样只用于该模式。测试使用临时应用数据、Profile 和挂载根，不访问站点实网或真实用户目录。
-- 生产的网络过滤是按域名与资源请求拦截，不是 DNS 或系统防火墙；站点改版或第三方 CSP 可能使语义样式失效，不影响独立的请求过滤。STEP 12-D-HOTFIX 将浏览器策略与 STEP 12-B 的版权校验分离：浏览器接受合法百分号编码和最长 16,384 字节的 HTTPS URL，广告/追踪域名仍拦截。归档仍不写入未通过版权校验的 URL，例如 FreePD 的编码空格曲目路径或超长页面 URL。
+- 只有已有的隔离启动校验通过，且设置 `CLIPEX_PORTAL_SMOKE_URL` 时才允许指定 `http://127.0.0.1:<port>/…`；双站点验也必须通过隔离模式校验：一次性标记、指定的两个 HTTPS 页面及合成媒体均来自本地固定响应，未知资源不转发，下载目的地限定为临时库的 Saved 目录。主/子 CDP 端口只用于隔离点验。测试使用临时应用数据、Profile 和挂载根，不访问站点实网或真实用户目录。
+- 普通网页首航前检查 WebView2 实际代理参数；HTTPS 隧道只接受通过整组公网地址校验的连接目标。该限制作用于受控子视图，不是系统防火墙；站点改版或第三方 CSP 可能使语义样式失效，不影响独立的请求过滤。STEP 12-D-HOTFIX 将浏览器策略与 STEP 12-B 的版权校验分离：浏览器 v2 接受合法百分号编码和最长 4,096 字节的 HTTPS URL，广告/追踪域名仍拦截。归档仍不写入未通过版权校验的 URL，例如 FreePD 的编码空格曲目路径或超长页面 URL。
 - 浏览器只向主窗口报告阶段、HRESULT / WebErrorStatus 和固定中文说明，不拼入浏览器错误文本、URL 或本地 Profile 路径。仅在已校验的隔离 Mock/CDP 会话下，临时数据目录中的 `portal-guard-active` 标记可模拟命中；普通启动不读取这个标记。
 
 ## 素材网归档与未分类整理（STEP 12-E）

@@ -1,12 +1,15 @@
-// 职责：解析并限制原生 WebView 探针送来的不可信媒体数据。
-// 输入：当前控制器令牌、原生消息来源与文本载荷。
-// 输出：已校验的页面报告或受限的 MyInstants 用户操作。
+// 职责：对原生 WebView 探针的不可信消息执行版本、范围和结构校验。
+// 输入：原生发送端、当前顶层地址、控制器令牌与文本载荷。
+// 输出：已规范化的握手、媒体观测、主资源选择或网页快速保存请求。
 use serde::Deserialize;
-use url::Url;
+use url::{Position, Url};
 
 use crate::{models::SnifferKind, portal::url_policy};
 
-#[derive(Deserialize)]
+pub(super) const MAX_MESSAGE_BYTES: usize = 192 * 1024;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Observation {
     pub key: String,
     pub name: String,
@@ -14,135 +17,138 @@ pub(super) struct Observation {
     pub label: String,
     pub candidates: Vec<String>,
     pub preview: Option<String>,
+    pub pin_id: Option<String>,
+    pub media_hash: Option<String>,
+    pub role: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Report {
-    Media { items: Vec<Observation> },
-    Quick { id: String, items: Vec<Observation> },
+    Hello,
+    Media(Vec<Observation>),
+    Primary(Option<String>),
+    Quick { id: String, item: Observation },
+}
+
+pub(super) struct Message {
+    pub doc: String,
+    pub nav_nonce: String,
+    pub epoch: Option<String>,
+    pub report: Report,
 }
 
 #[derive(Deserialize)]
-struct Envelope {
-    page: String,
-    #[serde(flatten)]
-    report: Report,
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    Hello,
+    Media,
+    Primary,
+    Quick,
 }
 
-fn url(raw: &str) -> Option<Url> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
+    v: u8,
+    tab_id: String,
+    doc_id: String,
+    nav_nonce: String,
+    page: String,
+    kind: Kind,
+    epoch: Option<String>,
+    request_id: Option<String>,
+    items: Option<Vec<Observation>>,
+    primary_key: Option<String>,
+    url: Option<String>,
+    title: Option<String>,
+}
+
+pub(super) fn network_url(raw: &str) -> Option<Url> {
     (raw.len() <= 4096)
         .then(|| url_policy::network_url(raw))
         .flatten()
 }
 
+pub(super) fn id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))
+}
+
+fn clean(raw: &str, max: usize) -> String {
+    raw.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
 impl Observation {
-    pub fn normalize(mut self) -> Option<Self> {
-        if self.key.is_empty() || self.key.len() > 4096 || self.key.chars().any(char::is_control) {
+    fn normalize(mut self) -> Option<Self> {
+        if !id(&self.key)
+            || [&self.pin_id, &self.media_hash, &self.role]
+                .into_iter()
+                .flatten()
+                .any(|raw| !id(raw))
+            || !(1..=6).contains(&self.candidates.len())
+            || self.candidates.iter().any(|raw| network_url(raw).is_none())
+            || self.preview.as_deref().is_some_and(|raw| network_url(raw).is_none())
+        {
             return None;
         }
-        if self.candidates.is_empty() || self.candidates.len() > 6 {
-            return None;
+        self.name = clean(&self.name, 180);
+        self.label = clean(&self.label, 24);
+        let mut unique = Vec::with_capacity(self.candidates.len());
+        for candidate in self.candidates {
+            if !unique.contains(&candidate) {
+                unique.push(candidate);
+            }
         }
-        self.name = self
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(180)
-            .collect();
-        self.label = self
-            .label
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(24)
-            .collect();
-        self.candidates.retain(|raw| url(raw).is_some());
-        self.preview = self.preview.filter(|raw| url(raw).is_some());
-        (!self.candidates.is_empty()).then_some(self)
+        self.candidates = unique;
+        Some(self)
     }
 }
 
-fn quick_ok(source: &Url, id: &str, items: &[Observation]) -> bool {
-    source.scheme() == "https"
-        && source.port_or_known_default() == Some(443)
-        && matches!(
-            source.host_str(),
-            Some("www.myinstants.com" | "myinstants.com")
-        )
-        && !id.is_empty()
-        && id.len() <= 64
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        && matches!(items, [item] if item.kind == SnifferKind::Audio &&
-            matches!(item.candidates.as_slice(), [raw] if url(raw).is_some_and(|target|
-                target.origin() == source.origin() && target.path().starts_with("/media/sounds/")
-                && target.path().to_ascii_lowercase().ends_with(".mp3"))))
+pub(super) fn same_document(left: &Url, right: &Url) -> bool {
+    left[..Position::AfterQuery] == right[..Position::AfterQuery]
 }
 
-pub(super) fn decode(token: &str, text: &str, origin: &Url, current: &Url) -> Option<Report> {
-    if text.len() > 192 * 1024 || origin != current {
+pub(super) fn decode(token: &str, tab: &str, text: &str, sender: &Url, page: &Url) -> Option<Message> {
+    if text.len() > MAX_MESSAGE_BYTES || !same_document(sender, page) {
         return None;
     }
     let (prefix, body) = text.split_once('\n')?;
     if prefix != token {
         return None;
     }
-    let envelope: Envelope = serde_json::from_str(body).ok()?;
-    if url(&envelope.page).as_ref() != Some(current) {
+    let wire: Wire = serde_json::from_str(body).ok()?;
+    if wire.v != 2
+        || wire.tab_id != tab
+        || !id(&wire.doc_id)
+        || !id(&wire.nav_nonce)
+        || !network_url(&wire.page).is_some_and(|claimed| same_document(&claimed, page))
+        || wire.epoch.as_deref().is_some_and(|epoch| !id(epoch))
+        || wire.primary_key.as_deref().is_some_and(|key| !id(key))
+    {
         return None;
     }
-    match &envelope.report {
-        Report::Media { items } if items.len() <= 16 => Some(envelope.report),
-        Report::Quick { id, items } if quick_ok(current, id, items) => Some(envelope.report),
-        _ => None,
+    let keys = (wire.items, wire.primary_key, wire.request_id, wire.url, wire.title);
+    let report = match (wire.kind, keys) {
+        (Kind::Hello, (None, None, None, None, None)) if wire.epoch.is_none() => Report::Hello,
+        (Kind::Media, (Some(items), None, None, None, None)) if items.len() <= 16 => {
+            Report::Media(items.into_iter().filter_map(Observation::normalize).collect())
+        }
+        (Kind::Primary, (None, key, None, None, None)) => Report::Primary(key),
+        (Kind::Quick, (Some(mut items), None, Some(id), Some(raw), Some(title)))
+            if items.len() == 1 && self::id(&id) =>
+        {
+            let item = items.pop()?.normalize()?;
+            if item.candidates.first()? != &raw || item.name != title {
+                return None;
+            }
+            Report::Quick { id, item }
+        }
+        _ => return None,
+    };
+    if !matches!(report, Report::Hello) && wire.epoch.is_none() {
+        return None;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn report_checks_token_source_and_current_page() {
-        let page = Url::parse("https://example.org/home").unwrap();
-        let other = page.join("/new").unwrap();
-        let body = format!("token\n{{\"page\":\"{page}\",\"kind\":\"media\",\"items\":[]}}");
-        assert!(decode("token", &body, &page, &page).is_some());
-        assert!(decode("bad", &body, &page, &page).is_none());
-        assert!(decode("token", &body, &page, &other).is_none());
-        assert!(decode("token", &body, &other, &other).is_none());
-    }
-
-    #[test]
-    fn only_myinstants_origin_mp3_can_trigger_quick_download() {
-        let fixture = |raw: &str| Observation {
-            key: "sample".into(),
-            name: "sample".into(),
-            kind: SnifferKind::Audio,
-            label: "MP3".into(),
-            candidates: vec![raw.into()],
-            preview: None,
-        };
-        let page = Url::parse("https://www.myinstants.com/en/instant/example/").unwrap();
-        let media = "https://www.myinstants.com/media/sounds/sample.mp3";
-        assert!(quick_ok(&page, "button-1", &[fixture(media)]));
-        assert!(!quick_ok(
-            &page,
-            "button-1",
-            &[fixture("https://other.org/media/sounds/sample.mp3")]
-        ));
-        assert!(!quick_ok(
-            &page,
-            "button-1",
-            &[fixture(
-                "https://www.myinstants.com:9000/media/sounds/sample.mp3"
-            )]
-        ));
-        assert!(!quick_ok(
-            &Url::parse("https://other.org/").unwrap(),
-            "button-1",
-            &[fixture(media)]
-        ));
-    }
+    Some(Message { doc: wire.doc_id, nav_nonce: wire.nav_nonce, epoch: wire.epoch, report })
 }

@@ -134,14 +134,12 @@ mod tests {
 
     #[test]
     fn diagnoses_raw_codes_without_local_paths() {
-        let err = windows::core::Error::new(
-            windows::core::HRESULT(0x8007_0005u32 as i32),
-            r"C:\Users\测试\portal_webview",
-        );
+        let fixture = r"X:\SyntheticDiagnostics\虚构目录\portal_webview";
+        let err = windows::core::Error::new(windows::core::HRESULT(0x8007_0005u32 as i32), fixture);
         let denied = hresult("controller_create", err);
         assert_eq!(denied.stage, "controller_create");
         assert_eq!(denied.code, "0x80070005");
-        assert!(!format!("{denied:?}").contains(r"C:\Users"));
+        assert!(!format!("{denied:?}").contains("SyntheticDiagnostics"));
         assert_eq!(
             io("profile_create", std::io::Error::from_raw_os_error(3)).code,
             "0x80070003"

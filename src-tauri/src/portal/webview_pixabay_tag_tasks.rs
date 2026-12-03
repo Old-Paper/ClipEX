@@ -2,7 +2,6 @@
 // 输入：原生下载句柄、实时快照、或已成功匹配的证书详情 URL。
 // 输出：既有归档状态更新；文档变更、取消或超时均静默放弃。
 use std::{
-    cell::RefCell,
     collections::VecDeque,
     sync::Arc,
     time::{Duration, Instant},
@@ -13,7 +12,11 @@ use url::Url;
 use uuid::Uuid;
 use webview2_com::{ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2};
 
-use super::{read_text, script, Attempt, Context};
+use super::{
+    script,
+    tab_state::{active_view, live, Document, DOCUMENT},
+    Attempt, Context,
+};
 use crate::{
     portal::{
         self, lifecycle,
@@ -24,33 +27,22 @@ use crate::{
     state::AppState,
 };
 
-struct Document {
-    ctx: Context,
-    source: Url,
-    view: ICoreWebView2,
-    downloads: VecDeque<Arc<PixabayDownload>>,
-    requested: std::collections::HashSet<String>,
-}
-
-thread_local! {
-    static DOCUMENT: RefCell<Option<Document>> = const { RefCell::new(None) };
-}
-
 pub(super) fn remember(ctx: &Context, view: &ICoreWebView2, attempt: &Attempt) {
-    DOCUMENT.with_borrow_mut(|slot| {
-        if !slot
-            .as_ref()
-            .is_some_and(|doc| doc.ctx.generation == ctx.generation && doc.source == attempt.source)
-        {
-            *slot = Some(Document {
-                ctx: ctx.clone(),
-                source: attempt.source.clone(),
-                view: view.clone(),
-                downloads: VecDeque::new(),
-                requested: Default::default(),
-            });
+    let Some(seq) = lifecycle::document_seq(ctx.generation) else {
+        return;
+    };
+    DOCUMENT.with_borrow_mut(|docs| {
+        let doc = docs.entry(ctx.generation).or_insert_with(|| Document {
+            ctx: ctx.clone(),
+            seq,
+            source: attempt.source.clone(),
+            view: view.clone(),
+            downloads: VecDeque::new(),
+            requested: Default::default(),
+        });
+        if doc.source != attempt.source {
+            return;
         }
-        let doc = slot.as_mut().unwrap();
         if doc.downloads.len() == 32 {
             doc.downloads.pop_front();
         }
@@ -59,21 +51,7 @@ pub(super) fn remember(ctx: &Context, view: &ICoreWebView2, attempt: &Attempt) {
 }
 
 pub(super) fn reset(generation: u64) {
-    DOCUMENT.with_borrow_mut(|slot| {
-        if slot
-            .as_ref()
-            .is_some_and(|doc| doc.ctx.generation == generation)
-        {
-            *slot = None;
-        }
-    });
-}
-
-fn live(doc: &Document) -> bool {
-    let source = lifecycle::download_source(doc.ctx.generation).map(|(_, url)| url);
-    source.as_deref() == Some(doc.source.as_str())
-        && read_text(|raw| unsafe { doc.view.Source(raw) })
-            .is_ok_and(|url| url == doc.source.as_str())
+    DOCUMENT.with_borrow_mut(|docs| docs.remove(&generation));
 }
 
 pub(super) fn snapshot(ctx: &Context, attempt: &Attempt, json: &str, modal_url: &str) {
@@ -101,13 +79,14 @@ pub(super) fn snapshot(ctx: &Context, attempt: &Attempt, json: &str, modal_url: 
 
 pub(in crate::portal) fn certificate(
     app: &AppHandle,
+    (generation, seq): (u64, u64),
     (page, id, detail): (String, String, String),
 ) {
     let _ = app.run_on_main_thread(move || {
         let current = DOCUMENT.with_borrow(|slot| {
             let doc = slot
-                .as_ref()
-                .filter(|doc| doc.source.as_str() == page && live(doc))?;
+                .get(&generation)
+                .filter(|doc| doc.seq == seq && doc.source.as_str() == page && live(doc))?;
             let mut matches = doc.downloads.iter().filter(|media| media.source_id() == id);
             let media = matches.next().filter(|_| matches.next().is_none())?.clone();
             Some((doc.ctx.clone(), doc.source.clone(), media))
@@ -162,7 +141,7 @@ fn submit(
 
 fn start(ctx: Context, page: Url, media: Arc<PixabayDownload>, url: Url) {
     let view = DOCUMENT.with_borrow_mut(|slot| {
-        let doc = slot.as_mut().filter(|doc| {
+        let doc = slot.get_mut(&ctx.generation).filter(|doc| {
             doc.ctx.generation == ctx.generation && doc.source == page && live(doc)
         })?;
         // Also deduplicate repeated downloads of the same asset in this document.
@@ -191,18 +170,6 @@ fn start(ctx: Context, page: Url, media: Arc<PixabayDownload>, url: Url) {
             Instant::now() + Duration::from_secs(5),
         );
     }
-}
-
-fn active_view(ctx: &Context, page: &Url, media: &Arc<PixabayDownload>) -> Option<ICoreWebView2> {
-    DOCUMENT.with_borrow(|slot| {
-        let doc = slot.as_ref().filter(|doc| {
-            doc.ctx.generation == ctx.generation
-                && doc.source == *page
-                && doc.downloads.iter().any(|item| Arc::ptr_eq(item, media))
-                && live(doc)
-        })?;
-        Some(doc.view.clone())
-    })
 }
 
 fn poll(ctx: Context, page: Url, media: Arc<PixabayDownload>, key: String, deadline: Instant) {

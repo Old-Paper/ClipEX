@@ -2,7 +2,7 @@
 // 输入：素材库、缩略图尺寸、检查器、资源守护与同步状态。
 // 输出：挂载、扫描、缩放、折叠与打开设置的回调；不直接调用 IPC。
 import {
-  FolderPlus, Inbox, Layers3, Loader2, PanelRightClose, PanelRightOpen, RefreshCw, Search, Settings, X,
+  FileInput, FolderPlus, Inbox, Layers3, Loader2, PanelRightClose, PanelRightOpen, RefreshCw, Search, Settings, X,
 } from "lucide-react";
 import type { MouseEventHandler, ReactNode } from "react";
 import { AiQueueBadge } from "../ai/AiQueueBadge";
@@ -42,7 +42,7 @@ interface Props {
 }
 
 export function Toolbar({ lib, semanticSearch, browsePreferences, onBrowsePreferences, thumbSize, onThumbSize, inspectorOpen, onToggleInspector, inbox, guard, sync, syncError, syncProgress, onOpenSettings, onOpenAiSettings, onOpenSync }: Props) {
-  const busy = lib.scanning !== null || lib.changingRoots || lib.backfillingColors;
+  const busy = lib.scanning !== null || lib.changingRoots || lib.backfillingColors || !!lib.foregroundLock;
   const noRoots = lib.roots.length === 0;
   const inspectorLabel = inspectorOpen ? "收起检查器" : "展开检查器";
 
@@ -55,15 +55,20 @@ export function Toolbar({ lib, semanticSearch, browsePreferences, onBrowsePrefer
         <ToolButton
           disabled={busy}
           onClick={() => void lib.addFolder()}
-          title="添加文件夹"
+          title={lib.foregroundLock ?? "添加文件夹"} label="添加文件夹"
         >
           <FolderPlus size={14} />
+        </ToolButton>
+        <ToolButton disabled={busy || noRoots || lib.crossSearch || !lib.activeRoot}
+          title={lib.foregroundLock ?? (!lib.activeRoot || lib.crossSearch ? "先打开目标库或目录" : "选择本机文件导入当前目录（可多选）")}
+          label="导入文件" testId="import-files" onClick={() => void lib.importFiles()}>
+          <FileInput size={14} />
         </ToolButton>
         <span className="mx-1 h-4 w-px bg-white/[0.08]" aria-hidden="true" />
         <ToolButton
           disabled={busy || noRoots}
           onClick={(event) => void lib.scan(lib.rootId, event.ctrlKey)}
-          title="重新扫描（按住 Ctrl 点击强制全量重扫）"
+          title={lib.foregroundLock ?? "重新扫描（按住 Ctrl 点击强制全量重扫）"}
           label="重新扫描"
           testId="rescan"
         >

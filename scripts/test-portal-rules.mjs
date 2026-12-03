@@ -44,8 +44,9 @@ const presets = [
   ['unsplash', 'https://unsplash.com/', 'photos/winter-mountains-9ApMlYVCEVM', '9ApMlYVCEVM'],
   ['openverse', 'https://openverse.org/', 'audio/3ad3d638-837e-4c87-aae8-17d9052282af', '3ad3d638-837e-4c87-aae8-17d9052282af'],
 ];
-const legalUrls = ['https://example.com/path', 'https://example.com:8443/sounds'];
+const legalUrls = ['https://example.com/path', 'https://example.com/sounds'];
 const illegalUrls = [
+  'https://example.com:8443/sounds',
   'http://example.test/', 'file:///C:/test', 'javascript:alert(1)', 'https://',
   'https://user:pass@example.test/', 'https://example.test/%2e%2e/a',
 ];

@@ -1,126 +1,164 @@
-// 职责：识别 MyInstants 音效并为每张卡片增加一键保存按钮。
-// 输入：同源 MP3 地址、卡片 DOM、可信用户点击与原生保存状态。
-// 输出：音效候选及单条快速保存消息；不触发页面原有播放操作。
-function myinstantsAdapter(asUrl, add, quick) {
+// 职责：识别 MyInstants 卡片音效与详情原站下载链接。
+// 输入：同源 MP3、动态卡片及受握手和真实输入约束的保存通道。
+// 输出：每卡一个独立按钮、原位中文结果及详情主素材。
+function myinstantsAdapter(asUrl, add, feedback, primary, route) {
   const origin = location.origin;
-  const allowed = location.protocol === 'https:' && !location.port &&
-    ['myinstants.com', 'www.myinstants.com'].includes(location.hostname);
-  if (!allowed) return null;
+  if (location.protocol !== 'https:' || location.port ||
+      !['myinstants.com', 'www.myinstants.com'].includes(location.hostname)) return null;
 
-  const controls = new WeakMap();
-  const links = new WeakMap();
   const cards = new WeakMap();
-  const pending = new Map();
+  const controls = new WeakMap();
+  const mounts = new Set();
   const own = WeakMap.prototype.get.bind(controls);
-  const targetOf = Object.getOwnPropertyDescriptor(Event.prototype, 'target').get;
-  const target = Function.prototype.call.bind(targetOf);
-  const prevent = Function.prototype.call.bind(Event.prototype.preventDefault);
-  const stop = Function.prototype.call.bind(Event.prototype.stopImmediatePropagation);
-  let serial = 0;
-  let generation = 0;
-  const captions = { idle: '↓ 保存', downloading: '下载中…', saved: '已保存', failed: '保存失败，重试' };
-  const cardSelector = '.instant, .instant-card, [data-instant-id], #instant-page';
-  const mediaSelector = '[onclick], a[href], audio[src], source[src]';
-  const sourcePath = /^\/media\/sounds\/[^/\\]+\.mp3$/i;
+  const call = Function.prototype.call;
+  const path = call.bind(Event.prototype.composedPath);
+  const prevent = call.bind(Event.prototype.preventDefault);
+  const stop = call.bind(Event.prototype.stopImmediatePropagation);
+  const listen = call.bind(EventTarget.prototype.addEventListener);
+  const closest = call.bind(Element.prototype.closest);
+  const matches = call.bind(Element.prototype.matches);
+  const attr = call.bind(Element.prototype.getAttribute);
+  const shadowOf = call.bind(Element.prototype.attachShadow);
+  const create = document.createElement.bind(document);
+  const cardSelector = '.instant, .instant-card, [data-instant-id]';
+  const detailSelector = '#instant-page, #content';
+  const playSelector = '.small-button, #instant-page-button-element';
+  const sourceSelector = `${playSelector}, [onclick], a[href], audio[src], source[src]`;
+  const playCall = /(?:^|[;\s])(?:return\s+)?(?:window\.)?play\s*\(\s*(?:'((?:\\['"]|[^'\\]){1,2048})'|"((?:\\['"]|[^"\\]){1,2048})")\s*[,)]/;
+  const captions = { idle: '↓ 保存', downloading: '下载中…', saved: '✓ 已保存', failed: '保存失败，重试' };
+  let detailRecord;
 
   function mp3(raw) {
+    if (typeof raw !== 'string' || /[\u0000-\u001f\u007f\\]/.test(raw) || /%(?:0[0-9a-f]|1[0-9a-f]|7f|2e|25|2f|5c)/i.test(raw.split(/[?#]/, 1)[0])) return null;
+    if (/(?:^|\/)\.{1,2}(?:\/|$)/.test(raw.split(/[?#]/, 1)[0])) return null;
     const url = asUrl(raw);
-    if (url?.origin !== origin || !sourcePath.test(url.pathname) || /%(?:2f|5c|00)/i.test(url.pathname)) return null;
-    return `${url.origin}${url.pathname}`;
+    return url?.origin === origin && /^\/media\/sounds\/[^/\\]+\.mp3$/i.test(url.pathname) ? url.href : null;
   }
 
   function sound(node) {
-    const inline = node.getAttribute('onclick');
-    const match = inline?.match(/(?:^|[;\s])(?:return\s+)?(?:window\.)?play\s*\(\s*(['"])([^'"]{1,2048})\1/);
-    if (match) return mp3(match[2]);
-    return mp3(node.getAttribute(node.tagName === 'A' ? 'href' : 'src'));
+    if (matches(node, playSelector)) {
+      const declared = mp3(attr(node, 'data-url'));
+      if (declared) return declared;
+    }
+    for (const name of ['onclick', 'onmousedown']) {
+      if (name === 'onmousedown' && !matches(node, playSelector)) break;
+      const found = attr(node, name)?.match(playCall);
+      if (found) {
+        const url = mp3((found[1] ?? found[2]).replace(/\\(['"])/g, '$1'));
+        if (url) return url;
+      }
+    }
+    return mp3(attr(node, node.tagName === 'A' ? 'href' : 'src'));
   }
 
-  function show(record, state) {
+  function show(record, state, message = '') {
     record.state = state;
-    if (record.nativeLink) return;
     record.button.textContent = captions[state];
-    record.button.disabled = state === 'downloading' || state === 'saved';
+    record.button.disabled = !feedback.enabled() || state === 'downloading' || state === 'saved';
+    record.status.textContent = state === 'failed'
+      ? message || '未能保存音效，请检查素材网与入库目录后重试。'
+      : '';
+  }
+
+  function resolve(node) {
+    if (!matches(node, sourceSelector)) return null;
+    const actions = closest(node, '#instant-page-extra-buttons-container');
+    const detail = (node.id === 'instant-page-button-element' || actions) && closest(node, detailSelector);
+    const card = detail ? null : closest(node, cardSelector);
+    if (!detail && !card) return null;
+    const mount = (detail && (actions || detail.querySelector('#instant-page-extra-buttons-container'))) || detail || card;
+    const original = detail ? mount.querySelector('a[download]') : null;
+    const detailPlay = detail && detail.querySelector('#instant-page-button-element');
+    if (detail && node !== detailPlay && node !== original) return null;
+    const official = mp3(original && attr(original, 'href'));
+    const url = detail ? official || detailPlay && sound(detailPlay) : sound(node);
+    if (!url) return null;
+    const heading = detail ? detail.querySelector('#instant-page-title') : card.querySelector('.instant-link, .instant-title, h1, h2');
+    const title = (heading?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 150);
+    const stem = title.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').replace(/\.{2,}/g, '.')
+      .replace(/\.mp3$/i, '').replace(/^[. ]+|[. ]+$/g, '');
+    const item = add(url, 'audio', title, undefined, stem ? `${stem}.mp3` : undefined, true);
+    if (!item) return null;
+    if (detail) primary(item);
+    if (detail && !official) return null; // 试听可作主项，保存按钮须等原站下载链接。
+    return { scope: detail || card, mount, item, source: node, original, detail };
+  }
+
+  function remove(record) {
+    mounts.delete(record);
+    cards.delete(record.scope);
+    controls.delete(record.button);
+    record.host.remove();
+    if (detailRecord === record) { detailRecord = null; primary(null); }
+  }
+
+  function prune() {
+    for (const record of mounts) if (!record.scope.isConnected || !record.host.isConnected) remove(record);
+    if (detailRecord && !detailRecord.source.isConnected) {
+      const next = detailRecord.scope.querySelector('#instant-page-button-element');
+      if (next) dom(next);
+      else remove(detailRecord);
+    }
   }
 
   function dom(node) {
-    if (!node.matches(mediaSelector)) return;
-    const url = sound(node);
-    if (!url) return;
-    const card = node.closest(cardSelector);
-    const heading = card?.querySelector('.instant-link, .instant-title, h1, h2') ?? document.querySelector('main h1, article h1');
-    const text = heading?.textContent || '';
-    const title = text.trim().slice(0, 150);
-    const stem = title.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').replace(/\.{2,}/g, '.').replace(/\.mp3$/i, '').replace(/^[. ]+|[. ]+$/g, '');
-    const item = add(url, 'audio', title, undefined, stem ? `${stem}.mp3` : undefined);
-    if (!item) return;
-    if (node.tagName === 'A' && mp3(node.getAttribute('href')) === url) links.set(node, { item, generation, url });
-    const box = card || (node.tagName === 'SOURCE' ? node.parentElement?.parentElement : node.parentElement);
-    if (!box) return;
-    const previous = cards.get(box);
-    if (previous?.button.isConnected && previous.generation === generation) {
-      if (previous.item.key !== item.key && previous.state !== 'downloading') {
-        previous.item = item;
-        show(previous, 'idle');
-      }
-      return;
+    const current = resolve(node);
+    if (!current) return null;
+    const previous = cards.get(current.scope);
+    if (previous && previous.item.key === current.item.key && previous.host.isConnected) {
+      Object.assign(previous, current);
+      if (previous.host.parentElement !== current.mount) current.mount.appendChild(previous.host);
+      return previous;
     }
-    previous?.button.remove();
-    const button = document.createElement('button');
+    if (previous) remove(previous);
+    if (mounts.size >= 250) prune();
+    if (mounts.size >= 250) return null;
+    const host = create('span');
+    host.style.marginInlineStart = '0.4em';
+    const shadow = shadowOf(host, { mode: 'closed' });
+    const button = create('button');
     button.type = 'button';
-    button.className = 'clipex-save-sound';
     button.setAttribute('aria-label', '保存音效到 ClipEX');
-    button.setAttribute('aria-live', 'polite');
-    button.style.marginInlineStart = '0.4em';
-    const record = { button, item, generation };
-    cards.set(box, record);
+    const status = create('span');
+    status.setAttribute('role', 'status');
+    status.style.display = 'block';
+    const record = { ...current, host, button, status };
+    cards.set(current.scope, record);
     controls.set(button, record);
+    mounts.add(record);
+    if (current.detail) { detailRecord = record; primary(current.item); }
     show(record, 'idle');
-    box.appendChild(button);
+    listen(shadow, 'click', (event) => click(event, button), true);
+    shadow.append(button, status);
+    current.mount.appendChild(host);
+    return record;
   }
 
-  // 捕获阶段早于站点处理；只认实际创建的按钮，不认网页仿制的 class 或属性。
-  window.addEventListener('click', (event) => {
-    if (!event.isTrusted) return;
-    const node = target(event);
-    const anchor = node?.closest?.('a[href]');
-    const link = anchor && links.get(anchor);
-    let record = own(node);
-    if (!record && link?.generation === generation && mp3(anchor.getAttribute('href')) === link.url) {
-      const box = anchor.closest(cardSelector) || anchor.parentElement;
-      record = cards.get(box);
-      if (!record || record.item.key !== link.item.key) {
-        record = { button: anchor, item: link.item, generation, state: 'idle', nativeLink: true };
-      }
-    }
-    if (!record || record.generation !== generation) return;
+  function click(event, button) {
+    if (!event.isTrusted || route() || !feedback.enabled()) return;
+    const source = path(event)[0];
+    if (!(source instanceof Element)) return;
+    const owned = button && own(button);
+    const anchor = !button && closest(source, 'a[href]');
+    let record = owned || anchor && mp3(attr(anchor, 'href')) && dom(anchor);
+    if (!record || !record.scope.isConnected || !record.host.isConnected || button && source !== button) return;
     prevent(event);
     stop(event);
-    if (record.state === 'downloading' || record.state === 'saved' || pending.size >= 12) return;
-    const id = `sound-${++serial}`;
-    pending.set(id, record);
-    show(record, 'downloading');
-    if (!quick(id, record.item)) {
-      pending.delete(id);
-      show(record, 'failed');
+    if (record.state === 'downloading' || record.state === 'saved') return;
+    const current = record.detail ? record.original : record.source;
+    if (record.detail && (!current?.isConnected || !mp3(attr(current, 'href')) || !current.hasAttribute('download'))) {
+      show(record, 'failed', '未找到有效的原站 MP3 下载链接，请刷新页面后重试。');
+      return;
     }
-  }, true);
+    if (!current?.isConnected || !(record = dom(current))) return;
+    feedback.start(record.item, (state, message) => {
+      if (own(record.button) === record && record.host.isConnected) show(record, state, message);
+    });
+  }
 
-  window.addEventListener('clipex:sniffer-status', ({ detail }) => {
-    if (!detail || typeof detail.id !== 'string') return;
-    const record = pending.get(detail.id);
-    if (!record) return;
-    if (detail.state === 'downloading') return;
-    if (detail.state !== 'failed' && detail.state !== 'saved') return;
-    pending.delete(detail.id);
-    show(record, detail.state);
-  });
-
-  return {
-    dom,
-    reset() {
-      generation++;
-      pending.clear();
-    },
+  listen(window, 'click', (event) => click(event), true);
+  return { dom, mp3, prune,
+    ready() { for (const record of mounts) show(record, record.state); },
+    reset() { for (const record of mounts) remove(record); },
   };
 }

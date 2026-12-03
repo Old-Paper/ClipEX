@@ -16,6 +16,7 @@ const NOTE_LIMIT: usize = 256 * 1024;
 #[derive(Default)]
 pub(super) struct Plan<'a> {
     pub preview: BillfishImportPreview,
+    pub provisional: Option<String>,
     changes: Vec<Change<'a>>,
 }
 
@@ -34,7 +35,7 @@ pub(super) fn plan<'a>(
 ) -> rusqlite::Result<Plan<'a>> {
     let mut locations = HashMap::new();
     let mut stmt = conn.prepare_cached(
-        "SELECT l.rel_path,l.asset_id,a.rating,n.body FROM locations l
+        "SELECT l.rel_path,l.asset_id,a.rating,n.body,a.fingerprint FROM locations l
         JOIN assets a USING(asset_id) LEFT JOIN notes n USING(asset_id)
         WHERE l.root_id=?1 AND l.missing=0",
     )?;
@@ -44,10 +45,11 @@ pub(super) fn plan<'a>(
         let id: String = row.get(1)?;
         let rating: u8 = row.get(2)?;
         let note: Option<String> = row.get(3)?;
+        let pending = row.get_ref(4)?.as_str()? == crate::db::enrichment::PENDING_FINGERPRINT;
         locations
             .entry(windows_key(&rel))
             .and_modify(|location| *location = None)
-            .or_insert(Some((id, rating, note)));
+            .or_insert(Some((id, rating, note, pending)));
     }
     let mut counts = HashMap::<&str, usize>::new();
     for key in lib.files.iter().filter_map(|file| file.key.as_deref()) {
@@ -64,10 +66,13 @@ pub(super) fn plan<'a>(
             .filter(|key| counts[key] == 1)
             .and_then(|key| locations.remove(key))
             .flatten();
-        let Some((asset_id, rating, note)) = location else {
+        let Some((asset_id, rating, note, pending)) = location else {
             plan.preview.unmatched += 1;
             continue;
         };
+        if pending && plan.provisional.is_none() {
+            plan.provisional = Some(asset_id.clone());
+        }
         plan.preview.matched += 1;
         let mut change = Change {
             asset_id,

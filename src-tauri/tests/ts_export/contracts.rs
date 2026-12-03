@@ -81,6 +81,8 @@ pub(super) fn assert_contracts(out: &Path) {
         "SyncPhase",
         "SyncStatus",
         "ImportDropResult",
+        "MediaEnrichmentStatus",
+        "MediaMetadataUpdate",
         "VideoPreviewRequest",
         "VideoPreviewSession",
         "StillPreview",
@@ -98,6 +100,14 @@ pub(super) fn assert_contracts(out: &Path) {
         let text = std::fs::read_to_string(out.join(format!("{name}.ts"))).unwrap();
         for (line, prefix) in text.lines().zip(["// 职责：", "// 输入：", "// 输出："]) {
             assert!(line.starts_with(prefix), "{name}.ts lacks {prefix}");
+        }
+        for (index, line) in text.lines().enumerate() {
+            assert_eq!(
+                line,
+                line.trim_end(),
+                "{name}.ts:{}: trailing whitespace",
+                index + 1
+            );
         }
     }
     let session = std::fs::read_to_string(out.join("VideoPreviewSession.ts")).unwrap();
@@ -181,23 +191,6 @@ pub(super) fn assert_contracts(out: &Path) {
         ),
         ("LabColor", &["l: number", "a: number", "b: number"]),
         (
-            "PortalWorkspaceView",
-            &[
-                "status: PortalViewportStatus",
-                "active_site_id: string | null",
-                "diagnostic: PortalDiagnostic | null",
-                "guard_process: string | null",
-            ],
-        ),
-        (
-            "PortalViewportStatus",
-            &[r#""sleeping" | "booting" | "ready" | "error" | "guard_paused""#],
-        ),
-        (
-            "PortalDiagnostic",
-            &["stage: string", "code: string", "message: string"],
-        ),
-        (
             "NoteSaveResult",
             &["updated_at: number", "has_note: boolean"],
         ),
@@ -206,6 +199,8 @@ pub(super) fn assert_contracts(out: &Path) {
             "ImportDropResult",
             &[
                 "copied: number",
+                "in_place: number",
+                "locked_sources: number",
                 "mounted: number",
                 "mounted_root_ids: Array<string>",
                 "skipped: number",

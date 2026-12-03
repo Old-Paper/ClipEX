@@ -33,7 +33,7 @@ fn migrations_crud_and_certificate_limits() {
     let path = temp.path().join("library.db");
     let mut conn = open_writer(&path).unwrap();
     run_with(&mut conn, &MIGRATIONS[..1]).unwrap();
-    assert_eq!(run_migrations(&mut conn).unwrap().applied, vec![2, 3, 4, 5]);
+    assert_eq!(run_migrations(&mut conn).unwrap().applied, vec![2, 3, 4, 5, 6]);
     conn.execute_batch(MIGRATIONS[1].sql).unwrap();
     assert!(run_migrations(&mut conn).unwrap().applied.is_empty());
     drop(conn);
@@ -130,7 +130,7 @@ fn unsafe_source_urls_do_not_replace_saved_target() {
     db.writer()
         .execute(move |c| {
             c.execute(
-                "UPDATE asset_rights SET source_url='file:///C:/Users/' WHERE asset_id=?1",
+                "UPDATE asset_rights SET source_url='file:///Q:/fixture/' WHERE asset_id=?1",
                 [&poisoned],
             )
         })

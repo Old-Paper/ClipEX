@@ -223,7 +223,7 @@ fn unreadable_media_distinguishes_damaged_and_missing_with_localized_errors() {
         .set_len(8)
         .unwrap();
     let cache = ProxyCache::new(&root).unwrap();
-    let damaged = "文件已损坏或为空（0 字节），无法预览";
+    let damaged = "文件已损坏或为空（0 B），无法预览";
     for (name, code, message) in [
         ("empty.mp4", "video_source_damaged", damaged),
         (DIRECT, "video_source_damaged", damaged),

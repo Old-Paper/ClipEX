@@ -42,6 +42,7 @@ pub enum StillError {
     Decode,
     Unavailable,
     Busy,
+    TimedOut,
 }
 
 impl StillError {
@@ -51,6 +52,7 @@ impl StillError {
             Self::Decode => 12,
             Self::Unavailable => 13,
             Self::Busy => 14,
+            Self::TimedOut => 15,
         }
     }
 
@@ -59,6 +61,7 @@ impl StillError {
             Some(11) => Self::TooLarge,
             Some(13) => Self::Unavailable,
             Some(14) => Self::Busy,
+            Some(15) => Self::TimedOut,
             _ => Self::Decode,
         }
     }
@@ -70,6 +73,7 @@ impl From<StillError> for IpcError {
             StillError::TooLarge => ("still_too_large", "文件分辨率超过安全预览上限"),
             StillError::Decode => ("still_decode", "无法解码该损坏/不兼容文件"),
             StillError::Unavailable => ("still_unavailable", "素材离线或静帧预览暂不可用"),
+            StillError::TimedOut => ("still_timed_out", "静帧预览超时，请稍后重试"),
             StillError::Busy => ("still_busy", "静帧预览繁忙，请稍后重试"),
         };
         Self::new(code, message)

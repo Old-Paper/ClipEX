@@ -5,7 +5,7 @@ use url::{Host, Url};
 
 use super::config::PortalConfig;
 
-const MAX_URL_BYTES: usize = 16_384;
+const MAX_URL_BYTES: usize = 4096;
 
 fn valid_text(raw: &str) -> bool {
     raw.len() <= MAX_URL_BYTES
@@ -24,7 +24,7 @@ pub(super) fn network_url(raw: &str) -> Option<Url> {
     }
     let authority = rest.split(['/', '?', '#']).next()?;
     // The URL parser can silently strip empty user info or normalize an empty authority.
-    if authority.is_empty() || authority.contains('@') {
+    if authority.is_empty() || authority.ends_with(':') || authority.contains('@') {
         return None;
     }
     let url = Url::parse(raw).ok()?;
@@ -35,34 +35,33 @@ pub(super) fn network_url(raw: &str) -> Option<Url> {
 fn public_host(url: &Url) -> bool {
     match url.host() {
         Some(Host::Domain(name)) => {
-            let name = name.trim_end_matches('.');
-            name.contains('.')
-                && name != "home.arpa"
-                && ![
-                    ".localhost",
-                    ".local",
-                    ".internal",
-                    ".home.arpa",
-                    ".test",
-                    ".invalid",
-                ]
-                .iter()
-                .any(|suffix| name.ends_with(suffix))
+            let name = name.strip_suffix('.').unwrap_or(name);
+            name.contains('.') && name.len() <= 253
+                && name.split('.').all(|s| !s.is_empty() && s.len() <= 63
+                    && !s.starts_with('-') && !s.ends_with('-')
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+                && !matches!(name.rsplit('.').next(), Some("arpa" | "localhost" | "local" | "internal" | "lan" | "home" | "corp" | "test" | "invalid" | "onion" | "alt" | "example"))
         }
-        Some(Host::Ipv4(ip)) => {
-            let [a, b, _, _] = ip.octets();
-            !(ip.is_loopback()
-                || ip.is_private()
-                || ip.is_link_local()
-                || ip.is_multicast()
-                || ip.is_documentation()
-                || a == 0
-                || a >= 240
-                || (a == 100 && (64..=127).contains(&b))
-                || (a == 198 && matches!(b, 18 | 19)))
-        }
-        Some(Host::Ipv6(ip)) => (ip.segments()[0] & 0xe000) == 0x2000,
+        Some(Host::Ipv4(ip)) => public_ip(ip.into()),
+        Some(Host::Ipv6(ip)) => public_ip(ip.into()),
         None => false,
+    }
+}
+
+pub(in crate::portal) fn public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(ip.is_private() || ip.is_loopback() || ip.is_documentation() || ip.is_link_local()
+                || matches!((a,b,c), (0 | 224..=255, _, _) | (100,64..=127,_)
+                    | (192,0,0) | (192,88,99) | (198,18 | 19,_)
+                    | (192,31,196) | (192,52,193) | (192,175,48)))
+        }
+        std::net::IpAddr::V6(ip) => {
+            let [a, b, c, ..] = ip.segments();
+            (0x2000..=0x3fff).contains(&a)
+                && !matches!((a,b,c), (0x2001,0..=0x01ff | 0x0db8,_) | (0x2002 | 0x3fff,_,_) | (0x2620,0x004f,0x8000))
+        }
     }
 }
 
@@ -98,12 +97,17 @@ fn is_tracker(url: &Url) -> bool {
 
 pub(super) fn public_https(raw: &str) -> Option<Url> {
     let url = network_url(raw)?;
-    (url.scheme() == "https" && public_host(&url) && !is_tracker(&url)).then_some(url)
+    (url.scheme() == "https" && url.port().is_none() && public_host(&url) && !is_tracker(&url))
+        .then_some(url)
 }
 
 pub(super) fn page(config: &PortalConfig, raw: &str) -> Option<Url> {
     if !config.isolated {
         return public_https(raw);
+    }
+    if config.phase4_fixture.is_some() {
+        return matches!(raw, super::phase4_fixture::SOUND_PAGE | super::phase4_fixture::PIN_PAGE)
+            .then(|| public_https(raw)).flatten();
     }
     let url = network_url(raw)?;
     (url.scheme() == "http"
@@ -146,102 +150,11 @@ pub(super) fn resource(config: &PortalConfig, raw: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "url_policy_tests.rs"]
+mod tests;
 
-    fn config(isolated: bool, mock: Option<&str>) -> PortalConfig {
-        PortalConfig {
-            isolated,
-            mock: mock.map(|url| Url::parse(url).unwrap()),
-            #[cfg(windows)]
-            proxy: Ok(crate::network_proxy::ResolvedProxy::direct()),
-            #[cfg(windows)]
-            smoke_proxy_port: None,
-            smoke_cdp_port: None,
-            smoke_guard_flag: None,
-            profile: Default::default(),
-        }
-    }
-
-    #[test]
-    fn browser_routes_share_tracker_and_private_host_rules() {
-        let config = config(false, None);
-        let source = page(&config, "https://example.com/file").unwrap();
-        for blocked in [
-            "https://video.istockphoto.com/",
-            "https://cdn.shutterstock.com/",
-            "https://gettyimages.com./",
-            "https://securepubads.doubleclick.net/",
-            "https://gettyimages.com%2e/",
-            "https://192.168.0.5/",
-            "https://0x7f000001/",
-            "https://[::ffff:127.0.0.1]/",
-            "https://home.arpa/",
-        ] {
-            assert!(page(&config, blocked).is_none(), "{blocked}");
-            assert!(!resource(&config, blocked), "{blocked}");
-            assert!(!download(&config, &source, blocked), "{blocked}");
-        }
-        for allowed in [
-            "https://notgettyimages.com/",
-            "https://gettyimages.com.example.org/",
-            "https://8.8.8.8/",
-            "https://cdn.example.org/Audio%20Track.mp3",
-        ] {
-            assert!(page(&config, allowed).is_some(), "{allowed}");
-            assert!(resource(&config, allowed), "{allowed}");
-            assert!(download(&config, &source, allowed), "{allowed}");
-        }
-    }
-
-    #[test]
-    fn isolated_routes_match_only_the_configured_mock_origin() {
-        let config = config(true, Some("http://127.0.0.1:8123/"));
-        let local = "http://127.0.0.1:8123/Audio%20Track.mp3";
-        let source = page(&config, local).unwrap();
-        assert!(resource(&config, local));
-        assert!(download(&config, &source, local));
-        for blocked in [
-            "http://127.0.0.1:8123/__clipex_portal_mock_ad?file=audio",
-            "http://127.0.0.1:8124/download",
-            "http://127.0.0.2:8123/download",
-            "http://localhost:8123/download",
-            "http://[::1]:8123/download",
-            "https://127.0.0.1:8123/download",
-            "https://example.com/",
-        ] {
-            assert!(page(&config, blocked).is_none(), "{blocked}");
-            assert!(!resource(&config, blocked), "{blocked}");
-            assert!(!download(&config, &source, blocked), "{blocked}");
-        }
-        let no_mock = PortalConfig { mock: None, ..config };
-        assert!(page(&no_mock, local).is_none());
-        assert!(!resource(&no_mock, local));
-    }
-
-    #[test]
-    fn local_resource_exceptions_do_not_widen_navigation_or_downloads() {
-        let config = config(false, None);
-        let source = page(&config, "https://example.com/media").unwrap();
-        let blob = "blob:https://example.com/07e56a15-98a5-4910-96b2-3052c1df3566";
-        assert!(download(&config, &source, blob));
-        assert!(resource(&config, blob));
-        assert!(page(&config, blob).is_none());
-        for resource_only in ["about:blank", "about:srcdoc", "data:image/png;base64,AA=="] {
-            assert!(resource(&config, resource_only));
-            assert!(page(&config, resource_only).is_none());
-            assert!(!download(&config, &source, resource_only));
-        }
-        for blocked in [
-            "blob:https://other.example.com/id",
-            "blob:https://example.com:8443/id",
-            "blob:https://192.168.0.3/id",
-            "blob:null/id",
-            "blob:file:///id",
-        ] {
-            assert!(!download(&config, &source, blocked), "{blocked}");
-        }
-        assert!(!resource(&config, "blob:null/id"));
-        assert!(!resource(&config, "about:config"));
-    }
-}
+#[cfg(windows)]
+#[path = "browser_egress.rs"]
+mod browser_egress;
+#[cfg(windows)]
+pub(super) use browser_egress::{browser_arguments, release_browser_route, verify_browser_route};

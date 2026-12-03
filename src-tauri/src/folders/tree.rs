@@ -103,8 +103,21 @@ fn children(
     root_id: &str,
 ) -> Result<Vec<(String, Option<String>)>, IpcError> {
     let mut children = Vec::new();
+    let depth = std::path::Path::new(&parent.rel).components().count();
+    let mount = parent
+        .path
+        .ancestors()
+        .nth(depth)
+        .ok_or_else(super::paths::invalid)?;
     for child in fs::read_dir(&parent.path)? {
         let Ok(child) = child else { continue };
+        if !child.file_type().is_ok_and(|ty| ty.is_dir()) {
+            continue;
+        }
+        let path = child.path();
+        if crate::media::ignore_rules::ignored_at(&path, true, true, mount) {
+            continue;
+        }
         let Ok(leaf) = child.file_name().into_string() else {
             continue;
         };
@@ -159,6 +172,8 @@ pub fn list_subfolder_covers(
             });
         }
     }
-    state.db.populate_subfolder_covers(&root, &mut covers, &state.data_dir)?;
+    state
+        .db
+        .populate_subfolder_covers(&root, &mut covers, &state.data_dir)?;
     Ok(covers)
 }

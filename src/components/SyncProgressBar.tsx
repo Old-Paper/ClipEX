@@ -1,6 +1,7 @@
 // 职责：在同步入口与设置卡片显示同一份脱敏进度。
 // 输入：数字进度、阶段和显示位置，不接收账号或路径。
 // 输出：顶栏 2px 或设置页 3px 的进度条与简洁中文摘要。
+import { formatFileSize } from "../lib/fileSize";
 import type { SyncProgress } from "../types/generated/SyncProgress";
 import type { SyncProgressPhase } from "../types/generated/SyncProgressPhase";
 import "./syncProgress.css";
@@ -16,18 +17,13 @@ const phases: Record<SyncProgressPhase, string> = {
   done: "同步完成",
 };
 
-function formatBytes(bytes: number) {
-  if (bytes < 1_000) return `${bytes} B`;
-  const units = ["kB", "MB", "GB", "TB", "PB", "EB"];
-  const index = Math.min(units.length, Math.floor(Math.log10(bytes) / 3));
-  return `${(bytes / 1_000 ** index).toFixed(1)} ${units[index - 1]}`;
-}
-
 export function syncProgressText(value: SyncProgress) {
   const phase = phases[value.phase];
   const root = value.root_total > 1 ? ` · 库 ${value.root_index}/${value.root_total}` : "";
   const percent = value.percent === null ? "" : ` · ${value.percent}%`;
-  const sizes = value.total_bytes > 0 ? `${formatBytes(value.done_bytes)} / ${formatBytes(value.total_bytes)}`
+  const done = formatFileSize(value.done_bytes);
+  const total = value.total_bytes > 0 ? formatFileSize(value.total_bytes) : "";
+  const sizes = done && total ? `${done} / ${total}`
     : value.total_files > 0 ? `${value.done_files} / ${value.total_files} 个文件` : "";
   return `${phase}${root}${percent}${sizes ? ` (${sizes})` : ""}`;
 }

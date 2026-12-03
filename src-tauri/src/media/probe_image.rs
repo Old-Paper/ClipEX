@@ -2,8 +2,7 @@
 // 输入：只读图片路径或受限的 FFmpeg PNG 输出、取消令牌和探测结果。
 // 输出：原始图片尺寸，以及成功时的 WebP 字节。
 use std::fs::File;
-use std::io::{BufReader, Cursor};
-use std::path::Path;
+use std::io::{self, BufReader, Cursor, Seek, SeekFrom};
 
 use image::codecs::webp::WebPEncoder;
 use image::imageops::FilterType;
@@ -21,25 +20,46 @@ const MAX_ALLOC: u64 = 128 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 
 pub(super) fn thumbnail(
-    path: &Path,
+    mut file: &File,
     ext: &str,
     result: &mut ProbeResult,
     cancel: &CancelToken,
-) -> Option<Vec<u8>> {
+) -> io::Result<Option<Vec<u8>>> {
     let format = match ext {
         "png" => ImageFormat::Png,
         "jpg" | "jpeg" => ImageFormat::Jpeg,
         "webp" => ImageFormat::WebP,
         "bmp" => ImageFormat::Bmp,
         "gif" => ImageFormat::Gif,
-        _ => return None,
+        _ => return Ok(None),
     };
     result.thumb_status = ThumbStatus::Failed;
 
-    let file = File::open(path).ok()?;
-    if file.metadata().ok()?.len() > MAX_FILE_BYTES {
-        return None;
+    let dimensions = crate::media::specs::dimensions(file, ext)?;
+    let Some((width, height)) = dimensions else {
+        return Ok(None);
+    };
+    result.width = Some(width);
+    result.height = Some(height);
+    if width == 0
+        || height == 0
+        || width.max(height) > MAX_EDGE
+        || u64::from(width) * u64::from(height) > MAX_PIXELS
+        || file.metadata()?.len() > MAX_FILE_BYTES
+        || cancel.is_cancelled()
+    {
+        return Ok(None);
     }
+    file.seek(SeekFrom::Start(0))?;
+    Ok(decode(file, format, (width, height), cancel))
+}
+
+fn decode(
+    file: &File,
+    format: ImageFormat,
+    dimensions: (u32, u32),
+    cancel: &CancelToken,
+) -> Option<Vec<u8>> {
     let mut reader = ImageReader::with_format(BufReader::new(file), format);
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_EDGE);
@@ -47,13 +67,7 @@ pub(super) fn thumbnail(
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     let decoder = reader.into_decoder().ok()?;
-    let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return None;
-    }
-    result.width = Some(width);
-    result.height = Some(height);
-    if u64::from(width) * u64::from(height) > MAX_PIXELS
+    if decoder.dimensions() != dimensions
         || decoder.total_bytes() > MAX_ALLOC
         || cancel.is_cancelled()
     {

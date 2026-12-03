@@ -13,6 +13,7 @@ pub(crate) struct PortalConfig {
     pub profile: PathBuf,
     pub isolated: bool,
     pub mock: Option<Url>,
+    pub phase4_fixture: Option<Arc<super::phase4_fixture::Phase4Fixture>>,
     #[cfg(windows)]
     pub(super) proxy: Result<ResolvedProxy, ProxyError>,
     #[cfg(windows)]
@@ -47,7 +48,8 @@ impl PortalConfig {
         } else {
             None
         };
-        let smoke_cdp_port = if mock.is_some() {
+        let phase4_fixture = super::phase4_fixture::load(&data_dir, isolated)?;
+        let smoke_cdp_port = if mock.is_some() || phase4_fixture.is_some() {
             std::env::var("CLIPEX_PORTAL_SMOKE_CDP")
                 .ok()
                 .map(|raw| {
@@ -74,6 +76,7 @@ impl PortalConfig {
             profile: data_dir.join("portal_webview"),
             isolated,
             mock,
+            phase4_fixture,
             #[cfg(windows)]
             proxy: snapshot_proxy(isolated, proxy),
             #[cfg(windows)]

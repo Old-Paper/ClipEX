@@ -6,11 +6,11 @@
 /**
  * `import_dropped_paths` 的返回值；失败条目不抹去已完成的工作。
  */
-export type ImportDropResult = { 
+export type ImportDropResult = {
 /**
  * 实际复制成功的文件数（包括所拖目录中的文件）。
  */
-copied: number, mounted: number, mounted_root_ids: Array<string>, skipped: number, 
+copied: number, in_place: number, mounted: number, mounted_root_ids: Array<string>, locked_sources: number, skipped: number,
 /**
  * 因冲突更名的顶层文件或目录数。
  */

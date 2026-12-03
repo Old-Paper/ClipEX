@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 #[path = "ts_export/contracts.rs"]
 mod contracts;
+#[path = "ts_export/browser_contracts.rs"]
+mod browser_contracts;
 
 const EXPECTED: &[&str] = &[
     "McpConfig",
@@ -105,6 +107,13 @@ const EXPECTED: &[&str] = &[
     "PortalMode",
     "PortalNavigation",
     "PortalTabView",
+    "PortalTabKind",
+    "PortalLayoutAck",
+    "PortalTargetAck",
+    "PortalDirectRequest",
+    "PortalJobStatus",
+    "PortalJobState",
+    "SnifferChange",
     "PortalTargets",
     "PortalDestination",
     "PortalDownloadView",
@@ -121,6 +130,7 @@ const EXPECTED: &[&str] = &[
     "SnifferKind",
     "SnifferPage",
     "MediaMetadataUpdate",
+    "MediaEnrichmentStatus",
 ];
 
 #[test]
@@ -146,4 +156,5 @@ fn export_ts_bindings_to_frontend() {
     expected.sort();
     assert_eq!(present, expected);
     contracts::assert_contracts(&out);
+    browser_contracts::assert_browser_contracts(&out);
 }

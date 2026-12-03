@@ -123,7 +123,7 @@ pub(super) fn filed(
 }
 
 #[cfg(windows)]
-pub(crate) fn finished(app: &AppHandle, download: FinishedDownload) {
+pub(crate) fn finished(app: &AppHandle, origin: (u64, u64), download: FinishedDownload) {
     let cancel = app.state::<Portal>().window_cancel();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -193,7 +193,7 @@ pub(crate) fn finished(app: &AppHandle, download: FinishedDownload) {
         drop(filing);
         notify(&app, change);
         if let Some(hint) = tag_certificate {
-            super::webview_win::webview_pixabay::tag_tasks::certificate(&app, hint);
+            super::webview_win::webview_pixabay::tag_tasks::certificate(&app, origin, hint);
         }
     });
 }

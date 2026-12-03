@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 fn portal_commands_are_only_allowed_locally_for_main() {
     let capability: Value =
         serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
-    assert_eq!(capability["windows"], json!(["main"]));
+    assert_eq!(capability["webviews"], json!(["main"]));
     assert!(capability.get("remote").is_none());
-    assert!(capability.get("webviews").is_none());
+    assert!(capability.get("windows").is_none());
     assert_ne!(capability["local"], json!(false));
     let actual = capability["permissions"]
         .as_array()
@@ -25,7 +25,10 @@ fn portal_commands_are_only_allowed_locally_for_main() {
         "allow-portal-activate",
         "allow-portal-resize",
         "allow-portal-navigate",
-        "allow-portal-hide",
+        "allow-portal-tab-new",
+        "allow-portal-tab-go",
+        "allow-portal-tab-suspend-background",
+        "allow-portal-direct-download",
         "allow-portal-sleep",
         "allow-portal-forget",
         "allow-portal-settings",

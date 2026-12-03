@@ -16,8 +16,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use super::job_args::{filtered_environment, push_arg};
 use windows_sys::Win32::Foundation::{
-    SetHandleInformation, GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT,
-    INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    DuplicateHandle, SetHandleInformation, DUPLICATE_SAME_ACCESS, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
@@ -95,14 +95,17 @@ impl Drop for JobChild {
     }
 }
 
-// The media probe shares Command setup with its portable fallback; use only its argv here.
-pub(crate) fn spawn_probe(command: &std::process::Command) -> io::Result<JobChild> {
-    spawn(Path::new(command.get_program()), command.get_args())
-}
-
 pub fn spawn(
     executable: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> io::Result<JobChild> {
+    spawn_with_input(executable, args, None)
+}
+
+pub(crate) fn spawn_with_input(
+    executable: &Path,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    source: Option<&File>,
 ) -> io::Result<JobChild> {
     if !executable.is_absolute() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "relative path"));
@@ -135,7 +138,11 @@ pub fn spawn(
     })?;
     let (stdout, output, null_io) = child_io()?;
     let job_list = [job.as_raw_handle()];
-    let inherited = [output.as_raw_handle(), null_io.as_raw_handle()];
+    let input = source.map(inheritable).transpose()?;
+    let mut inherited = vec![output.as_raw_handle(), null_io.as_raw_handle()];
+    if let Some(input) = &input {
+        inherited.push(input.as_raw_handle());
+    }
     let mut storage = Vec::new();
     let mut bytes = 0;
     // SAFETY: null list queries the size; backing storage stays aligned and live.
@@ -165,7 +172,7 @@ pub fn spawn(
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = size_of_val(&startup) as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        startup.StartupInfo.hStdInput = inherited[1];
+        startup.StartupInfo.hStdInput = *inherited.last().expect("NUL or input handle");
         startup.StartupInfo.hStdOutput = inherited[0];
         startup.StartupInfo.hStdError = inherited[1];
         startup.lpAttributeList = list;
@@ -205,6 +212,24 @@ pub fn spawn(
         job_key,
         stdout: Some(stdout),
     })
+}
+
+fn inheritable(file: &File) -> io::Result<OwnedHandle> {
+    let mut handle = null_mut();
+    // SAFETY: file is live and DuplicateHandle initializes its independent owned handle.
+    unsafe {
+        let me = GetCurrentProcess();
+        success(DuplicateHandle(
+            me,
+            file.as_raw_handle(),
+            me,
+            &mut handle,
+            0,
+            1,
+            DUPLICATE_SAME_ACCESS,
+        ))?;
+        own(handle)
+    }
 }
 
 fn child_io() -> io::Result<(File, OwnedHandle, OwnedHandle)> {

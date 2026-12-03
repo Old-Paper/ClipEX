@@ -14,6 +14,8 @@ import { useMarquee } from "../hooks/useMarquee";
 import { rowAnchor } from "../lib/zoom";
 import type { Modifiers } from "../lib/selection";
 import { AssetCard } from "./AssetCard";
+import { mediaPriority } from "../api/mediaEnrichment";
+import { visiblePendingIds } from "../lib/mediaPriority";
 
 const PAD = 14;
 
@@ -97,19 +99,23 @@ export function AssetGrid(props: Props) {
     paddingEnd: PAD,
   });
 
-  const previousGrid = useRef({ height, lanes, headHeight, thumbSize, epoch: pages.epoch });
+  const previousGrid = useRef({ height, lanes, headHeight, thumbSize, epoch: pages.epoch, items, layout });
   useLayoutEffect(() => {
     const previous = previousGrid.current;
-    previousGrid.current = { height, lanes, headHeight, thumbSize, epoch: pages.epoch };
+    previousGrid.current = { height, lanes, headHeight, thumbSize, epoch: pages.epoch, items, layout };
     const el = scrollRef.current;
-    if (!el || list || previous.thumbSize === thumbSize || previous.epoch !== pages.epoch) return;
-    const anchor = rowAnchor(el.scrollTop, PAD + previous.headHeight, previous.height + GRID_GAP_PX, previous.lanes, items.length);
-    if (anchor) {
-      virtualizer.measure();
-      const step = height + GRID_GAP_PX;
-      el.scrollTop = PAD + headHeight + Math.floor(anchor.index / lanes) * step + Math.min(anchor.inset, step - 1);
-    }
-  }, [height, lanes, headHeight, thumbSize, pages.epoch, items.length, list, virtualizer]);
+    if (!el || previous.epoch !== pages.epoch || previous.layout !== layout) return;
+    const resized = !list && previous.thumbSize !== thumbSize;
+    if (!resized && previous.items === items) return;
+    const anchor = rowAnchor(el.scrollTop, PAD + previous.headHeight, previous.height + GRID_GAP_PX, previous.lanes, previous.items.length);
+    if (!anchor) return;
+    const id = previous.items[anchor.index].asset_id;
+    const index = items[anchor.index]?.asset_id === id ? anchor.index : items.findIndex((card) => card.asset_id === id);
+    if (!resized && (index < 0 || (index === anchor.index && previous.headHeight === headHeight))) return;
+    if (resized) virtualizer.measure();
+    const step = height + GRID_GAP_PX;
+    el.scrollTop = PAD + headHeight + Math.floor(Math.max(0, index) / lanes) * step + Math.min(anchor.inset, step - 1);
+  }, [height, lanes, headHeight, thumbSize, pages.epoch, items, layout, list, virtualizer]);
 
   // All lanes share the same exact height, independent of metadata and visibility settings.
   useLayoutEffect(() => {
@@ -117,6 +123,13 @@ export function AssetGrid(props: Props) {
   }, [virtualizer, height, lanes, pages.epoch, headHeight]);
 
   const virtualItems = virtualizer.getVirtualItems();
+  const { lane } = props;
+  function reportViewport() {
+    const viewport = scrollRef.current;
+    if (viewport) mediaPriority.viewport(lane, visiblePendingIds(items, virtualItems, viewport.scrollTop, viewport.clientHeight));
+  }
+  useEffect(reportViewport);
+  useEffect(() => () => mediaPriority.viewport(lane, []), [lane]);
   const lastIndex = virtualItems.length ? virtualItems[virtualItems.length - 1].index : -1;
   useEffect(() => {
     if (pages.hasMore && !pages.loading && lastIndex >= items.length - 1 - lanes * 3) pages.loadMore();
@@ -226,7 +239,7 @@ function EmptyState(props: Props) {
     <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-zinc-500">
       <SearchX size={36} strokeWidth={1.2} className="text-zinc-600" />
       <p className="text-sm text-zinc-400">
-        {pages.error ? `加载失败：${pages.error}` : props.scanning ? "正在扫描，完成后自动刷新…" : (props.emptyMessage ?? "当前筛选下没有素材")}
+        {pages.error ? `加载失败：${pages.error}` : props.scanning ? "正在登记素材路径，完成后自动显示…" : (props.emptyMessage ?? "当前筛选下没有素材")}
       </p>
       {!pages.error && !props.scanning && !props.emptyMessage && <p className="text-xs">可尝试切换筛选，或点击顶部「重新扫描」。</p>}
     </div>

@@ -1,190 +1,193 @@
-// 职责：维护单槽启动截止时间、资源避让与主窗口状态快照。
-// 输入：主线程状态变化、WebView2 异常、应用监测时钟。
-// 输出：状态推送和安全释放后的后续启动机会。
+// 职责：管理 STA 原生槽、15 秒启动看门狗和资源守护释放。
+// 输入：注册表准入决策、启动回调及主窗生命周期。
+// 输出：释放确认、导航诊断和工作区状态快照。
 use super::*;
-use crate::{
-    models::{PortalChange, PortalWorkspaceView},
-    portal::notify,
-    state::AppState,
+use crate::models::{PortalChange, PortalDiagnostic};
+use crate::portal::{
+    sniffer,
+    tab_registry::{Admission, Registry},
+    webview_win::{self, Context},
 };
-use std::time::Duration;
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
-const HIDDEN_TIMEOUT: Duration = Duration::from_secs(15);
+pub(super) struct Slot {
+    pub ctx: Context,
+    pub native: Option<Rc<Native>>,
+    pub deadline: Instant,
+    pub verified: bool,
+    pub blank_seen: bool,
+    pub visible: bool,
+    pub committed: Option<String>,
+    pub pending: Option<u64>,
+    pub document_seq: u64,
+    pub requested: Option<String>,
+}
+
+pub(super) struct State {
+    pub tabs: Registry,
+    pub slots: BTreeMap<String, Slot>,
+    pub viewport: PortalViewport,
+    pub layout_seq: Option<u32>,
+    pub occluded: bool,
+    pub guard: Option<String>,
+    pub errors: BTreeMap<String, PortalDiagnostic>,
+}
+
+thread_local! {
+    pub(super) static STORE: RefCell<State> = RefCell::new(State {
+        tabs: Registry::default(), slots: BTreeMap::new(),
+        viewport: PortalViewport { x: 0., y: 0., width: 0., height: 0. },
+        layout_seq: None, occluded: false, guard: None, errors: BTreeMap::new(),
+    });
+}
 
 pub(super) fn changed(app: &AppHandle) {
-    notify(app, PortalChange::default());
+    STORE.with_borrow_mut(|state| state.tabs.changed());
+    super::super::notify(app, PortalChange::default());
 }
 
-pub(super) fn transition(app: &AppHandle, status: Status) {
-    let update = SLOT.with_borrow_mut(|slot| {
-        let update = slot.status != status;
-        slot.status = status;
-        slot.diagnostic = None;
-        slot.guard_process = None;
-        update
-    });
-    if update {
-        changed(app);
-    }
-}
-
-pub(super) fn reset(
-    app: &AppHandle,
-    status: Status,
-    diagnostic: Option<PortalDiagnostic>,
-    guard_process: Option<String>,
-    keep_selection: bool,
-) {
-    let (native, update) = SLOT.with_borrow_mut(|slot| {
-        let update = slot.status != status
-            || diagnostic.is_some()
-            || slot.guard_process != guard_process
-            || !keep_selection && slot.selected.is_some();
-        slot.boot.invalidate();
-        if !keep_selection {
-            slot.selected = None;
+pub(super) fn close_slot(app: &AppHandle, tab: &str, status: Status, forget: bool) {
+    let slot = STORE.with_borrow_mut(|state| {
+        state.tabs.begin_close(tab, status);
+        if status != Status::Error {
+            state.errors.remove(tab);
         }
-        slot.committed_site = None;
-        slot.navigation = None;
-        slot.hidden = None;
-        slot.status = status;
-        slot.diagnostic = diagnostic;
-        slot.guard_process = guard_process;
-        (slot.native.take(), update)
+        state.slots.remove(tab)
     });
-    super::super::sniffer::invalidate(app, !keep_selection);
-    webview_win::cancel_startup();
-    if let Some(native) = native {
-        native.shutdown(app);
-    }
-    if update {
-        changed(app);
+    if let Some(slot) = slot {
+        sniffer::invalidate(app, tab, slot.ctx.generation, forget);
+        if let Some(native) = slot.native {
+            native.shutdown(&slot.ctx);
+        }
+        // An outstanding builder owns its reservation until its STA completion cleans up.
+    } else if forget {
+        sniffer::invalidate(app, tab, 0, true);
     }
 }
 
-pub(super) fn fail(app: &AppHandle, diagnostic: PortalDiagnostic) {
-    diagnostics::warning(&diagnostic);
-    reset(app, Status::Error, Some(diagnostic), None, true);
+pub(in crate::portal) fn closed(ctx: &Context) {
+    crate::portal::url_policy::release_browser_route(ctx.generation);
+    STORE.with_borrow_mut(|state| state.tabs.finish_close(ctx.generation));
+    if !guard(&ctx.app) {
+        ensure(&ctx.app);
+    }
+}
+
+pub(super) fn fail(app: &AppHandle, tab: &str, error: PortalDiagnostic) {
+    diagnostics::warning(&error);
+    STORE.with_borrow_mut(|state| {
+        state.errors.insert(tab.into(), error);
+    });
+    close_slot(app, tab, Status::Error, false);
+    changed(app);
+}
+
+pub(super) fn release(app: &AppHandle, guard: Option<String>) {
+    let ids = STORE.with_borrow_mut(|state| {
+        if state.tabs.active.is_none() && state.slots.is_empty() && state.guard == guard {
+            return None;
+        }
+        state.tabs.release();
+        state.guard = guard;
+        state.errors.clear();
+        state.layout_seq = None;
+        state.occluded = false;
+        Some(state.slots.keys().cloned().collect::<Vec<_>>())
+    });
+    if let Some(ids) = ids {
+        app.state::<Portal>().cancel_window_jobs();
+        sniffer::invalidate_all(app);
+        for id in ids {
+            close_slot(app, &id, Status::Sleeping, false);
+        }
+        changed(app);
+    }
 }
 
 pub(super) fn guard(app: &AppHandle) -> bool {
-    let config = &app.state::<Portal>().config;
-    let simulated = config
+    let simulated = app
+        .state::<Portal>()
+        .config
         .smoke_guard_flag
         .as_ref()
-        .is_some_and(|path| path.is_file());
-    let guard = app.state::<AppState>().guard.status();
-    if !simulated && !guard.editor_active {
-        return false;
-    }
-    let editor = if simulated {
-        Some("Adobe Premiere Pro.exe".into())
+        .is_some_and(|p| p.is_file());
+    let snapshot = app.state::<crate::state::AppState>().guard.status();
+    if simulated || snapshot.editor_active {
+        let editor = if simulated {
+            "Adobe Premiere Pro.exe".into()
+        } else {
+            snapshot
+                .active_editor_name
+                .unwrap_or_else(|| "剪辑软件".into())
+        };
+        release(app, Some(editor));
+        true
     } else {
-        guard.active_editor_name
-    };
-    reset(app, Status::GuardPaused, None, editor, true);
-    true
-}
-
-pub(super) fn start(app: &AppHandle) -> Result<(), PortalDiagnostic> {
-    let Some(generation) = SLOT.with_borrow_mut(|slot| slot.boot.begin(Instant::now())) else {
-        return Ok(());
-    };
-    transition(app, Status::Booting);
-    let (parent, _) = window_geometry(app)?;
-    let main = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(crate::portal::boot_gate::BOOT_TIMEOUT).await;
-        let _ = crate::portal::on_ui(&main, move |app| timeout(app, Some(generation))).await;
-    });
-    webview_win::create(
-        parent,
-        webview_win::Context {
-            app: app.clone(),
-            config: app.state::<Portal>().config.clone(),
-            generation,
-        },
-    )
-}
-
-fn timeout(app: &AppHandle, expected: Option<u64>) {
-    let expired = SLOT.with_borrow_mut(|slot| {
-        expected.is_none_or(|generation| generation == slot.boot.generation)
-            && slot.boot.expire(Instant::now())
-    });
-    if expired {
-        fail(
-            app,
-            diagnostics::issue(
-                "environment_or_controller_create",
-                "webview2_boot_timeout",
-                "WebView2 启动超过 15 秒。请重试或检查 WebView2 Runtime。",
-            ),
-        );
+        let changed_state = STORE.with_borrow_mut(|state| state.guard.take().is_some());
+        if changed_state {
+            changed(app);
+        }
+        false
     }
 }
 
-pub(crate) fn snapshot(_app: &AppHandle) -> PortalWorkspaceView {
-    SLOT.with_borrow(|slot| PortalWorkspaceView {
-        tabs: slot.tabs.values().cloned().collect(),
-        status: slot.status,
-        sleeping: matches!(slot.status, Status::Sleeping | Status::GuardPaused),
-        active_site_id: slot.selected.as_ref().map(|s| s.site.id.clone()),
-        diagnostic: slot.diagnostic.clone(),
-        guard_process: slot.guard_process.clone(),
-        ..Default::default()
-    })
-}
-
-pub(crate) fn monitor_needed() -> bool {
-    SLOT.with_borrow(|slot| {
-        slot.selected.is_some()
-            && matches!(
-                slot.status,
-                Status::Booting | Status::Ready | Status::Sleeping
-            )
-    })
-}
-
-fn hidden_timeout_elapsed(hidden: Option<Instant>, now: Instant, has_downloads: bool) -> bool {
-    !has_downloads && hidden.is_some_and(|since| now.duration_since(since) >= HIDDEN_TIMEOUT)
-}
-
-pub(crate) fn tick(app: &AppHandle) {
-    if !monitor_needed() || guard(app) {
+pub(super) fn ensure(app: &AppHandle) {
+    if guard(app) {
         return;
     }
-    let expired = SLOT.with_borrow(|slot| {
-        hidden_timeout_elapsed(
-            slot.hidden,
-            Instant::now(),
-            slot.native
-                .as_ref()
-                .is_some_and(|view| view.has_pending_downloads()),
-        )
+    let admission = STORE.with_borrow_mut(|state| {
+        let id = state.tabs.active.clone()?;
+        let tab = state.tabs.tab(&id)?;
+        if tab.kind != PortalTabKind::Web
+            || tab.status == Status::Error
+            || state.slots.contains_key(&id)
+        {
+            return None;
+        }
+        Some((state.tabs.admit(&id), id, state.tabs.epoch.clone()))
     });
-    if expired {
-        let _ = sleep(app);
-    } else {
-        timeout(app, None);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hidden_portal_expires_at_fifteen_seconds_unless_downloading() {
-        let hidden = Instant::now();
-        let before = hidden + Duration::from_millis(14_999);
-        let deadline = hidden + Duration::from_secs(15);
-        assert!(!hidden_timeout_elapsed(Some(hidden), before, false));
-        assert!(hidden_timeout_elapsed(Some(hidden), deadline, false));
-        assert!(!hidden_timeout_elapsed(None, deadline, false));
-
-        let after = deadline + Duration::from_secs(1);
-        assert!(!hidden_timeout_elapsed(Some(hidden), after, true));
-        assert!(hidden_timeout_elapsed(Some(hidden), after, false));
+    match admission {
+        Some((Admission::Evict(id), _, _)) => close_slot(app, &id, Status::Sleeping, false),
+        Some((Admission::Reserved(generation), tab_id, workspace_epoch)) => {
+            let ctx = Context {
+                app: app.clone(),
+                config: app.state::<Portal>().config.clone(),
+                workspace_epoch,
+                tab_id,
+                generation,
+            };
+            STORE.with_borrow_mut(|state| {
+                state.errors.remove(&ctx.tab_id);
+                let tab = state.tabs.tab_mut(&ctx.tab_id).unwrap();
+                tab.status = Status::Booting;
+                tab.suspended = false;
+                state.slots.insert(
+                    ctx.tab_id.clone(),
+                    Slot {
+                        ctx: ctx.clone(),
+                        native: None,
+                        deadline: Instant::now() + Duration::from_secs(15),
+                        verified: false,
+                        blank_seen: false,
+                        visible: false,
+                        committed: None,
+                        pending: None,
+                        document_seq: 0,
+                        requested: None,
+                    },
+                );
+            });
+            super::super::monitor(app);
+            if let Err(error) = webview_win::create(ctx.clone()) {
+                fail(app, &ctx.tab_id, error);
+                closed(&ctx);
+            }
+            changed(app);
+        }
+        _ => {}
     }
 }
