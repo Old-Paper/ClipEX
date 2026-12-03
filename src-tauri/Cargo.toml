@@ -3,7 +3,7 @@
 # 输出：clipex_lib 库与桌面可执行文件（产品可执行名由 tauri.conf.json 的 mainBinaryName 固定为 ClipEX）。
 [package]
 name = "clipex"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.3"
 description = "ClipEX — 轻量本地素材管理器"
 authors = ["ClipEX contributors"]
 license = "MIT"
