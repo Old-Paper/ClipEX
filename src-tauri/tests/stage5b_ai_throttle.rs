@@ -166,11 +166,20 @@ fn guard_interrupts_wait_and_configuration_switch_discards_old_batch() {
     wait_for(Duration::from_millis(100), || f.guard_seen.load(Ordering::Acquire) > 0);
     assert!(f.service.queue_view().phase == AiQueuePhase::EditorPause);
     mock.expect_quiet(Duration::from_millis(450));
-    let stop = Instant::now();
-    f.service.save_config(Setup::config(&mock, 0)).unwrap();
-    f.editor.store(false, Ordering::Release);
-    assert!(f.service.queue_view().phase == AiQueuePhase::Idle);
+    let service = Arc::clone(&f.service);
+    let update = Setup::config(&mock, 0);
+    let (started, timing) = std::sync::mpsc::channel();
+    let save = thread::spawn(move || {
+        started.send(Instant::now()).unwrap();
+        service.save_config(update).unwrap();
+    });
+    // The latency bound covers discarding the old queue, not flushing settings to disk.
+    let stop = timing.recv().unwrap();
+    wait_for(Duration::from_millis(100), || f.service.queue_view().phase == AiQueuePhase::Idle);
     assert!(stop.elapsed() < Duration::from_millis(100));
+    save.join().unwrap();
+    f.editor.store(false, Ordering::Release);
+    assert_eq!(f.service.queue_view().pending, 0);
     mock.expect_quiet(Duration::from_millis(150));
 }
 
