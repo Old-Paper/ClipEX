@@ -71,6 +71,8 @@ fn main() {
         "complete_onboarding",
         "get_settings",
         "update_settings",
+        "restart_clipex",
+        "quit_clipex",
         "get_update_settings",
         "set_update_preferences",
         "ignore_update_version",

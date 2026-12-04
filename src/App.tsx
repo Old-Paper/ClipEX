@@ -204,7 +204,8 @@ export default function App() {
       }}
     >
       <WorkspaceTabBar {...lib} opened={opened} onEnter={openPortal} onLeave={leave} />
-      {opened && <PortalWorkspacePane workspace={portal} lib={lib} />}
+      {opened && <PortalWorkspacePane workspace={portal} lib={lib}
+        openNetworkSettings={() => { leave(); setSettingsTab("network"); }} />}
       <div className={opened ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <GuardedToolbar
         lib={lib}

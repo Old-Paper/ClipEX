@@ -1,14 +1,14 @@
-// 职责：保留托盘控制面，管理 main 窗口销毁/重建与完全退出。
-// 输入：Tauri 窗口、托盘事件及 AppState 中的关窗设置。
-// 输出：原配置重建的 WebView2 窗口，或释放守护及 Sidecar 后的退出。
-use std::sync::atomic::{AtomicBool, Ordering};
+// 职责：管理托盘、main 窗口销毁/重建与进程生命周期。
+// 输入：Tauri 窗口、托盘、主界面 IPC 和 AppState 中的关窗设置。
+// 输出：原配置重建的 WebView2 窗口，或清理资源后的退出/重启。
+use std::{path::PathBuf, sync::Mutex};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, RunEvent, WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Manager, RunEvent, Webview, WebviewWindowBuilder, Window, WindowEvent,
 };
 
-use crate::state::AppState;
+use crate::{models::IpcError, state::AppState};
 
 const SHOW: &str = "show-clipex";
 const QUIT: &str = "quit-clipex";
@@ -16,16 +16,41 @@ const PAUSE_MEDIA: &str = "pause-media-enrichment";
 const TRAY: &str = "clipex-tray";
 const MAIN: &str = "main";
 
-#[derive(Default)]
-struct Lifecycle {
-    is_quitting: AtomicBool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shutdown {
+    Quit,
+    Restart,
 }
 
-pub fn init(app: &AppHandle) -> tauri::Result<()> {
-    app.manage(Lifecycle::default());
+#[derive(Default)]
+struct Lifecycle {
+    pending: Mutex<Option<Shutdown>>,
+    webview_dir: Option<PathBuf>,
+}
+
+impl Lifecycle {
+    fn begin(&self, action: Shutdown) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.is_some() {
+            return false;
+        }
+        *pending = Some(action);
+        true
+    }
+
+    fn pending(&self) -> Option<Shutdown> {
+        *self.pending.lock().unwrap()
+    }
+}
+
+pub fn init(app: &AppHandle, webview_dir: Option<PathBuf>) -> tauri::Result<()> {
+    app.manage(Lifecycle {
+        webview_dir,
+        ..Lifecycle::default()
+    });
     let show = MenuItem::with_id(app, SHOW, "显示 ClipEX", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ClipEX · 资源守护中", false, None::<&str>)?;
-    let quit = MenuItem::with_id(app, QUIT, "完全退出", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT, "彻底退出 ClipEX", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, PAUSE_MEDIA, "暂停后台媒体补齐", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &status, &pause, &quit])?;
     let mut builder = TrayIconBuilder::with_id(TRAY)
@@ -67,13 +92,13 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn quitting(app: &AppHandle) -> bool {
+fn pending_shutdown(app: &AppHandle) -> Option<Shutdown> {
     app.try_state::<Lifecycle>()
-        .is_some_and(|state| state.is_quitting.load(Ordering::Acquire))
+        .and_then(|state| state.pending())
 }
 
 pub(super) fn show_window(app: &AppHandle) {
-    if quitting(app) {
+    if pending_shutdown(app).is_some() {
         return;
     }
     if let Err(err) = restore_window(app) {
@@ -92,7 +117,11 @@ fn restore_window(app: &AppHandle) -> tauri::Result<()> {
             .iter()
             .find(|window| window.label == MAIN)
             .ok_or_else(|| tauri::Error::WindowNotFound)?;
-        WebviewWindowBuilder::from_config(app, config)?.build()?
+        let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+        if let Some(directory) = &app.state::<Lifecycle>().webview_dir {
+            builder = builder.data_directory(directory.clone());
+        }
+        builder.build()?
     };
     window.show()?;
     app.state::<AppState>().enrichment.set_tray_paused(false);
@@ -101,7 +130,15 @@ fn restore_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn stop(app: &AppHandle) {
+    crate::portal::close(app);
+    if let Some(video) = app.try_state::<crate::commands::video::VideoState>() {
+        video.clear();
+    }
+    if let Some(service) = app.try_state::<crate::mcp::McpService>() {
+        service.shutdown();
+    }
     if let Some(state) = app.try_state::<AppState>() {
+        state.ai.cancel_all();
         state.enrichment.stop();
         state.sync.stop();
         state.guard.stop();
@@ -111,16 +148,38 @@ fn stop(app: &AppHandle) {
     }
 }
 
-fn quit_app(app: &AppHandle) {
-    if app
-        .state::<Lifecycle>()
-        .is_quitting
-        .swap(true, Ordering::AcqRel)
-    {
+fn request_shutdown(app: &AppHandle, action: Shutdown) {
+    if !app.state::<Lifecycle>().begin(action) {
         return;
     }
-    stop(app);
-    app.exit(0);
+    match action {
+        Shutdown::Quit => app.exit(0),
+        // `restart()` on Tauri's main thread skips RunEvent::Exit.
+        Shutdown::Restart => app.request_restart(),
+    }
+}
+
+fn quit_app(app: &AppHandle) {
+    request_shutdown(app, Shutdown::Quit);
+}
+
+fn request_main_shutdown(view: &Webview, action: Shutdown) -> Result<(), IpcError> {
+    // The capability checks origin and webview; a child in the main window is not the UI.
+    if view.label() != MAIN || view.window().label() != MAIN {
+        return Err(IpcError::new("forbidden", "仅主窗口可重启或退出 ClipEX。"));
+    }
+    request_shutdown(view.app_handle(), action);
+    Ok(())
+}
+
+#[tauri::command]
+pub(super) fn restart_clipex(view: Webview) -> Result<(), IpcError> {
+    request_main_shutdown(&view, Shutdown::Restart)
+}
+
+#[tauri::command]
+pub(super) fn quit_clipex(view: Webview) -> Result<(), IpcError> {
+    request_main_shutdown(&view, Shutdown::Quit)
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -128,6 +187,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
+    if pending_shutdown(app).is_some() {
+        return;
+    }
     if !app
         .state::<AppState>()
         .settings
@@ -144,8 +206,41 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 pub fn on_run_event(app: &AppHandle, event: RunEvent) {
     match event {
-        RunEvent::ExitRequested { api, .. } if !quitting(app) => api.prevent_exit(),
-        RunEvent::Exit => stop(app),
+        RunEvent::ExitRequested { api, code, .. }
+            if !matches!(
+                (pending_shutdown(app), code),
+                (Some(Shutdown::Quit), Some(0))
+                    | (Some(Shutdown::Restart), Some(tauri::RESTART_EXIT_CODE))
+            ) =>
+        {
+            // Destroying the last window is not a request to stop the process.
+            api.prevent_exit();
+        }
+        RunEvent::Exit => {
+            stop(app);
+            let restarting = pending_shutdown(app) == Some(Shutdown::Restart);
+            crate::single_instance::stop(app, restarting);
+        }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_first_shutdown_request_wins() {
+        for (first, second) in [
+            (Shutdown::Quit, Shutdown::Restart),
+            (Shutdown::Restart, Shutdown::Quit),
+        ] {
+            let lifecycle = Lifecycle::default();
+            assert!(lifecycle.pending().is_none());
+            assert!(lifecycle.begin(first));
+            assert!(!lifecycle.begin(first));
+            assert!(!lifecycle.begin(second));
+            assert!(lifecycle.pending() == Some(first));
+        }
     }
 }

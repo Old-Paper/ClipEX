@@ -51,15 +51,37 @@ pub(super) fn windows_proxy() -> Result<ResolvedProxy, ProxyError> {
             .map(Some)
             .map_err(|_| ProxyError::SystemSettings)
     };
-    if let Some(server) = read(config.0.lpszProxy)? {
-        return super::parse_system(&server);
+    let server = read(config.0.lpszProxy)?;
+    let pac = read(config.0.lpszAutoConfigUrl)?;
+    from_system_values(server.as_deref(), config.0.fAutoDetect != 0, pac.as_deref())
+}
+
+#[cfg(any(windows, test))]
+fn from_system_values(server: Option<&str>, auto: bool, pac: Option<&str>) -> Result<ResolvedProxy, ProxyError> {
+    // A configured static endpoint wins. Do not execute PAC or discover a WPAD server.
+    if let Some(server) = server {
+        return super::parse_system(server);
     }
-    if config.0.fAutoDetect != 0
-        || read(config.0.lpszAutoConfigUrl)?.is_some_and(|url| !url.trim().is_empty())
-    {
+    if auto || pac.is_some_and(|url| !url.trim().is_empty()) {
         return Err(ProxyError::AutomaticProxy);
     }
     Ok(ResolvedProxy::direct())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_then_automatic_only_then_no_proxy_are_distinct() {
+        let static_route = from_system_values(Some("http=one:81;https=two:82"), true, Some("pac")).unwrap();
+        assert_eq!(static_route.child_proxies(), (Some("http://one:81"), Some("http://two:82")));
+        for (auto, pac) in [(true, None), (false, Some("pac"))] {
+            assert!(matches!(from_system_values(None, auto, pac), Err(ProxyError::AutomaticProxy)));
+        }
+        assert!(matches!(from_system_values(Some(" "), false, None), Err(ProxyError::SystemSettings)));
+        assert_eq!(from_system_values(None, false, None).unwrap().child_proxies(), (None, None));
+    }
 }
 
 #[cfg(not(windows))]

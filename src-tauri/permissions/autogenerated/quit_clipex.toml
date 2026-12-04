@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-quit-clipex"
+description = "Enables the quit_clipex command without any pre-configured scope."
+commands.allow = ["quit_clipex"]
+
+[[permission]]
+identifier = "deny-quit-clipex"
+description = "Denies the quit_clipex command without any pre-configured scope."
+commands.deny = ["quit_clipex"]

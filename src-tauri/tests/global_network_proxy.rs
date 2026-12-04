@@ -64,6 +64,33 @@ fn legacy_port_becomes_global_default_and_new_setting_wins() {
     assert_eq!(clipex_lib::settings::load(dir.path()), saved);
 }
 
+#[test]
+fn explicit_routes_survive_reload_and_do_not_inherit_legacy_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("config.json"),
+        br#"{"sync":{"proxy_mode":"manual","manual_proxy_port":18765}}"#,
+    ).unwrap();
+    let app = AppState::open(dir.path().to_owned(), None).unwrap();
+    for mode in [ProxyMode::Direct, ProxyMode::System, ProxyMode::Manual] {
+        let previous = app.settings.read().unwrap().clone();
+        app.update_settings(AppSettings {
+            network_proxy: Some(NetworkProxyConfig {
+                mode, manual_url: Some("HTTP://LOCALHOST:19231/".into()), ..Default::default()
+            }),
+            ..previous
+        }).unwrap();
+        // Read the isolated file anew exactly as startup does; never consult host settings.
+        let restarted = effective(&clipex_lib::settings::load(dir.path()));
+        assert_eq!(restarted.mode, mode);
+        assert_eq!(restarted.manual_url.as_deref(),
+            (mode == ProxyMode::Manual).then_some("http://localhost:19231"));
+        if mode == ProxyMode::Direct {
+            assert_eq!(resolve(&restarted).unwrap().child_proxies(), (None, None));
+        }
+    }
+}
+
 fn listener() -> TcpListener {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()
 }

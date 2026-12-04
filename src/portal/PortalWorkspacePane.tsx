@@ -17,11 +17,16 @@ import { PortalTabs } from "./PortalTabs";
 import { useNativeViewport } from "./useNativeViewport";
 import type { PortalWorkspace } from "./usePortalWorkspace";
 
-export function PortalWorkspacePane({ workspace, lib }: { workspace: PortalWorkspace; lib: Library }) {
-  const [settingsRequested, setSettingsRequested] = useState(false);
+export function PortalWorkspacePane({ workspace, lib, openNetworkSettings }: {
+  workspace: PortalWorkspace; lib: Library; openNetworkSettings: () => void;
+}) {
+  const [settingsRequested, setSettingsRequested] = useState<"browser" | "network" | null>(null);
   const [snifferOpen, setSnifferOpen] = useState(false);
   const drawer = workspace.drawerOpen ? "archive" : snifferOpen ? "sniffer" : null;
-  const viewport = useNativeViewport(workspace, drawer, settingsRequested);
+  const viewport = useNativeViewport(workspace, drawer, settingsRequested !== null);
+  useLayoutEffect(() => {
+    if (settingsRequested === "network" && viewport.settingsReady) openNetworkSettings();
+  }, [settingsRequested, viewport.settingsReady, openNetworkSettings]);
   const active = workspace.activeTab;
   const webId = active?.kind === "web" ? active.tab_id : null;
   const ready = !!webId && viewport.status === "ready";
@@ -59,12 +64,12 @@ export function PortalWorkspacePane({ workspace, lib }: { workspace: PortalWorks
       }}>
       <PortalTabs workspace={workspace} />
       <PortalNavigationBar workspace={workspace} count={page?.items.length ?? 0} snifferOpen={drawer === "sniffer"}
-        settingsRequested={settingsRequested} toggleSettings={() => setSettingsRequested((open) => !open)}
+        settingsRequested={settingsRequested === "browser"} toggleSettings={() => setSettingsRequested((open) => open === "browser" ? null : "browser")}
         toggleSniffer={() => { setSnifferOpen(drawer !== "sniffer"); workspace.setDrawerOpen(false); }} />
       {viewport.layoutError && <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 bg-amber-950 px-3 py-1 text-xs text-amber-100">
         {viewport.layoutError}<button type="button" onClick={viewport.retryLayout} className="underline">重试窗口布局</button>
         {(settingsRequested || drawer) && <button type="button" className="underline"
-          onClick={() => { setSettingsRequested(false); closeDrawer(); }}>取消面板</button>}
+          onClick={() => { setSettingsRequested(null); closeDrawer(); }}>取消面板</button>}
       </div>}
       <div className="flex min-h-0 min-w-0 flex-1">
         <div ref={viewport.node} data-portal-native-viewport data-portal-status={viewport.status}
@@ -72,7 +77,8 @@ export function PortalWorkspacePane({ workspace, lib }: { workspace: PortalWorks
           {active?.kind === "start" ? <PortalStartPage key={active.tab_id} workspace={workspace} />
             : viewport.status === "sleeping" ? <button type="button" data-portal-retry disabled={workspace.busy} onClick={viewport.retry}
               className="rounded bg-emerald-900 px-3 py-2 text-emerald-100">唤醒网页</button>
-              : <PortalStatusOverlay status={viewport.status} diagnostic={viewport.diagnostic} guardProcess={viewport.guardProcess} retry={viewport.retry} />}
+              : <PortalStatusOverlay status={viewport.status} diagnostic={viewport.diagnostic} guardProcess={viewport.guardProcess}
+                 retry={viewport.retry} openNetworkSettings={() => setSettingsRequested("network")} />}
         </div>
         {drawer && <div tabIndex={viewport.drawerReady ? -1 : undefined} ref={panel} data-portal-drawer-slot
           aria-hidden={!viewport.drawerReady} {...(viewport.drawerReady ? {} : { inert: "" })}
@@ -83,8 +89,8 @@ export function PortalWorkspacePane({ workspace, lib }: { workspace: PortalWorks
               targetName={targetName} targetError={targetError} close={closeDrawer} />}
         </div>}
       </div>
-      {settingsRequested && viewport.settingsReady && <PortalBrowserSettings workspace={workspace} lib={lib}
-        close={() => setSettingsRequested(false)} openQueue={() => { setSnifferOpen(false); workspace.setDrawerOpen(true); }}
+      {settingsRequested === "browser" && viewport.settingsReady && <PortalBrowserSettings workspace={workspace} lib={lib}
+        close={() => setSettingsRequested(null)} openQueue={() => { setSnifferOpen(false); workspace.setDrawerOpen(true); }}
         clearPage={() => { if (page) sniffer.clear(page.epoch); }} clearEnabled={!!page && !sniffer.clearing} />}
     </main>
   );

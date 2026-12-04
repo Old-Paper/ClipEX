@@ -14,6 +14,9 @@ import type { SyncControls } from "../hooks/useSync";
 import type { RootInfo } from "../types/generated/RootInfo";
 import { GuardStatusDetails } from "./GuardStatusView";
 import { NetworkProxySettingsTab } from "./NetworkProxySettingsTab";
+import { restartAfterSave, RestartAfterSaveError, type ProxyAction } from "./networkProxyAction";
+import { runProxyAction, runSettingsAction } from "./settingsActions";
+import { restartClipEx } from "../api/lifecycle";
 import { PreviewSettingsTab } from "./PreviewSettingsTab";
 import { SyncSettingsTab } from "./SyncSettingsTab";
 import { UpdateSettingsTab } from "../update/UpdateSettingsTab";
@@ -105,38 +108,37 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
   const idleValue = Number(idle);
   const idleValid = Number.isInteger(idleValue) && idleValue >= 30 && idleValue <= 3600;
 
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!settings || !idleValid || process.trim() || pendingSave.current) return;
+  async function run<T>(operation: () => Promise<T>) {
+    if (pendingSave.current) throw new Error("设置操作仍在进行，请稍后重试。");
     pendingSave.current = true;
     setSaving(true);
+    try { return await operation(); }
+    finally { pendingSave.current = false; setSaving(false); }
+  }
+
+  const saveProxy = (action: ProxyAction, change: NetworkProxyConfig | null) => run(() =>
+    runProxyAction(action, change, (network_proxy) => setSettings((current) => current && { ...current, network_proxy })));
+
+  async function save(action: ProxyAction) {
+    if (pendingSave.current || (action !== "quit" && (!settings || !idleValid || process.trim()))) return;
     setSaveError("");
     try {
-      await updateSettings({ ...settings, idle_secs: idleValue, network_proxy: null });
-      if (dialog.current?.open) onClose();
+      if (action === "quit") await saveProxy("quit", null);
+      else if (settings) await run(() => runSettingsAction(async () => {
+        await updateSettings({ ...settings, idle_secs: idleValue, network_proxy: null });
+        if (action === "restart") await restartAfterSave(restartClipEx);
+        else if (dialog.current?.open) onClose();
+      }));
     } catch (error) {
-      if (dialog.current?.open) setSaveError(errorText(error));
-    } finally {
-      pendingSave.current = false;
-      setSaving(false);
+      if (!dialog.current?.open) return;
+      setSaveError(error instanceof RestartAfterSaveError ? "设置已保存，但未能重启 ClipEX。请彻底退出后重新打开。"
+        : action === "quit" ? "未能彻底退出 ClipEX，请重试。" : `保存设置失败：${errorText(error)}`);
     }
   }
 
-  async function saveProxy(proxy: NetworkProxyConfig): Promise<NetworkProxyConfig> {
-    if (pendingSave.current) throw new Error("settings save in progress");
-    pendingSave.current = true;
-    setSaving(true);
-    try {
-      // Read persisted settings, not the unsaved performance form draft.
-      const latest = await getSettings();
-      const result = await updateSettings({ ...latest, network_proxy: proxy });
-      const saved = result.network_proxy ?? proxy;
-      setSettings((current) => current && { ...current, network_proxy: saved });
-      return saved;
-    } finally {
-      pendingSave.current = false;
-      setSaving(false);
-    }
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save("save");
   }
 
   const loadingSettings = readError ? (
@@ -150,8 +152,8 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
     <dialog
       ref={dialog}
       aria-labelledby="settings-title"
-      onCancel={(e) => { e.preventDefault(); if (!saving) onClose(); }}
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100vh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-white/10 bg-[#202024] p-0 text-[12px] text-zinc-300 shadow-2xl backdrop:bg-black/60"
+      onCancel={(e) => { e.preventDefault(); if (!pendingSave.current) onClose(); }}
+      className="fixed inset-0 m-auto h-fit max-h-[calc(100vh-2rem)] w-[min(36rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-white/10 bg-[#202024] p-0 text-[12px] text-zinc-300 shadow-2xl backdrop:bg-black/60"
     >
       <header className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3">
         <h2 id="settings-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-100"><Settings size={15} aria-hidden="true" /> 设置</h2>
@@ -173,7 +175,7 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
         ))}
       </div>
       <section role="tabpanel" id="settings-panel-performance" aria-labelledby="settings-tab-performance" hidden={tab !== "performance"}>
-        <form onSubmit={(e) => void save(e)}>
+        <form onSubmit={onSubmit}>
           <div className="max-h-[calc(100vh-12rem)] min-h-12 space-y-4 overflow-y-auto px-5 py-4">
             {!settings && loadingSettings}
             {settings && (
@@ -240,11 +242,13 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
             </section>
             {saveError && <p role="alert" className="text-red-300">保存设置失败：{saveError}</p>}
           </div>
-          <footer className="flex justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
+            <button type="button" data-settings-quit disabled={saving} onClick={() => void save("quit")}
+              title="不保留托盘，也不保存未提交的更改" className={secondary}>彻底退出 ClipEX</button>
             <button type="button" onClick={onClose} disabled={saving} className={secondary}>取消</button>
-            <button type="submit" disabled={!settings || !idleValid || !!process.trim() || saving} className={primary}>
-              {saving ? "正在保存…" : "保存设置"}
-            </button>
+            <button type="submit" disabled={!settings || !idleValid || !!process.trim() || saving} className={secondary}>保存设置</button>
+            <button type="button" data-settings-restart disabled={!settings || !idleValid || !!process.trim() || saving}
+              onClick={() => void save("restart")} className={primary}>保存并立即重启</button>
           </footer>
         </form>
       </section>

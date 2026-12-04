@@ -2,7 +2,7 @@
 // 输入：工作区快照、激活 UUID 及显式标签操作。
 // 输出：可滚动的纯网页标签行，关闭或新建由 Rust 决定后续活动页。
 import { useLayoutEffect, useRef } from "react";
-import { Globe, LayoutGrid, Moon, Plus, X } from "lucide-react";
+import { Folder, Globe, LayoutGrid, Moon, Plus, X } from "lucide-react";
 import type { PortalWorkspace } from "./usePortalWorkspace";
 
 export function PortalTabs({ workspace }: { workspace: PortalWorkspace }) {
@@ -13,6 +13,10 @@ export function PortalTabs({ workspace }: { workspace: PortalWorkspace }) {
   }, [active]);
   return (
     <nav data-portal-tabs aria-label="网页标签" className="flex h-10 min-w-0 shrink-0 items-end gap-1 border-b border-white/10 bg-[#17191b] px-2 text-xs">
+      <button type="button" data-portal-return-library onClick={workspace.leave} title="返回素材库（Alt+L）"
+        className="mb-1 flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[#293039] px-2 text-sky-100 hover:bg-[#35404d]">
+        <Folder size={14} aria-hidden="true" /> 返回素材库
+      </button>
       <div className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:thin]">
         {workspace.view.tabs.map((tab) => {
           const selected = tab.tab_id === active;

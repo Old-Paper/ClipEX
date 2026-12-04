@@ -126,6 +126,8 @@ pub fn run() {
             bootstrap::complete_onboarding,
             bootstrap::get_settings,
             bootstrap::update_settings,
+            tray::restart_clipex,
+            tray::quit_clipex,
             commands::update::get_update_settings,
             commands::update::set_update_preferences,
             commands::update::ignore_update_version,
@@ -180,15 +182,5 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building ClipEX");
-    app.run(|app, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
-            use tauri::Manager;
-            single_instance::stop(app);
-            portal::close(app);
-            if let Some(service) = app.try_state::<mcp::McpService>() {
-                service.shutdown();
-            }
-        }
-        tray::on_run_event(app, event);
-    });
+    app.run(tray::on_run_event);
 }

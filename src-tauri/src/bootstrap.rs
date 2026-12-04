@@ -19,7 +19,10 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(err) = crate::guard::job::lower_priority() {
         eprintln!("warning: ClipEX could not lower process priority: {err}");
     }
-    let isolation = crate::media_smoke::requested()?;
+    let mut isolation = crate::media_smoke::requested()?;
+    let network_smoke = isolation
+        .as_ref()
+        .is_some_and(|paths| paths.network.is_some());
     #[cfg(all(windows, feature = "sync-smoke"))]
     let stage_b = if std::env::var_os("CLIPEX_STAGE_B_SMOKE").is_some_and(|flag| flag == "1") {
         let paths = isolation
@@ -51,7 +54,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     if ai_smoke && isolation.is_none() {
         return Err("AI smoke requires an isolated temporary directory".into());
     }
-    crate::single_instance::init(app, isolation.is_some())?;
+    crate::single_instance::init(app, isolation.as_ref())?;
     let data_dir = match &isolation {
         Some(paths) => paths.data.clone(),
         None => app.path().app_local_data_dir()?,
@@ -80,7 +83,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let portal = crate::portal::Portal::new(
         data_dir,
-        isolation.is_some() && witness.is_none(),
+        isolation.is_some() && witness.is_none() && !network_smoke,
         witness.as_ref(),
         || state.network_proxy_config(),
     )?;
@@ -183,7 +186,14 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(not(all(windows, feature = "sync-smoke")))]
     let _ = main_window;
-    crate::tray::init(app.handle())?;
+    let network_profile = isolation
+        .as_ref()
+        .filter(|_| network_smoke)
+        .map(|p| p.webview.clone());
+    crate::tray::init(app.handle(), network_profile)?;
+    if let Some(pins) = isolation.as_mut().and_then(|paths| paths.network.take()) {
+        app.manage(pins);
+    }
     let state = app.state::<AppState>();
     state.guard.start(state.hooks.clone())?;
     crate::media::live_queue::LiveMedia::init(app.handle());

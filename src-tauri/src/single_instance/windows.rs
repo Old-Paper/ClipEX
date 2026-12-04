@@ -116,14 +116,34 @@ mod tests {
     use std::{process::Command, sync::mpsc, time::Duration};
 
     const CHILD_DIR: &str = "CLIPEX_TEST_INSTANCE_DIR";
+    const EXPECT_SECONDARY: &str = "CLIPEX_TEST_INSTANCE_SECONDARY";
 
     #[test]
-    fn secondary_process() {
+    fn claim_in_child() {
         let local = tempfile::tempdir().unwrap();
         let inherited = std::env::var_os(CHILD_DIR);
         let directory = inherited.as_deref().map_or(local.path(), Path::new);
         let claim = Primary::claim(directory, || {}).unwrap();
-        assert_eq!(claim.is_none(), inherited.is_some());
+        let expect_secondary = inherited.is_some() && std::env::var_os(EXPECT_SECONDARY).is_some();
+        assert_eq!(claim.is_none(), expect_secondary);
+    }
+
+    fn check_child(directory: &Path, secondary: bool) {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "single_instance::windows::tests::claim_in_child"])
+            .env(CHILD_DIR, directory.join("."));
+        if secondary {
+            command.env(EXPECT_SECONDARY, "1");
+        } else {
+            command.env_remove(EXPECT_SECONDARY);
+        }
+        let output = command.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{output:?}"
+        );
     }
 
     #[test]
@@ -131,23 +151,22 @@ mod tests {
         let first = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let (tx, rx) = mpsc::channel();
-        let primary = Primary::claim(first.path(), move || tx.send(()).unwrap())
+        let mut primary = Primary::claim(first.path(), move || tx.send(()).unwrap())
             .unwrap()
             .unwrap();
         let _independent = Primary::claim(other.path(), || {}).unwrap().unwrap();
         assert!(rx.try_recv().is_err());
 
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "single_instance::windows::tests::secondary_process",
-            ])
-            .env(CHILD_DIR, first.path().join("."))
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{status:?}");
+        check_child(first.path(), true);
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        // Normal quit stops the listener but keeps the mutex until process exit.
+        primary.stop_listening();
+        check_child(first.path(), true);
+
+        // Restart drops the primary instead, so a relaunched process can claim it.
         drop(primary);
-        assert!(Primary::claim(first.path(), || {}).unwrap().is_some());
+        check_child(first.path(), false);
+        check_child(other.path(), true);
     }
 }

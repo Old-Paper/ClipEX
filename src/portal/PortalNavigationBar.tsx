@@ -31,7 +31,7 @@ export function PortalNavigationBar({ workspace, count, snifferOpen, settingsReq
         <Radar size={15} aria-hidden="true" /><span className="text-emerald-300">{count}</span>
       </button>
       <button type="button" data-portal-settings aria-label="浏览器设置" aria-haspopup="dialog" aria-expanded={settingsRequested}
-        title="浏览器设置 · 返回本地素材库（Alt+L）" onClick={toggleSettings} className={BUTTON}><Settings size={15} /></button>
+        title="浏览器设置" onClick={toggleSettings} className={BUTTON}><Settings size={15} /></button>
     </header>
   );
 }

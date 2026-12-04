@@ -1,12 +1,13 @@
-// 职责：将素材网代理快照转换成没有直连回退的 Chromium 参数。
-// 输入：全局代理解析结果或隔离验收配置，以及可能覆盖代理的环境变量。
-// 输出：原生 WebView2 启动参数或脱敏诊断；不改变环境或系统策略。
-use crate::{models::PortalDiagnostic, network_proxy::ProxyError};
+// 职责：将启动快照转换成无直连回退的 WebView2 路由，保留独立的验收路由。
+// 输入：全局代理解析结果、隔离配置，以及可能覆盖浏览器参数的环境变量。
+// 输出：供启动与核验共用的开关；生产直连必须另行取得受限公网网关。
+use crate::{models::PortalDiagnostic, network_proxy::{ProxyError, ResolvedProxy}};
 
 use super::{config::PortalConfig, diagnostics::issue};
 
-const TRANSPORT_FLAGS: &str =
-    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic";
+const NO_UDP: &str = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+const NO_BYPASS: &str = "--proxy-bypass-list=<-loopback>";
+const BLOCKED: &str = "clipex-denied.invalid";
 const OVERRIDES: &[&str] = &[
     "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
     "WEBVIEW2_ENVIRONMENT_PARAMS",
@@ -14,83 +15,108 @@ const OVERRIDES: &[&str] = &[
     "WEBVIEW2_USE_EDGE_VIEW",
 ];
 
-pub(super) fn arguments(config: &PortalConfig) -> Result<String, PortalDiagnostic> {
-    // The loader can append arguments after ours. Refuse known process-level
-    // overrides rather than letting a duplicate switch alter the route.
+pub(super) struct Switches(Vec<String>);
+
+impl Switches {
+    fn new(route: Vec<String>) -> Self {
+        let mut args = route;
+        args.extend([NO_UDP.to_owned(), "--disable-quic".to_owned()]);
+        Self(args)
+    }
+
+    // Endpoints are canonicalized and restricted below; only our own resolver rule has spaces.
+    pub(super) fn command_line(&self) -> String {
+        self.0.iter().map(|arg| {
+            if arg.contains(' ') { format!("\"{arg}\"") } else { arg.clone() }
+        }).collect::<Vec<_>>().join(" ")
+    }
+
+    pub(super) fn expected(&self) -> Vec<&str> {
+        self.0.iter().map(String::as_str).collect()
+    }
+}
+
+pub(super) enum Route {
+    PinnedDirect,
+    Explicit(Switches),
+}
+
+pub(super) fn select(config: &PortalConfig) -> Result<Route, PortalDiagnostic> {
     if OVERRIDES.iter().any(|key| std::env::var_os(key).is_some()) {
         return Err(issue(
-            "proxy_config",
-            "webview_override",
+            "proxy_config", "webview_override",
             "WebView2 启动环境可能覆盖素材网代理。请清除浏览器启动覆盖后重试。",
         ));
     }
-    let route = if config.isolated {
-        // Normally bypass the dead proxy for the exact fixture origin only.
-        // Proxy smoke instead routes that fixture through its loopback mock proxy.
-        isolated_route(
-            config.mock.as_ref().and_then(url::Url::port),
-            config.smoke_proxy_port,
-        )
-    } else {
-        let proxy = config.proxy.as_ref().map_err(|error| match error {
-            ProxyError::AutomaticProxy => issue(
-                "proxy_config",
-                "automatic_proxy_unsupported",
-                "素材网不支持 Windows 自动代理脚本或自动检测。请选择手动代理或直连并重启 ClipEX。",
-            ),
-            _ => invalid_proxy(),
-        })?;
-        configured_route(proxy.http(), proxy.https())?
-    };
-    Ok(format!("{route} {TRANSPORT_FLAGS}"))
+    if config.isolated {
+        return Ok(Route::Explicit(isolated_route(
+            config.mock.as_ref().and_then(url::Url::port), config.smoke_proxy_port,
+        )));
+    }
+    configured_route(config.proxy.as_ref())
 }
 
-fn isolated_route(mock_port: Option<u16>, smoke_proxy_port: Option<u16>) -> String {
-    if let Some(port) = smoke_proxy_port {
+fn configured_route(proxy: Result<&ResolvedProxy, &ProxyError>) -> Result<Route, PortalDiagnostic> {
+    let proxy = proxy.map_err(|error| match error {
+        ProxyError::AutomaticProxy => issue(
+            "proxy_config", "automatic_proxy_unsupported",
+            "素材网不支持 Windows 自动代理脚本或自动检测。请选择手动代理或直连并重启 ClipEX。",
+        ),
+        _ => invalid_proxy(),
+    })?;
+    match (proxy.http(), proxy.https()) {
+        (None, None) => Ok(Route::PinnedDirect),
+        (Some(_), Some(https)) => {
+            // Only HTTPS:443 is admitted by the native navigation/resource filters. The
+            // trusted proxy resolves public site names; it must enforce private-IP denial.
+            // Chromium uses the non-empty 'other' list (socks=) first for WS/WSS. Do not
+            // offer those or plaintext HTTP an upstream, even if a renderer omits a hook.
+            let https = chromium_endpoint(https)?;
+            let deny = format!("http://{BLOCKED}:1");
+            Ok(Route::Explicit(Switches::new(vec![
+                format!("--proxy-server=http={deny};https={https};socks={deny}"),
+                NO_BYPASS.to_owned(),
+                format!("--host-resolver-rules=MAP {BLOCKED} ~NOTFOUND"),
+                "--dns-prefetch-disable".to_owned(),
+            ])))
+        }
+        _ => Err(invalid_proxy()),
+    }
+}
+
+pub(super) fn pinned_direct(port: u16) -> Switches {
+    // This loopback gateway is the sole route; --no-proxy-server would disable it,
+    // bypassing full DNS-answer validation and fixed SocketAddr dialing.
+    Switches::new(vec![
+        format!("--proxy-server=http://127.0.0.1:{port}"), NO_BYPASS.to_owned(),
+        // Chromium applies resolver rules to the explicit proxy itself, even to a numeric host.
+        // Exclude only the gateway address from DNS denial. This is not a proxy bypass rule.
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1".to_owned(),
+        "--dns-prefetch-disable".to_owned(),
+    ])
+}
+
+fn isolated_route(mock_port: Option<u16>, smoke_proxy_port: Option<u16>) -> Switches {
+    let (server, bypass) = if let Some(port) = smoke_proxy_port {
         let endpoint = format!("http://127.0.0.1:{port}");
-        return proxy_map(&endpoint, &endpoint, "<-loopback>");
-    }
-    let mut route = "--proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>".to_owned();
-    if let Some(port) = mock_port {
-        route.push_str(&format!(";http://127.0.0.1:{port}"));
-    }
-    route
-}
-
-fn configured_route(http: Option<&str>, https: Option<&str>) -> Result<String, PortalDiagnostic> {
-    let (http, https) = match (http, https) {
-        (None, None) => return Ok("--no-proxy-server".to_owned()),
-        (Some(http), Some(https)) => (chromium_endpoint(http)?, chromium_endpoint(https)?),
-        // A missing scheme in Chromium's map risks falling back to direct.
-        _ => return Err(invalid_proxy()),
+        (format!("http={endpoint};https={endpoint};socks={endpoint}"), NO_BYPASS.to_owned())
+    } else {
+        let bypass = mock_port.map_or_else(|| NO_BYPASS.to_owned(), |p| format!("{NO_BYPASS};http://127.0.0.1:{p}"));
+        ("http://127.0.0.1:1".to_owned(), bypass)
     };
-    Ok(proxy_map(
-        &http,
-        &https,
-        "<-loopback>;localhost;127.0.0.1;[::1]",
-    ))
-}
-
-fn proxy_map(http: &str, https: &str, bypass: &str) -> String {
-    // Chromium's `socks=` names the catch-all list, including WebSockets. Explicit
-    // URL schemes still select the actual proxy protocol for that list.
-    format!("--proxy-server=http={http};https={https};socks={https} --proxy-bypass-list={bypass}")
+    Switches::new(vec![format!("--proxy-server={server}"), bypass])
 }
 
 fn chromium_endpoint(raw: &str) -> Result<String, PortalDiagnostic> {
     let (scheme, endpoint) = raw.split_once("://").ok_or_else(invalid_proxy)?;
-    // The shared resolver validates URLs; enforce a narrower command-line
-    // grammar so Chromium cannot parse a host as a rule, list or switch.
-    if endpoint.is_empty()
-        || !endpoint.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':' | b'[' | b']')
-        })
-    {
+    // Even a canonicalized URL must not introduce a new Chromium rule, list or switch.
+    if endpoint.is_empty() || !endpoint.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':' | b'[' | b']')
+    }) {
         return Err(invalid_proxy());
     }
     let scheme = match scheme {
         "http" | "https" | "socks5" => scheme,
-        // Chromium SOCKSv5 always delegates target DNS lookup to the proxy.
         "socks5h" => "socks5",
         _ => return Err(invalid_proxy()),
     };
@@ -98,63 +124,9 @@ fn chromium_endpoint(raw: &str) -> Result<String, PortalDiagnostic> {
 }
 
 fn invalid_proxy() -> PortalDiagnostic {
-    issue(
-        "proxy_config",
-        "invalid_proxy",
-        "无法应用全局网络代理。请检查代理设置后完全退出并重启 ClipEX。",
-    )
+    issue("proxy_config", "invalid_proxy", "无法应用全局网络代理。请检查代理设置后完全退出并重启 ClipEX。")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn direct_is_explicit_and_split_proxy_covers_other_protocols() {
-        assert_eq!(configured_route(None, None).unwrap(), "--no-proxy-server");
-        assert_eq!(
-            configured_route(Some("http://proxy.test:8080"), Some("socks5h://[::1]:1080")).unwrap(),
-            "--proxy-server=http=http://proxy.test:8080;https=socks5://[::1]:1080;socks=socks5://[::1]:1080 \
-             --proxy-bypass-list=<-loopback>;localhost;127.0.0.1;[::1]"
-        );
-        assert_eq!(
-            configured_route(Some("https://proxy.test"), None)
-                .unwrap_err()
-                .code,
-            "invalid_proxy"
-        );
-    }
-
-    #[test]
-    fn endpoint_cannot_inject_chromium_proxy_rules_or_switches() {
-        for endpoint in [
-            "http://proxy.test,direct://",
-            "http://proxy.test;https=direct://",
-            "http://proxy.test=direct",
-            "http://proxy.test --no-proxy-server",
-            "http://proxy.test\"",
-        ] {
-            assert_eq!(
-                chromium_endpoint(endpoint).unwrap_err().code,
-                "invalid_proxy"
-            );
-        }
-    }
-
-    #[test]
-    fn isolated_route_has_only_its_exact_optional_mock_bypass() {
-        assert_eq!(
-            isolated_route(None, None),
-            "--proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>"
-        );
-        assert_eq!(
-            isolated_route(Some(8123), None),
-            "--proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>;http://127.0.0.1:8123"
-        );
-        assert_eq!(
-            isolated_route(Some(8123), Some(8125)),
-            "--proxy-server=http=http://127.0.0.1:8125;https=http://127.0.0.1:8125;socks=http://127.0.0.1:8125 \
-             --proxy-bypass-list=<-loopback>"
-        );
-    }
-}
+#[path = "webview_proxy_tests.rs"]
+mod tests;
