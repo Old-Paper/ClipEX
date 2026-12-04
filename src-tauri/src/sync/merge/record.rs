@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::db::sync_meta::{Color, Data, Kind, SyncRow};
+use crate::db::sync_meta::{Color, Data, Kind, SyncRow, NOTE_LWW_CLOCK_KEY};
 
 use super::{portable, valid_id, MergeError};
 
@@ -66,6 +66,7 @@ pub(super) struct Record {
     pub row: SyncRow,
     pub hash: String,
     pub data: Value,
+    pub note_revision: Option<i64>,
 }
 
 impl Record {
@@ -134,9 +135,18 @@ impl Record {
         Self::new(row, extra)
     }
 
-    pub(super) fn from_local(row: SyncRow) -> Result<Self, MergeError> {
-        let extra = portable::from_local(&row.extra_json)?;
-        Self::new(row, extra)
+    pub(super) fn from_local(mut row: SyncRow) -> Result<Self, MergeError> {
+        let extra = portable::parse(&row.extra_json)?;
+        let note_revision = (row.data.kind() == Kind::Note).then_some(row.updated_at);
+        if let (Some(revision), Some(clock)) = (note_revision, extra.get(NOTE_LWW_CLOCK_KEY)) {
+            row.updated_at = clock
+                .as_i64()
+                .filter(|value| *value <= revision)
+                .ok_or(MergeError::Invalid("invalid stored note sync clock"))?;
+        }
+        let mut record = Self::new(row, portable::from_local(extra)?)?;
+        record.note_revision = note_revision;
+        Ok(record)
     }
 
     fn new(row: SyncRow, extra_json: Map<String, Value>) -> Result<Self, MergeError> {
@@ -192,7 +202,12 @@ impl Record {
             "{:x}",
             Sha256::digest(serde_json_canonicalizer::to_vec(&data)?)
         );
-        Ok(Self { row, hash, data })
+        Ok(Self {
+            row,
+            hash,
+            data,
+            note_revision: None,
+        })
     }
 
     pub(super) fn kind(&self) -> Kind {

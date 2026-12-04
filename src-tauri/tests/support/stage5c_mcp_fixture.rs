@@ -64,7 +64,7 @@ impl Fixture {
             .unwrap();
         db.set_asset_tags(&third, vec!["thriller".into()], &device)
             .unwrap();
-        db.upsert_note(&first, NOTE.into(), &device).unwrap();
+        db.upsert_note(&first, NOTE.into(), None, &device).unwrap();
         db.set_asset_rating(vec![first.clone()], 2, &device)
             .unwrap();
         db.save_asset_rights(

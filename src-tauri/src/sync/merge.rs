@@ -15,8 +15,8 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{
     db::{
-        rights as db_rights,
-        sync_meta::{self, Kind},
+        next_note_version, rights as db_rights,
+        sync_meta::{self, Data, Kind, SyncRow, NOTE_LWW_CLOCK_KEY},
         AppDb, DbError,
     },
     models::AssetRights,
@@ -171,9 +171,7 @@ fn apply_snapshot(
                 counts.unchanged += 1;
                 continue;
             }
-            let mut winner = remote.row.clone();
-            winner.extra_json = portable::retain_local(&local.row.extra_json, &winner.extra_json)?;
-            sync_meta::write_record(&tx, &winner)?;
+            sync_meta::write_record(&tx, &stored_winner(remote, &local)?)?;
         } else {
             sync_meta::write_record(&tx, &remote.row)?;
         }
@@ -184,6 +182,30 @@ fn apply_snapshot(
     }
     tx.commit()?;
     Ok(counts)
+}
+
+fn stored_winner(remote: &Record, local: &Record) -> Result<SyncRow, MergeError> {
+    let mut winner = remote.row.clone();
+    let mut extra = portable::retain_local(&local.row.extra_json, &winner.extra_json)?;
+    if let (Data::Note(incoming), Data::Note(previous), Some(revision)) =
+        (&winner.data, &local.row.data, local.note_revision)
+    {
+        let clock = winner.updated_at;
+        winner.updated_at = if incoming == previous {
+            clock.max(revision)
+        } else {
+            next_note_version(clock, Some(revision))
+                .map_err(|_| MergeError::Invalid("note version exhausted"))?
+        };
+        // Keep the original LWW key for export and subsequent merges. Increasing that
+        // clock on a tie would change the winner of a later three-device exchange.
+        extra.remove(NOTE_LWW_CLOCK_KEY);
+        if winner.updated_at != clock {
+            extra.insert(NOTE_LWW_CLOCK_KEY.into(), clock.into());
+        }
+    }
+    winner.extra_json = serde_json::to_string(&extra)?;
+    Ok(winner)
 }
 
 fn valid_id(value: &str) -> Result<(), MergeError> {

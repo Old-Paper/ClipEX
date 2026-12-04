@@ -3,6 +3,10 @@
 // 输出：不含本机观察值的行；保留 FTS 行号及不可携带的本机扩展。
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
+// Not an x-* extension: this metadata is private to the replica and never exported.
+pub(crate) const NOTE_LWW_CLOCK_PATH: &str = "$.clipex_note_lww_clock";
+pub(crate) const NOTE_LWW_CLOCK_KEY: &str = "clipex_note_lww_clock";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Kind {
     Asset,

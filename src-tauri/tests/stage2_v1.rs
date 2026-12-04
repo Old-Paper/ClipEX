@@ -4,7 +4,11 @@
 #[path = "support/stage1.rs"]
 mod fixture;
 
-use clipex_lib::{db::connection::open_writer, models::AssetCardQuery, state::AppState};
+use clipex_lib::{
+    db::connection::open_writer,
+    models::{AssetCardQuery, NoteSaveResult, NoteWriteResult},
+    state::AppState,
+};
 use fixture::Library;
 use std::fs;
 
@@ -58,14 +62,13 @@ fn reopen_populated_v1_copy_preserves_constraints_trigger_and_failed_write_versi
         ..Default::default()
     };
     assert_eq!(state.db.list_asset_cards(query("旧版词")).unwrap().total, 1);
-    assert_eq!(
+    assert!(matches!(
         state
             .db
-            .upsert_note(&id, "新版词".into(), &device)
-            .unwrap()
-            .has_note,
-        true
-    );
+            .upsert_note(&id, "新版词".into(), Some(7), &device)
+            .unwrap(),
+        NoteWriteResult::Saved(NoteSaveResult { has_note: true, updated_at }) if updated_at > 7
+    ));
     let id_copy = id.clone();
     assert!(state
         .db

@@ -10,7 +10,7 @@ import type { AssetDetail } from "../types/generated/AssetDetail";
 import type { AssetMediaSpecs } from "../types/generated/AssetMediaSpecs";
 import type { AssetRightsView } from "../types/generated/AssetRightsView";
 import type { SaveAssetRightsRequest } from "../types/generated/SaveAssetRightsRequest";
-import type { NoteSaveResult } from "../types/generated/NoteSaveResult";
+import type { NoteWriteResult } from "../types/generated/NoteWriteResult";
 import type { TagSummary } from "../types/generated/TagSummary";
 import type { AssetPathInfo } from "../types/generated/AssetPathInfo";
 import type { DragOutcome } from "../types/generated/DragOutcome";
@@ -229,8 +229,8 @@ export function revealAsset(assetId: string): Promise<void> {
   return invoke("reveal_asset", { assetId });
 }
 
-export function upsertNote(assetId: string, body: string): Promise<NoteSaveResult> {
-  return invoke<NoteSaveResult>("upsert_note", { assetId, body });
+export function upsertNote(assetId: string, body: string, expectedUpdatedAt: number | null): Promise<NoteWriteResult> {
+  return invoke<NoteWriteResult>("upsert_note", { assetId, body, expectedUpdatedAt });
 }
 
 export function setAssetRating(assetIds: string[], rating: number): Promise<number> {
@@ -253,6 +253,10 @@ export function listTags(rootId: string | null = null): Promise<TagSummary[]> {
 
 export function backfillMissingColors(limit: number | null = null): Promise<number> {
   return invoke<number>("backfill_missing_colors", { limit });
+}
+
+export function isAssetNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "asset_not_found";
 }
 
 /** Narrow an unknown rejection to a readable message (IpcError or anything else). */

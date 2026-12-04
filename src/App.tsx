@@ -75,8 +75,8 @@ export default function App() {
   const inboxFilters = useMemo(() => ({ root_id: rootId, folder_rel_path: INBOX_PATH, include_subfolders: false, media_type: null }), [rootId]);
   const inboxPages = useAssetPages(inboxFilters, lib.reloadToken, scopeEpoch, readScope, inbox.open,
     undefined, undefined, undefined, lib.portalBrowseRevision + lib.indexRevision);
-  const browseSelection = useAssetSelection(pages);
-  const inboxSelection = useAssetSelection(inboxPages);
+  const browseSelection = useAssetSelection(pages, lib.indexRevision, scopeEpoch, readScope);
+  const inboxSelection = useAssetSelection(inboxPages, lib.indexRevision, scopeEpoch, readScope);
   const browseEdits = useAssetEdits(pages, filters, lib.refreshTags, scopeEpoch, readScope, lib.history);
   const inboxEdits = useAssetEdits(inboxPages, inboxFilters, lib.refreshTags, scopeEpoch, readScope, lib.history);
   const [lane, setLane] = useState<"browse" | "inbox">("browse");

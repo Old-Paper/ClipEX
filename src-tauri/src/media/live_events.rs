@@ -43,6 +43,19 @@ pub(super) fn publish_status(app: &AppHandle, status: MediaEnrichmentStatus) {
     }
 }
 
+pub(super) fn publish_root(app: &AppHandle, root_id: String) {
+    let service = app.state::<super::live_queue::LiveMedia>();
+    // Serialize root invalidation against emissions of already-drained updates.
+    let _events = service.updates.0.lock().unwrap();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.emit_to(
+            tauri::EventTarget::webview_window("main"),
+            "library-index-changed",
+            root_id,
+        );
+    }
+}
+
 pub(super) fn publish(app: &AppHandle, update: MediaMetadataUpdate) {
     let service = app.state::<super::live_queue::LiveMedia>();
     let mut updates = service.updates.0.lock().unwrap();
@@ -53,7 +66,9 @@ pub(super) fn publish(app: &AppHandle, update: MediaMetadataUpdate) {
     }
     if let Some(old) = updates.get(&update.asset_id) {
         update.inserted |= old.inserted;
-        update.replaced_asset_id = update.replaced_asset_id.or_else(|| old.replaced_asset_id.clone());
+        update.replaced_asset_id = update
+            .replaced_asset_id
+            .or_else(|| old.replaced_asset_id.clone());
     }
     updates.insert(update.asset_id.clone(), update);
     if start {
@@ -61,13 +76,41 @@ pub(super) fn publish(app: &AppHandle, update: MediaMetadataUpdate) {
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(200)).await;
             let service = app.state::<super::live_queue::LiveMedia>();
-            let batch = std::mem::take(&mut *service.updates.0.lock().unwrap());
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = main.emit_to(
-                    tauri::EventTarget::webview_window("main"),
-                    "media-metadata-updated",
-                    batch.into_values().collect::<Vec<_>>(),
-                );
+            let mut updates = service.updates.0.lock().unwrap();
+            let mut batch = std::mem::take(&mut *updates)
+                .into_values()
+                .collect::<Vec<_>>();
+            let state = app.state::<crate::state::AppState>();
+            // A worker may finish publishing after its location or probe generation changed.
+            let checked = state.db.read(|conn| {
+                let mut current = conn.prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM locations l JOIN media_meta m USING(asset_id)
+                     WHERE l.asset_id=?1 AND l.root_id=?2 AND l.rel_path=?3 AND l.missing=0
+                       AND m.indexed_at=?4)",
+                )?;
+                batch.retain(|item| {
+                    current
+                        .query_row(
+                            rusqlite::params![
+                                item.asset_id,
+                                item.root_id,
+                                item.rel_path,
+                                item.indexed_at
+                            ],
+                            |row| row.get::<_, bool>(0),
+                        )
+                        .unwrap_or(false)
+                });
+                Ok(())
+            });
+            if checked.is_ok() && !batch.is_empty() {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.emit_to(
+                        tauri::EventTarget::webview_window("main"),
+                        "media-metadata-updated",
+                        batch,
+                    );
+                }
             }
         });
     }

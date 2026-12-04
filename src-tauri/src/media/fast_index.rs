@@ -3,7 +3,6 @@
 // 输出：分批持久化的待补齐素材和扫描摘要；不读取文件内容。
 use std::{
     collections::{HashMap, HashSet},
-    fs,
     path::Path,
     sync::{Arc, TryLockError},
     thread,
@@ -20,18 +19,15 @@ use crate::{
         notes::unix_ms,
         MediaRoot,
     },
-    folders::paths::{join, PinnedDir},
+    folders::paths::PinnedDir,
     models::{IpcError, ScanSummary},
     state::AppState,
 };
 
-use super::{
-    fingerprint::{created_at, Stamp},
-    ignore_rules::{ignored_at, ignored_entry},
-    paths::{is_reparse_point, path_key},
-    probe::classify,
-    walk::ignore,
-};
+use super::{ignore_rules::ignored_at, live_index::Retry, paths::path_key, probe::classify};
+
+#[path = "fast_index_walk.rs"]
+mod fast_index_walk;
 
 pub fn scan_root_fast(
     state: &AppState,
@@ -56,12 +52,44 @@ pub fn scan_root_fast(
         .db
         .get_root(root_id)?
         .ok_or_else(|| IpcError::new("root_not_found", "Unknown mounted root"))?;
-    let root = PinnedDir::root(&mount, &state.data_dir)?;
+    scan_locked(state, &mount, force_rehash, false, cancel)
+}
+
+pub(super) fn reconcile_root(
+    state: &AppState,
+    root: &Path,
+    cancel: &CancelToken,
+) -> Result<Option<String>, Retry> {
+    let Ok(key) = path_key(root) else {
+        return Ok(None);
+    };
+    let _slot = state.scan_slot.try_lock().map_err(|_| Retry::Busy)?;
+    let mounts = state.db.mounted_roots().map_err(|_| Retry::Busy)?;
+    let Some(mount) = mounts.into_iter().find(|mount| mount.path_key == key) else {
+        return Ok(None);
+    };
+    let summary = scan_locked(state, &mount, false, true, cancel).map_err(|_| Retry::File)?;
+    if !summary.complete {
+        return Err(Retry::File);
+    }
+    Ok(Some(mount.root_id))
+}
+
+fn scan_locked(
+    state: &AppState,
+    mount: &MediaRoot,
+    force_rehash: bool,
+    reconcile_live: bool,
+    cancel: &CancelToken,
+) -> Result<ScanSummary, IpcError> {
+    let root = PinnedDir::root(mount, &state.data_dir)?;
+    let root_id = &mount.root_id;
     let mut scan = FastScan {
         state,
-        mount: &mount,
+        mount,
         cancel,
         force_rehash,
+        reconcile_live,
         prior: state.db.fast_prior(root_id)?,
         seen: HashSet::new(),
         summary: ScanSummary::default(),
@@ -70,25 +98,32 @@ pub fn scan_root_fast(
         rebind: Vec::new(),
     };
     let sidecars = state.settings.read().unwrap().ignore_sidecar_files;
-    walk(&root, sidecars, cancel, &mut scan)?;
+    fast_index_walk::walk(&root, sidecars, cancel, &mut scan)?;
     scan.flush()?;
     check_cancel(cancel)?;
     scan.summary.complete = scan.summary.deferred == 0;
     if scan.summary.complete {
-        let pending = scan
-            .prior
-            .into_values()
-            .map(|old| {
+        let mut pending = Vec::new();
+        for old in scan.prior.into_values() {
+            check_cancel(cancel)?;
+            if reconcile_live {
+                match fast_index_walk::confirm_unseen(&root, &old.rel, sidecars) {
+                    Ok(Some(hidden)) => pending.push((old.id, hidden)),
+                    Ok(None) | Err(_) => scan.summary.deferred += 1,
+                }
+            } else {
                 let path = root.path.join(&old.rel);
                 let hidden = crate::folders::paths::relative(&old.rel).is_err()
                     || ignored_at(&path, false, sidecars, &root.path);
-                (old.id, hidden)
-            })
-            .collect::<Vec<_>>();
-        scan.summary.marked_missing += state.db.fast_mark_missing(root_id, &pending, cancel)?;
-        state.db.allow_fast_rebind(root_id, &scan.rebind, cancel)?;
+                pending.push((old.id, hidden));
+            }
+        }
+        scan.summary.complete = scan.summary.deferred == 0;
+        if scan.summary.complete {
+            scan.summary.marked_missing += state.db.fast_mark_missing(root_id, &pending, cancel)?;
+            state.db.allow_fast_rebind(root_id, &scan.rebind, cancel)?;
+        }
     }
-    drop(_slot);
     for id in scan.queued {
         state.enrichment.enqueue(id);
     }
@@ -100,6 +135,7 @@ struct FastScan<'a> {
     mount: &'a MediaRoot,
     cancel: &'a CancelToken,
     force_rehash: bool,
+    reconcile_live: bool,
     prior: HashMap<String, FastPrior>,
     seen: HashSet<String>,
     summary: ScanSummary,
@@ -138,9 +174,11 @@ impl FastScan<'_> {
                 return Ok(());
             }
         }
-        let new_asset = same.is_none();
-        let enqueue = new_asset || self.force_rehash;
+        let refresh = self.reconcile_live && old.is_some() && same.is_none();
+        let new_asset = same.is_none() && !refresh;
+        let enqueue = new_asset || refresh || self.force_rehash;
         let id = same
+            .or_else(|| old.as_ref().filter(|_| refresh))
             .map(|row| row.id.clone())
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let old_id = if new_asset {
@@ -154,6 +192,7 @@ impl FastScan<'_> {
             old_id,
             new_asset,
             enqueue,
+            refresh,
             location,
             kind,
             ext,
@@ -196,69 +235,4 @@ impl FastScan<'_> {
         }
         Ok(())
     }
-}
-
-fn walk(
-    root: &PinnedDir,
-    sidecars: bool,
-    cancel: &CancelToken,
-    scan: &mut FastScan<'_>,
-) -> Result<(), IpcError> {
-    let mut stack = vec![(root.clone(), fs::read_dir(&root.path)?)];
-    while let Some((dir, entries)) = stack.last_mut() {
-        check_cancel(cancel)?;
-        let Some(item) = entries.next() else {
-            stack.pop();
-            continue;
-        };
-        let Ok(item) = item else {
-            scan.summary.deferred += 1;
-            continue;
-        };
-        // On Windows the metadata is from FindFirst/NextFileW, not a child
-        // file handle; an exclusive editor lock therefore does not hide the entry.
-        let Ok(meta) = item.metadata() else {
-            scan.summary.deferred += 1;
-            continue;
-        };
-        let name = item.file_name();
-        let Some(name) = name.to_str() else {
-            scan.summary.deferred += 1;
-            continue;
-        };
-        let path = dir.path.join(name);
-        if is_reparse_point(&meta)
-            || ignore(name, &meta, sidecars)
-            || ignored_entry(&path, meta.is_dir(), sidecars, &root.path)
-        {
-            continue;
-        }
-        let Ok(key) = path_key(&path) else {
-            scan.summary.deferred += 1;
-            continue;
-        };
-        if meta.is_dir() {
-            let mut child = dir.clone();
-            match child
-                .child(name, false)
-                .and_then(|()| Ok(fs::read_dir(&child.path)?))
-            {
-                Ok(items) => stack.push((child, items)),
-                Err(_) => scan.summary.deferred += 1,
-            }
-        } else if meta.is_file() {
-            let Ok(stamp) = Stamp::from_metadata(&meta) else {
-                scan.summary.deferred += 1;
-                continue;
-            };
-            scan.observe(Location {
-                path_key: key,
-                rel_path: join(&dir.rel, name),
-                file_name: name.to_owned(),
-                stamp,
-                file_created: created_at(&meta),
-            })?;
-        }
-    }
-    Ok(())
 }

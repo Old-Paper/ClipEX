@@ -11,14 +11,15 @@ use fixture::{request, Fixture};
 #[tokio::test]
 async fn local_search_hits_four_fields_and_accepts_literal_punctuation() {
     let f = Fixture::new();
-    f.state
-        .db
-        .upsert_note(
-            &f.winner,
-            r#"手写 needle-note %_\"#.into(),
-            &f.state.device_id,
-        )
-        .unwrap();
+    let db = &f.state.db;
+    let baseline = db.get_asset_detail(&f.winner).unwrap().note_updated_at;
+    db.upsert_note(
+        &f.winner,
+        r#"手写 needle-note %_\"#.into(),
+        baseline,
+        &f.state.device_id,
+    )
+    .unwrap();
     let id = f.winner.clone();
     f.state
         .db

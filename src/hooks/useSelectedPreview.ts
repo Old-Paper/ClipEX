@@ -2,7 +2,7 @@
 // 输入：选中 ID、已加载卡片、当前库作用域。
 // 输出：预览入口与能跨分页读取卡片的导航操作。
 import { useLayoutEffect, useState } from "react";
-import { getAssetDetail } from "../api/ipc";
+import { getAssetDetail, isAssetNotFound } from "../api/ipc";
 import { notify } from "../lib/notice";
 import { openQuickLook } from "../preview/engine";
 import { getPreview, usePreview } from "../preview/store";
@@ -23,9 +23,15 @@ export function useSelectedPreview(idList: string[], items: AssetCardView[], sco
     const id = previewIds[previewIds.indexOf(current.asset_id) + delta];
     const loaded = items.find((item) => item.asset_id === id);
     if (loaded) openQuickLook(loaded);
-    else if (id) void getAssetDetail(id).then(({ card: item }) => {
-      if (getPreview().mode === "quicklook" && getPreview().card === current && readScope().scopeEpoch === scopeEpoch) openQuickLook(item);
-    }).catch(() => notify("无法读取所选素材", "error"));
+    else if (id) {
+      const currentPreview = () => getPreview().mode === "quicklook" && getPreview().card === current
+        && readScope().scopeEpoch === scopeEpoch;
+      void getAssetDetail(id).then(({ card: item, abs_path: path }) => {
+        if (path !== null && currentPreview()) openQuickLook(item);
+      }, (error: unknown) => {
+        if (!isAssetNotFound(error) && currentPreview()) notify("无法读取所选素材", "error");
+      });
+    }
     return true;
   }
   return { previewIds, selectedPreview, navigateSelected };

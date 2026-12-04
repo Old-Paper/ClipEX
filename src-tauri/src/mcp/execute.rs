@@ -45,7 +45,13 @@ pub(super) fn execute(
     journal.recover(&tx, data, online)?;
     let mut fields = json!({});
     let (batch, reverse) = match mutation {
-        Mutation::Undo { id, .. } => (journal.checked_undo(&tx, data, online, id)?, true),
+        Mutation::Undo { id, .. } => {
+            let mut batch = journal.checked_undo(&tx, data, online, id)?;
+            if let super::undo::Change::Files(change) = &mut batch.change {
+                change.prepare_undo_notes(&tx, device_id)?;
+            }
+            (batch, true)
+        }
         Mutation::Organize { name, args, .. } => {
             let plan = plan(db, &tx, data, online, name, args.clone(), device_id)?;
             if matches!(

@@ -1,12 +1,12 @@
-// 职责：通过 ts-rs 把 models.rs 的契约导出到 src/types/generated/ 并核对产物。
-// 输入：clipex_lib::models::export_bindings 与 CARGO_MANIFEST_DIR。
-// 输出：生成的 .ts 文件（由 ts-rs 写入头部）与存在性/内容断言；不手改生成物。
+// 职责：隔离导出 ts-rs 契约，与前端绑定逐文件对比。
+// 输入：Rust 共享类型、已签入绑定与可选的 CLIPEX_EXPORT_TS 刷新开关。
+// 输出：无漂移断言；显式刷新时才更新前端生成文件。
 use std::path::PathBuf;
 
-#[path = "ts_export/contracts.rs"]
-mod contracts;
 #[path = "ts_export/browser_contracts.rs"]
 mod browser_contracts;
+#[path = "ts_export/contracts.rs"]
+mod contracts;
 
 const EXPECTED: &[&str] = &[
     "McpConfig",
@@ -101,6 +101,7 @@ const EXPECTED: &[&str] = &[
     "AudioStreamSpecs",
     "LabColor",
     "NoteSaveResult",
+    "NoteWriteResult",
     "TagSummary",
     "PortalSite",
     "PortalViewport",
@@ -135,8 +136,10 @@ const EXPECTED: &[&str] = &[
 
 #[test]
 fn export_ts_bindings_to_frontend() {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/types/generated");
-    clipex_lib::models::export_bindings(&out).expect("ts-rs export failed");
+    let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/types/generated");
+    let isolated = tempfile::tempdir().expect("create binding export directory");
+    let out = isolated.path();
+    clipex_lib::models::export_bindings(out).expect("ts-rs export failed");
     for name in EXPECTED {
         let file = out.join(format!("{name}.ts"));
         let text =
@@ -155,6 +158,27 @@ fn export_ts_bindings_to_frontend() {
     let mut expected: Vec<String> = EXPECTED.iter().map(|name| format!("{name}.ts")).collect();
     expected.sort();
     assert_eq!(present, expected);
-    contracts::assert_contracts(&out);
-    browser_contracts::assert_browser_contracts(&out);
+    contracts::assert_contracts(out);
+    browser_contracts::assert_browser_contracts(out);
+
+    if std::env::var_os("CLIPEX_EXPORT_TS").is_some_and(|flag| flag == "1") {
+        for name in &expected {
+            std::fs::copy(out.join(name), checkout.join(name)).expect("refresh binding");
+        }
+    }
+    let mut checked_in: Vec<_> = std::fs::read_dir(&checkout)
+        .expect("read checked-in bindings")
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    checked_in.sort();
+    assert_eq!(checked_in, expected, "checked-in binding file list drifted");
+    for name in expected {
+        let generated = std::fs::read_to_string(out.join(&name)).unwrap();
+        let checked_in = std::fs::read_to_string(checkout.join(&name)).unwrap();
+        assert_eq!(
+            generated,
+            checked_in.replace("\r\n", "\n"),
+            "binding drift: {name}"
+        );
+    }
 }

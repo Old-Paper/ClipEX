@@ -56,6 +56,7 @@ export function useLibrary() {
   const [portalRevision, setPortalRevision] = useState(0);
   const [portalBrowseRevision, setPortalBrowseRevision] = useState(0);
   const [indexRevision, setIndexRevision] = useState(0);
+  const [inboxIndexRevision, setInboxIndexRevision] = useState(0);
   const scanBusy = useRef(false);
   const [rootAction, setRootAction] = useState<string | null>(null);
   const changingRoots = rootAction !== null;
@@ -112,12 +113,37 @@ export function useLibrary() {
     await Promise.all([refreshFolders(), refreshTags()]);
     setReloadToken((token) => token + 1);
   }, [refreshFolders, refreshTags]);
-  const refreshIndexed = useCallback(() => {
+  const refreshIndexed = useCallback((refreshTree = true) => {
     clearPathCache();
     setIndexRevision((revision) => revision + 1);
-    void refreshFolders();
+    if (refreshTree) void refreshFolders();
     void refreshTags();
   }, [refreshFolders, refreshTags]);
+  useEffect(() => {
+    let live = true;
+    let unsubscribe: (() => void) | undefined;
+    let timer: number | undefined;
+    const changed = new Set<string>();
+    const flush = () => {
+      timer = undefined;
+      const mountedChanges = readRoots().filter(({ root_id }) => changed.has(root_id));
+      changed.clear();
+      if (!live || !mountedChanges.length) return;
+      const { activeRootId, crossSearch } = readScope();
+      const refreshTree = mountedChanges.some(({ root_id }) => root_id === activeRootId);
+      if (refreshTree || crossSearch) refreshIndexed(refreshTree);
+      else setInboxIndexRevision((revision) => revision + 1);
+    };
+    void getCurrentWebviewWindow().listen<string>("library-index-changed", ({ payload }) => {
+      if (!live || !readRoots().some(({ root_id }) => root_id === payload)) return;
+      changed.add(payload);
+      timer ??= window.setTimeout(flush, 100);
+    }).then((unlisten) => {
+      if (live) unsubscribe = unlisten;
+      else unlisten();
+    }).catch(() => { /* The optional event is unavailable outside the desktop shell. */ });
+    return () => { live = false; window.clearTimeout(timer); unsubscribe?.(); };
+  }, [readRoots, readScope, refreshIndexed]);
   const refreshPortalArchive = useCallback(async (root: string) => {
     clearPathCache();
     const { activeRootId, crossSearch } = readScope();
@@ -255,7 +281,7 @@ export function useLibrary() {
     tags, refreshTags, backfillColors, backfillingColors,
     hasFilters: filters.hasContentFilters || crossSearch || folderRelPath !== null,
     clearFilters, scanning, feedback, lastScanRootId, reloadToken, scan, addFolder,
-    refreshFolders, refreshLibrary, refreshPortalArchive, portalRevision, portalBrowseRevision, indexRevision,
+    refreshFolders, refreshLibrary, refreshPortalArchive, portalRevision, portalBrowseRevision, indexRevision, inboxIndexRevision,
     ...imports, mcpBatches, history, mountForOnboarding, scanAfterOnboarding,
   };
 }

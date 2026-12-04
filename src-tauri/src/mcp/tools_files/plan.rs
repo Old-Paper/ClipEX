@@ -10,7 +10,7 @@ use crate::mcp::{
     undo::{Change, Plan},
 };
 use crate::{
-    db::{notes::unix_ms, AppDb},
+    db::{next_note_version, notes::unix_ms, AppDb},
     folders::paths::{join, name, present, PinnedDir},
     identity::validate_uuid,
     media::ignore_rules::is_ignored_path,
@@ -149,9 +149,9 @@ pub(in crate::mcp) fn plan(
             if body != old_body {
                 after.note = Some(Note {
                     body,
-                    time: old.map_or(now, |n| now.max(n.time.saturating_add(1))),
+                    time: next_note_version(now, old.map(|n| n.time))?,
                     device: device.into(),
-                    extra: old.map_or_else(|| "{}".into(), |n| n.extra.clone()),
+                    extra: state::note_extra(tx, old)?,
                 });
             }
         }

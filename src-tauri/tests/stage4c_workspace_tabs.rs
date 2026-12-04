@@ -119,9 +119,9 @@ fn scoped_trees_cards_fts_and_counts_do_not_cross_mounts() {
     );
     let db = &ws.state.db;
     let device = &ws.state.device_id;
-    db.upsert_note(&alpha.1, "shared-needle in Alpha".into(), device)
+    db.upsert_note(&alpha.1, "shared-needle in Alpha".into(), None, device)
         .unwrap();
-    db.upsert_note(&beta.1, "shared-needle in Beta".into(), device)
+    db.upsert_note(&beta.1, "shared-needle in Beta".into(), None, device)
         .unwrap();
     for ((_, id), tags) in [
         (&alpha, vec!["a/only", "shared"]),
@@ -202,7 +202,7 @@ fn detach_preserves_originals_metadata_and_other_root_order() {
     let (s, a, b) = (&ws.state, &ws.a, &ws.b);
     let alpha = ws.cards(Some(a), None, None, None)[0].1.clone();
     let beta = ws.cards(Some(b), None, None, None)[0].clone();
-    s.db.upsert_note(&alpha, "unique detached note".into(), &s.device_id)
+    s.db.upsert_note(&alpha, "unique detached note".into(), None, &s.device_id)
         .unwrap();
     s.db.set_asset_rating(vec![alpha.clone()], 4, &s.device_id)
         .unwrap();

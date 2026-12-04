@@ -4,7 +4,7 @@
 use tauri::AppHandle;
 
 use super::library::run_blocking;
-use crate::models::{AssetDetail, IpcError, NoteSaveResult, TagSummary};
+use crate::models::{AssetDetail, IpcError, NoteWriteResult, TagSummary};
 
 #[tauri::command]
 pub async fn get_asset_detail(app: AppHandle, asset_id: String) -> Result<AssetDetail, IpcError> {
@@ -16,9 +16,10 @@ pub async fn upsert_note(
     app: AppHandle,
     asset_id: String,
     body: String,
-) -> Result<NoteSaveResult, IpcError> {
+    expected_updated_at: Option<i64>,
+) -> Result<NoteWriteResult, IpcError> {
     run_blocking(app, move |s| {
-        s.db.upsert_note(&asset_id, body, &s.device_id)
+        s.db.upsert_note(&asset_id, body, expected_updated_at, &s.device_id)
     })
     .await
 }

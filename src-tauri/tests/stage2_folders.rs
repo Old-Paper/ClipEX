@@ -110,7 +110,7 @@ fn folder_and_asset_recycle_preserve_identity_notes_rating_and_bytes() {
     write(&lib, "Old/Sub/original.txt", b"same bytes");
     assert_eq!(lib.scan(false).indexed, 1);
     let asset = lib.card("original.txt").asset_id;
-    s.db.upsert_note(&asset, "handwritten".into(), &s.device_id)
+    s.db.upsert_note(&asset, "handwritten".into(), None, &s.device_id)
         .unwrap();
     s.db.set_asset_rating(vec![asset.clone()], 4, &s.device_id)
         .unwrap();

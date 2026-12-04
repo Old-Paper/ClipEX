@@ -3,6 +3,8 @@
 // 输出：便携性、FTS、幂等、版本拒绝和冲突完整性的断言。
 #[path = "support/sync_merge_validation.rs"]
 mod validation;
+#[path = "support/sync_note_versions.rs"]
+mod note_versions;
 
 use std::{fs, path::Path};
 

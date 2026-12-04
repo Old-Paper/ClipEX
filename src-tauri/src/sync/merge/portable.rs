@@ -17,18 +17,17 @@ pub(super) fn parse(text: &str) -> Result<Object, MergeError> {
     Ok(map)
 }
 
-pub(super) fn from_local(text: &str) -> Result<Object, MergeError> {
-    let mut map = parse(text)?;
+pub(super) fn from_local(mut map: Object) -> Result<Object, MergeError> {
     map.retain(|key, _| namespace(key));
     validate(&map)?;
     Ok(map)
 }
 
-pub(super) fn retain_local(current: &str, new: &str) -> Result<String, MergeError> {
+pub(super) fn retain_local(current: &str, new: &str) -> Result<Object, MergeError> {
     let mut merged = parse(current)?;
     merged.retain(|key, _| !namespace(key));
     merged.extend(parse(new)?);
-    Ok(serde_json::to_string(&merged)?)
+    Ok(merged)
 }
 
 fn namespace(key: &str) -> bool {

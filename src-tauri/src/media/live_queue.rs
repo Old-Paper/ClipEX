@@ -1,44 +1,33 @@
-// 职责：合并归档与文件通知，串行处理单路径媒体任务。
-// 输入：最终落盘路径及可重试的忙碌或文件占用结果。
-// 输出：去重、限量及退避的索引任务；已提交的媒体事件。
+// 职责：把归档与文件通知接入串行单路径索引和挂载根对账。
+// 输入：授权挂载根、原生通知、归档路径和后台执行结果。
+// 输出：调度可取消的已去重任务，只发布已提交的媒体变化。
 use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 
-use crate::state::AppState;
+use crate::{cancel::CancelToken, state::AppState};
 
 use super::{live_events, live_index, live_watch::LiveWatch, paths};
+use pending::{Next, Pending};
 
-const DEBOUNCE: Duration = Duration::from_millis(400);
-const FILE_BACKOFF: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
-const GUARD_WAIT: Duration = Duration::from_secs(2);
-const MAX_AGE: Duration = Duration::from_secs(30 * 60);
-const MAX_PENDING: usize = 256;
+#[path = "live_queue_pending.rs"]
+mod pending;
 
-struct Job {
-    path: PathBuf,
-    due: Instant,
-    expires: Instant,
-    attempts: usize,
-}
-
-#[derive(Default)]
-struct Pending {
-    jobs: HashMap<String, Job>,
-    running: bool,
-    stopped: bool,
-}
+#[cfg(test)]
+#[path = "live_queue_tests.rs"]
+mod tests;
 
 #[derive(Default)]
 struct Queue {
     pending: Mutex<Pending>,
     wake: Notify,
+    cancel: CancelToken,
 }
 
 pub(crate) struct LiveMedia {
@@ -55,10 +44,10 @@ impl LiveMedia {
         let watch = LiveWatch::new({
             let handle = callback_handle.clone();
             let queue = queue.clone();
-            move |path| {
+            move |notice| {
                 let app = handle.lock().unwrap().clone();
                 if let Some(app) = app {
-                    schedule(&app, &queue, path, false);
+                    schedule(&app, &queue, |pending, now| pending.notice(notice, now));
                 }
             }
         });
@@ -74,10 +63,8 @@ impl LiveMedia {
 
     pub(crate) fn stop(&self) {
         self.callback_handle.lock().unwrap().take();
-        let mut pending = self.queue.pending.lock().unwrap();
-        pending.stopped = true;
-        pending.jobs.clear();
-        drop(pending);
+        self.queue.cancel.cancel();
+        self.queue.pending.lock().unwrap().stop();
         self.queue.wake.notify_one();
         self.watch.shutdown();
     }
@@ -93,27 +80,63 @@ pub(crate) fn refresh_watches(app: &AppHandle) {
     let Ok(roots) = s.db.mounted_roots() else {
         return;
     };
-    service
-        .watch
-        .set_roots(roots.into_iter().filter_map(|root| {
+    let roots: HashMap<_, _> = roots
+        .into_iter()
+        .filter_map(|root| {
             let path = paths::current_root(&root.display_path, &root.path_key).ok()?;
             paths::reject_private_overlap(&path, &s.data_dir).ok()?;
-            Some(path)
-        }));
+            Some((root.path_key, path))
+        })
+        .collect();
+    let watch_paths: Vec<_> = roots.values().cloned().collect();
+    service.queue.pending.lock().unwrap().set_roots(roots);
+    service.queue.wake.notify_one();
+    service.watch.set_roots(watch_paths);
 }
 
 pub(crate) fn filed(app: &AppHandle, path: PathBuf) {
-    if let Some(service) = app.try_state::<LiveMedia>() {
-        schedule(app, &service.queue, path, true);
-    }
-}
-
-fn schedule(app: &AppHandle, queue: &Arc<Queue>, path: PathBuf, preferred: bool) {
-    let Ok(key) = paths::path_key(&path) else {
+    let (Some(service), Ok(key)) = (app.try_state::<LiveMedia>(), paths::path_key(&path)) else {
         return;
     };
+    let root = service.queue.pending.lock().unwrap().root_for(&key);
+    let root = if let Some(root) = root {
+        (root, None)
+    } else {
+        // A newly attached root may already admit filing before its watch is installed.
+        // This fallback is on the application filing thread, never a native watcher.
+        let s = app.state::<AppState>();
+        let _slot = s.import_slot.lock().unwrap();
+        let Ok(roots) = s.db.mounted_roots() else {
+            return;
+        };
+        let Some(root) = roots.into_iter().find(|root| below(&root.path_key, &key)) else {
+            return;
+        };
+        let Ok(root_path) = paths::current_root(&root.display_path, &root.path_key) else {
+            return;
+        };
+        if paths::reject_private_overlap(&root_path, &s.data_dir).is_err() {
+            return;
+        }
+        schedule(app, &service.queue, |pending, now| {
+            pending.filed(key, path, (root.path_key, Some(root_path)), now)
+        });
+        return;
+    };
+    schedule(app, &service.queue, |pending, now| {
+        pending.filed(key, path, root, now)
+    });
+}
+
+fn below(root: &str, path: &str) -> bool {
+    path.strip_prefix(root).is_some_and(|suffix| {
+        !suffix.is_empty() && (root.ends_with('/') || suffix.starts_with('/'))
+    })
+}
+
+fn schedule(app: &AppHandle, queue: &Arc<Queue>, f: impl FnOnce(&mut Pending, Instant) -> bool) {
     let mut pending = queue.pending.lock().unwrap();
-    if pending.stopped || !pending.insert(key, path, preferred, Instant::now()) {
+    if pending.stopped || !f(&mut pending, Instant::now()) {
         return;
     }
     if !pending.running {
@@ -123,146 +146,85 @@ fn schedule(app: &AppHandle, queue: &Arc<Queue>, path: PathBuf, preferred: bool)
     queue.wake.notify_one();
 }
 
-impl Pending {
-    fn insert(&mut self, key: String, path: PathBuf, preferred: bool, now: Instant) -> bool {
-        if let Some(job) = self.jobs.get_mut(&key) {
-            job.due = now + DEBOUNCE;
-            job.path = path;
-        } else {
-            if self.jobs.len() >= MAX_PENDING {
-                if !preferred {
-                    return false;
-                }
-                if let Some(key) = self.jobs.keys().next().cloned() {
-                    self.jobs.remove(&key);
-                }
-            }
-            self.jobs.insert(
-                key,
-                Job {
-                    path,
-                    due: now + DEBOUNCE,
-                    expires: now + MAX_AGE,
-                    attempts: 0,
-                },
-            );
-        }
-        true
-    }
-
-    fn retry(&mut self, key: String, mut job: Job, due: Instant) {
-        if let Some(next) = self.jobs.get_mut(&key) {
-            next.attempts = job.attempts;
-            next.expires = job.expires;
-            next.due = next.due.max(due);
-        } else if self.jobs.len() < MAX_PENDING {
-            job.due = due;
-            self.jobs.insert(key, job);
-        }
-    }
-}
-
-enum Next {
-    Stop,
-    Sleep(Instant),
-    Run(String, Job),
-}
-
-fn next(queue: &Queue) -> Next {
-    let now = Instant::now();
-    let mut pending = queue.pending.lock().unwrap();
-    pending.jobs.retain(|_, job| job.expires > now);
-    let Some((key, job)) = pending.jobs.iter().min_by_key(|(_, job)| job.due) else {
-        pending.running = false;
-        return Next::Stop;
-    };
-    if job.due > now {
-        return Next::Sleep(job.due.min(job.expires));
-    }
-    let key = key.clone();
-    let job = pending.jobs.remove(&key).unwrap();
-    Next::Run(key, job)
-}
-
 async fn run(app: AppHandle, queue: Arc<Queue>) {
     loop {
-        let (key, mut job) = match next(&queue) {
+        let next = queue.pending.lock().unwrap().next(Instant::now());
+        match next {
             Next::Stop => return,
             Next::Sleep(until) => {
                 tokio::select! {
                     _ = tokio::time::sleep_until(until.into()) => {},
                     _ = queue.wake.notified() => {},
                 }
-                continue;
             }
-            Next::Run(key, job) => (key, job),
-        };
-        let worker = app.clone();
-        let path = job.path.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            live_index::index(&worker.state::<AppState>(), &path)
-        })
-        .await;
-        let retry = match result {
-            Ok(Ok(Some(update))) => {
-                let id = update.asset_id.clone();
-                live_events::publish(&app, update);
-                app.state::<AppState>().enrichment.enqueue(id);
-                None
+            Next::Path(key, job) => {
+                let worker = app.clone();
+                let path = job.path.clone();
+                let old = job.renamed_from.clone();
+                let modified_only = job.modified_only;
+                let result = tauri::async_runtime::spawn_blocking(move || {
+                    live_index::apply_notice(
+                        &worker.state::<AppState>(),
+                        &path,
+                        old.as_deref(),
+                        modified_only,
+                    )
+                })
+                .await;
+                if queue.cancel.is_cancelled() {
+                    return;
+                }
+                match result {
+                    Ok(Ok(live_index::Change::Metadata(update))) => {
+                        let id = update.asset_id.clone();
+                        if update.inserted {
+                            live_events::publish_root(&app, update.root_id.clone());
+                        }
+                        live_events::publish(&app, *update);
+                        app.state::<AppState>().enrichment.enqueue(id);
+                    }
+                    Ok(Ok(live_index::Change::Root(id))) => live_events::publish_root(&app, id),
+                    Ok(Ok(live_index::Change::None)) => {}
+                    Ok(Ok(live_index::Change::Rescan)) => {
+                        queue
+                            .pending
+                            .lock()
+                            .unwrap()
+                            .path_result(key, job, None, Instant::now());
+                    }
+                    retry => {
+                        let reason = retry
+                            .ok()
+                            .and_then(Result::err)
+                            .unwrap_or(live_index::Retry::File);
+                        queue.pending.lock().unwrap().path_result(
+                            key,
+                            job,
+                            Some(reason),
+                            Instant::now(),
+                        );
+                    }
+                }
             }
-            Ok(Err(retry)) => Some(retry),
-            _ => None,
-        };
-        let Some(delay) = retry.and_then(|retry| retry_delay(retry, &mut job.attempts)) else {
-            continue;
-        };
-        let mut pending = queue.pending.lock().unwrap();
-        if !pending.stopped {
-            pending.retry(key, job, Instant::now() + delay);
+            Next::Root(key, root) => {
+                let worker = app.clone();
+                let cancel = queue.cancel.clone();
+                let result = tauri::async_runtime::spawn_blocking(move || {
+                    live_index::reconcile_root(&worker.state::<AppState>(), &root, &cancel)
+                })
+                .await;
+                if queue.cancel.is_cancelled() {
+                    return;
+                }
+                queue.pending.lock().unwrap().root_result(
+                    &key,
+                    !matches!(result, Ok(Ok(_))),
+                    Instant::now(),
+                );
+                if let Ok(Ok(Some(id))) = result {
+                    live_events::publish_root(&app, id);
+                }
+            }
         }
-    }
-}
-
-fn retry_delay(reason: live_index::Retry, attempts: &mut usize) -> Option<Duration> {
-    match reason {
-        live_index::Retry::Busy => Some(GUARD_WAIT),
-        live_index::Retry::File => {
-            let delay = FILE_BACKOFF.get(*attempts).copied();
-            *attempts += 1;
-            delay
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalized_key_coalesces_notifications_and_defers_until_last_write_quiets() {
-        let now = Instant::now();
-        let mut pending = Pending::default();
-        let path = PathBuf::from("song.mp3");
-        pending.insert("song".into(), path.clone(), false, now);
-        let later = now + Duration::from_millis(180);
-        pending.insert("song".into(), path, true, later);
-        assert_eq!(pending.jobs.len(), 1);
-        assert_eq!(pending.jobs["song"].due, later + DEBOUNCE);
-    }
-
-    #[test]
-    fn transient_file_failure_gets_two_backoffs_without_charging_guard_wait() {
-        use live_index::Retry::{Busy, File};
-        let mut attempts = 0;
-        assert_eq!(
-            retry_delay(File, &mut attempts),
-            Some(Duration::from_millis(500))
-        );
-        assert_eq!(retry_delay(Busy, &mut attempts), Some(GUARD_WAIT));
-        assert_eq!(
-            retry_delay(File, &mut attempts),
-            Some(Duration::from_millis(1500))
-        );
-        assert_eq!(retry_delay(File, &mut attempts), None);
     }
 }

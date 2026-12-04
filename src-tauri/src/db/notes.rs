@@ -1,6 +1,6 @@
 // 职责：读取完整素材详情，保存备注并保留清空时钟。
-// 输入：AppDb、规范素材 UUID、原始备注和本机身份。
-// 输出：一致快照中的详情或已提交的备注回执。
+// 输入：AppDb、规范素材 UUID、原始备注、基线版本和本机身份。
+// 输出：一致快照中的详情、已提交的备注回执或当前完整备注冲突。
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,12 +8,15 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::{
     cards::{read_card, row_size, CARD_FIELDS},
+    sync_meta::NOTE_LWW_CLOCK_PATH,
     AppDb,
 };
 use crate::{
     identity::validate_uuid,
-    models::{AssetDetail, IpcError, LabColor, NoteSaveResult},
+    models::{AssetDetail, IpcError, LabColor, NoteSaveResult, NoteWriteResult},
 };
+
+const MAX_NOTE_VERSION: i64 = 9_007_199_254_740_991; // Number.MAX_SAFE_INTEGER
 
 impl AppDb {
     pub fn get_asset_detail(&self, asset_id: &str) -> Result<AssetDetail, IpcError> {
@@ -22,7 +25,8 @@ impl AppDb {
             let tx = conn.unchecked_transaction()?;
             let sql = format!(
                 "SELECT {CARD_FIELDS}, m.video_codec,
-                n.body, n.updated_at, r.display_path, l.rel_path
+                n.body, n.updated_at,
+                CASE WHEN l.missing=0 THEN r.display_path END AS display_path, l.rel_path
                 FROM assets a LEFT JOIN locations l USING(asset_id)
                 LEFT JOIN roots r USING(root_id) LEFT JOIN media_meta m USING(asset_id)
                 LEFT JOIN notes n USING(asset_id) WHERE a.asset_id = ?1"
@@ -74,8 +78,9 @@ impl AppDb {
         &self,
         asset_id: &str,
         mut body: String,
+        expected_updated_at: Option<i64>,
         device_id: &str,
-    ) -> Result<NoteSaveResult, IpcError> {
+    ) -> Result<NoteWriteResult, IpcError> {
         validate_uuid(asset_id)?;
         validate_uuid(device_id)?;
         if body.len() > 256 * 1024 {
@@ -90,30 +95,52 @@ impl AppDb {
         }
         let asset_id = asset_id.to_owned();
         let device_id = device_id.to_owned();
-        self.writer()
-            .execute(move |conn| {
-                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let updated_at = tx
-                    .query_row(
-                        "INSERT INTO notes(asset_id,body,updated_at,device_id)
-                SELECT asset_id,?2,?3,?4 FROM assets WHERE asset_id=?1
-                ON CONFLICT(asset_id) DO UPDATE SET body=excluded.body,
-                    updated_at=CASE WHEN notes.body<>excluded.body
-                        THEN max(notes.updated_at+1,excluded.updated_at) ELSE notes.updated_at END,
-                    device_id=CASE WHEN notes.body<>excluded.body
-                        THEN excluded.device_id ELSE notes.device_id END
-                RETURNING updated_at",
-                        params![asset_id, body, unix_ms(), device_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                tx.commit()?;
-                Ok(updated_at.map(|updated_at| NoteSaveResult {
+        self.writer().execute(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let current: Option<(Option<String>, Option<i64>)> = tx
+                .query_row(
+                    "SELECT n.body,n.updated_at FROM assets a
+                     LEFT JOIN notes n USING(asset_id) WHERE a.asset_id=?1",
+                    [&asset_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((current_body, current_version)) = current else {
+                return Ok(Err(asset_not_found()));
+            };
+            let saved = |updated_at| {
+                NoteWriteResult::Saved(NoteSaveResult {
                     updated_at,
                     has_note,
-                }))
-            })?
-            .ok_or_else(asset_not_found)
+                })
+            };
+            // An identical retry need not touch the row, ownership, or FTS triggers.
+            if let Some(version) = current_version {
+                if current_body.as_deref() == Some(body.as_str()) {
+                    return Ok(Ok(saved(version)));
+                }
+            }
+            if current_version != expected_updated_at {
+                return Ok(Ok(NoteWriteResult::Conflict {
+                    body: current_body.unwrap_or_default(),
+                    updated_at: current_version,
+                }));
+            }
+            let updated_at = match next_note_version(unix_ms(), current_version) {
+                Ok(version) => version,
+                Err(error) => return Ok(Err(error)),
+            };
+            tx.execute(
+                "INSERT INTO notes(asset_id,body,updated_at,device_id) VALUES (?1,?2,?3,?4)
+                 ON CONFLICT(asset_id) DO UPDATE SET body=excluded.body,
+                     updated_at=excluded.updated_at, device_id=excluded.device_id,
+                     extra_json=CASE WHEN json_type(notes.extra_json,?5) IS NOT NULL
+                         THEN json_remove(notes.extra_json,?5) ELSE notes.extra_json END",
+                params![asset_id, body, updated_at, device_id, NOTE_LWW_CLOCK_PATH],
+            )?;
+            tx.commit()?;
+            Ok(Ok(saved(updated_at)))
+        })?
     }
 }
 
@@ -134,6 +161,18 @@ pub(super) fn asset_not_found() -> IpcError {
         "asset_not_found",
         "An asset ID was not found in the local index.",
     )
+}
+
+/// Allocate a version that stays exact on the JavaScript IPC boundary.
+pub(crate) fn next_note_version(now: i64, previous: Option<i64>) -> Result<i64, IpcError> {
+    let next = previous.map_or(now, |previous| now.max(previous.saturating_add(1)));
+    if !(0..=MAX_NOTE_VERSION).contains(&next) {
+        return Err(IpcError::new(
+            "note_version_exhausted",
+            "A new note version cannot be represented safely.",
+        ));
+    }
+    Ok(next)
 }
 
 pub(crate) fn unix_ms() -> i64 {

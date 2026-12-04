@@ -5,6 +5,7 @@ use super::{
     snapshot::Snapshot, Case, Registry, AI, FOLDERS, MERGE, MOVE, RECENT, RIGHTS, TAG, UNDO, UPDATE,
 };
 use crate::fixture::{Client, CERT};
+use rusqlite::types::Value as Sql;
 use serde_json::{json, Value};
 
 pub(crate) fn run(reg: &mut Registry) {
@@ -120,10 +121,27 @@ fn reversible(reg: &mut Registry, case: &Case, c: &Client, name: &str, args: Val
     let recent = reg.ok(c, RECENT, json!({}));
     assert_eq!(recent["items"][0]["batch_id"], batch);
     assert_eq!(recent["items"][0]["undone"], true);
-    assert_restored(name, before, after);
+    assert_restored(name, before, &after_apply, after);
 }
 
-fn assert_restored(name: &str, before: Snapshot, after: Snapshot) {
+fn assert_restored(name: &str, before: Snapshot, applied: &Snapshot, mut after: Snapshot) {
+    if name == UPDATE {
+        // Undo is a new note edit, not a replay of its old optimistic-lock version.
+        for (index, row) in after.db.get_mut("notes").unwrap().iter_mut().enumerate() {
+            let prior = &before.db["notes"][index];
+            let written = &applied.db["notes"][index];
+            assert_eq!(&row[..2], &written[..2]);
+            if written[2] != prior[2] {
+                let (Sql::Integer(restored), Sql::Integer(applied)) = (&row[3], &written[3]) else {
+                    panic!("expected integer note versions");
+                };
+                assert!(restored > applied);
+                assert_eq!(row[4], written[4]);
+                row[3] = prior[3].clone();
+                row[4] = prior[4].clone();
+            }
+        }
+    }
     for (table, rows) in &before.db {
         // FTS5 appends and merges immutable index segments. Its exact posting list is
         // compared via temp.note_terms; the packed segment layout is not user state.

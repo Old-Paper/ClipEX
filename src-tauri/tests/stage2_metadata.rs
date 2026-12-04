@@ -4,7 +4,7 @@
 #[path = "support/stage1.rs"]
 mod fixture;
 
-use clipex_lib::models::{AssetCardQuery, TagSummary};
+use clipex_lib::models::{AssetCardQuery, NoteWriteResult, TagSummary};
 use fixture::Library;
 use std::fs;
 
@@ -36,25 +36,28 @@ fn note_search_routes_literal_unicode_and_clears_fts_without_deleting_row() {
     let second = lib.card("other.txt").asset_id;
     assert_eq!(db.get_asset_detail(&first).unwrap().note_updated_at, None);
     assert_eq!(
-        db.upsert_note(&first.to_uppercase(), "invalid".into(), device)
+        db.upsert_note(&first.to_uppercase(), "invalid".into(), None, device)
             .unwrap_err()
             .code,
         "invalid_id"
     );
     assert_eq!(
-        db.upsert_note(&uuid::Uuid::new_v4().to_string(), "unknown".into(), device)
+        db.upsert_note(&uuid::Uuid::new_v4().to_string(), "unknown".into(), None, device)
             .unwrap_err()
             .code,
         "asset_not_found"
     );
     assert_eq!(
-        db.upsert_note(&first, "火".repeat(90_000), device)
+        db.upsert_note(&first, "火".repeat(90_000), None, device)
             .unwrap_err()
             .code,
         "note_too_large"
     );
     let body = "  爆炸火焰 \"猛\" OR [a+b] Xy\n下一行  ";
-    let saved = db.upsert_note(&first, body.into(), device).unwrap();
+    let NoteWriteResult::Saved(saved) = db.upsert_note(&first, body.into(), None, device).unwrap()
+    else {
+        panic!("initial note unexpectedly conflicted");
+    };
     assert!(saved.has_note);
     let detail = db.get_asset_detail(&first).unwrap();
     assert_eq!(detail.note_body, body);
@@ -97,11 +100,14 @@ fn note_search_routes_literal_unicode_and_clears_fts_without_deleting_row() {
             .unwrap()
     };
     let before = row_id(first.clone());
-    let cleared = db
-        .upsert_note(&first, " \u{3000} \n".into(), device)
-        .unwrap();
+    let NoteWriteResult::Saved(cleared) = db
+        .upsert_note(&first, " \u{3000} \n".into(), Some(saved.updated_at), device)
+        .unwrap()
+    else {
+        panic!("matching note unexpectedly conflicted");
+    };
     assert!(!cleared.has_note);
-    assert!(cleared.updated_at >= saved.updated_at);
+    assert!(cleared.updated_at > saved.updated_at);
     assert_eq!(before, row_id(first.clone()));
     let detail = db.get_asset_detail(&first).unwrap();
     assert_eq!(detail.note_body, "");

@@ -233,7 +233,7 @@ fn combined_filters_keep_the_same_result_set_across_pages() {
         db.set_asset_rating(vec![id.clone()], if rating { 5 } else { 2 }, device)
             .unwrap();
         if note {
-            db.upsert_note(&id, "爆炸火焰".into(), device).unwrap();
+            db.upsert_note(&id, "爆炸火焰".into(), None, device).unwrap();
         }
     }
     let query = AssetCardQuery {

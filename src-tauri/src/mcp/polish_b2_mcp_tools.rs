@@ -189,3 +189,5 @@ fn duplicates_are_read_only_and_strict_at_fifty_ms() {
 
 #[path = "polish_b2_mcp_mutations.rs"]
 mod mutations;
+#[path = "note_versions_tests.rs"]
+mod note_versions;

@@ -208,9 +208,7 @@ fn bounded_png_video_audio_upload_note_isolation_and_stale_result() {
     let audio = f.id(AUDIO);
     let root = &f.library.root_id;
     let db = &f.library.state.db;
-    let note = db
-        .upsert_note(&images, NOTE.into(), &f.library.state.device_id)
-        .unwrap();
+    let note_version = f.seed_note(&images);
     let source_bytes =
         [IMAGE, VIDEO, AUDIO].map(|name| fs::read(f.library.root.join(name)).unwrap());
     assert_eq!(
@@ -266,7 +264,7 @@ fn bounded_png_video_audio_upload_note_isolation_and_stale_result() {
     }
     let detail = db.get_asset_detail(&images).unwrap();
     assert_eq!(detail.note_body, NOTE);
-    assert_eq!(detail.note_updated_at, Some(note.updated_at));
+    assert_eq!(detail.note_updated_at, Some(note_version));
     assert!(detail.tags.is_empty());
     assert_eq!(note_ids(&f, "手写旁注"), [images.clone()]);
 

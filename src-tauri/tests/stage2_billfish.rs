@@ -109,7 +109,7 @@ fn normal() {
     let b = lib.card("B.txt").asset_id;
     let db = &lib.state.db;
     let device = &lib.state.device_id;
-    db.upsert_note(&b, "  手写\r\n保留  ".into(), device)
+    db.upsert_note(&b, "  手写\r\n保留  ".into(), None, device)
         .unwrap();
     db.set_asset_rating(vec![b.clone()], 5, device).unwrap();
     db.set_asset_tags(&b, vec!["本地".into(), "类别/一级".into()], device)

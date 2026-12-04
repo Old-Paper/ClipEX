@@ -4,12 +4,12 @@
 use ts_rs::TS;
 
 use super::{
-    ai, ai_search, export_headers, mcp, portal_export, AppSettings, Asset, AssetCardPage, AssetCardQuery,
-    AssetCardView, AssetDetail, AssetMediaSpecs, AssetPathInfo, AssetRights, DragOutcome,
-    FolderMutationResult, FolderNode, GuardStatus, HealthStatus, ImportDropResult, IpcError,
-    LabColor, Note, NoteSaveResult, RootInfo, RuntimePaths, SaveAssetRightsRequest, ScanSummary,
-    SyncAction, SyncConfig, SyncConfigUpdate, SyncConfigView, SyncConflictInfo, SyncStatus,
-    TagSummary, TrashEntry, TrashMutationResult,
+    ai, ai_search, export_headers, mcp, portal_export, AppSettings, Asset, AssetCardPage,
+    AssetCardQuery, AssetCardView, AssetDetail, AssetMediaSpecs, AssetPathInfo, AssetRights,
+    DragOutcome, FolderMutationResult, FolderNode, GuardStatus, HealthStatus, ImportDropResult,
+    IpcError, LabColor, Note, NoteSaveResult, NoteWriteResult, RootInfo, RuntimePaths,
+    SaveAssetRightsRequest, ScanSummary, SyncAction, SyncConfig, SyncConfigUpdate, SyncConfigView,
+    SyncConflictInfo, SyncStatus, TagSummary, TrashEntry, TrashMutationResult,
 };
 
 /// 由 ts-rs 导出到前端的全部顶层类型（依赖类型会被递归导出）。
@@ -57,6 +57,7 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     AssetMediaSpecs::export_all_to(out_dir)?;
     LabColor::export_all_to(out_dir)?;
     NoteSaveResult::export_all_to(out_dir)?;
+    NoteWriteResult::export_all_to(out_dir)?;
     TagSummary::export_all_to(out_dir)?;
     ImportDropResult::export_all_to(out_dir)?;
     ai::export(out_dir)?;

@@ -194,6 +194,16 @@ pub(super) fn assert_contracts(out: &Path) {
             "NoteSaveResult",
             &["updated_at: number", "has_note: boolean"],
         ),
+        (
+            "NoteWriteResult",
+            &[
+                r#""status": "saved""#,
+                "& NoteSaveResult",
+                r#""status": "conflict""#,
+                "body: string",
+                "updated_at: number | null",
+            ],
+        ),
         ("TagSummary", &["tag: string", "asset_count: number"]),
         (
             "ImportDropResult",

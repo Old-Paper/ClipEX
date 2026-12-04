@@ -9,8 +9,8 @@ import type { AssetMediaSpecs } from "../types/generated/AssetMediaSpecs";
 const pending = new Map<string, Promise<AssetMediaSpecs>>();
 const RETRY_MS = [250, 500, 1000, 2000, 3000] as const;
 
-export function requestAssetMediaSpecs(assetId: string, scopeEpoch?: number): Promise<AssetMediaSpecs> {
-  const key = `${scopeEpoch ?? "preview"}:${assetId}`;
+export function requestAssetMediaSpecs(assetId: string, scopeEpoch?: number, reloadToken?: number): Promise<AssetMediaSpecs> {
+  const key = `${scopeEpoch ?? "preview"}:${reloadToken ?? "current"}:${assetId}`;
   const existing = pending.get(key);
   if (existing) return existing;
   const request = getAssetMediaSpecs(assetId).finally(() => {
@@ -36,7 +36,7 @@ export function useAssetMediaSpecs(id: string | null, reloadToken: number, scope
     let timer = window.setTimeout(() => probe(id, 0), 120);
     function probe(assetId: string, attempt: number) {
       if (!valid()) return;
-      void requestAssetMediaSpecs(assetId, scopeEpoch).then(
+      void requestAssetMediaSpecs(assetId, scopeEpoch, reloadToken).then(
         (specs) => {
           if (valid()) setResult({ id: assetId, reloadToken, value: { state: "ready", specs, code: null } });
         },

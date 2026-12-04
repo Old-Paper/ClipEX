@@ -9,7 +9,7 @@ use super::{
     source::{windows_key, Library},
     BillfishImportPreview, BillfishImportRequest, BillfishImportResult, BillfishNotePolicy,
 };
-use crate::db::{notes::unix_ms, tags::touch_label_set};
+use crate::db::{notes::unix_ms, sync_meta::NOTE_LWW_CLOCK_PATH, tags::touch_label_set};
 
 const NOTE_LIMIT: usize = 256 * 1024;
 
@@ -126,7 +126,9 @@ impl Plan<'_> {
         let mut save_note = conn.prepare_cached(
             "INSERT INTO notes(asset_id,body,updated_at,device_id) VALUES(?1,?2,?3,?4)
              ON CONFLICT(asset_id) DO UPDATE SET body=excluded.body,
-                 updated_at=max(notes.updated_at+1,excluded.updated_at),device_id=excluded.device_id",
+                 updated_at=max(notes.updated_at+1,excluded.updated_at),device_id=excluded.device_id,
+                 extra_json=CASE WHEN json_valid(notes.extra_json)
+                     THEN json_remove(notes.extra_json,?5) ELSE notes.extra_json END",
         )?;
         let mut set_rating = conn.prepare_cached(
             "UPDATE assets SET rating=?2,updated_at=max(updated_at+1,?3),device_id=?4 WHERE asset_id=?1",
@@ -136,7 +138,7 @@ impl Plan<'_> {
         for change in self.changes {
             let id = change.asset_id;
             if let Some(note) = change.note {
-                save_note.execute(params![id, note, now, device])?;
+                save_note.execute(params![id, note, now, device, NOTE_LWW_CLOCK_PATH])?;
             }
             if let Some(rating) = change.rating {
                 set_rating.execute(params![id, rating, now, device])?;

@@ -33,7 +33,8 @@ fn detail_matches_ui_note_and_exposes_only_online_safe_fields() {
         "  参考 https://example.test/music\r\n{}\n尾部不能丢失。  ",
         "原始正文".repeat(80)
     );
-    f.db.upsert_note(&f.first, note.clone(), &device.to_string())
+    let baseline = f.db.get_asset_detail(&f.first).unwrap().note_updated_at;
+    f.db.upsert_note(&f.first, note.clone(), baseline, &device.to_string())
         .unwrap();
     let tags: Vec<_> = (0..70).map(|n| format!("完整/标签-{n:02}")).collect();
     f.db.set_asset_tags(&f.first, tags.clone(), &device.to_string())
@@ -148,7 +149,12 @@ fn detail_rejects_out_of_range_and_redacts_note_paths() {
     c.refused(DETAIL, json!({"asset_ids":[f.first],"extra":true}));
     let device = Uuid::new_v4().to_string();
     let raw = format!("保留这段\r\n原始目录：{}\r\n结束", f.library.display());
-    f.db.upsert_note(&f.first, raw, &device).unwrap();
+    let baseline = f.db.get_asset_detail(&f.first).unwrap().note_updated_at;
+    let clipex_lib::models::NoteWriteResult::Saved(saved) =
+        f.db.upsert_note(&f.first, raw, baseline, &device).unwrap()
+    else {
+        panic!("matching note unexpectedly conflicted");
+    };
     let output = c.ok(DETAIL, json!({"asset_ids":[f.first]}));
     assert_eq!(
         output["items"][0]["note_body"],
@@ -156,7 +162,8 @@ fn detail_rejects_out_of_range_and_redacts_note_paths() {
     );
     assert_eq!(output["items"][0]["has_note"], true);
     let note = "普通行\nAuthorization: Bearer example-sensitive-marker";
-    f.db.upsert_note(&f.first, note.into(), &device).unwrap();
+    f.db.upsert_note(&f.first, note.into(), Some(saved.updated_at), &device)
+        .unwrap();
     f.db.set_asset_tags(&f.first, vec!["api-key=example-sensitive-marker".into()], &device)
         .unwrap();
     let detail = c.ok(DETAIL, json!({"asset_ids":[f.first]}));
@@ -178,11 +185,12 @@ fn exact_filters_are_literal_case_insensitive_and_combined_before_pagination() {
         "未分类/ÄB_100%.mp3",
         b"literal",
     );
-    f.db.upsert_note(&literal, "首行\nÄB_100%".into(), &device)
+    f.db.upsert_note(&literal, "首行\nÄB_100%".into(), None, &device)
         .unwrap();
-    f.db.upsert_note(&f.first, "片段 ÄBX100X".into(), &device)
+    let baseline = f.db.get_asset_detail(&f.first).unwrap().note_updated_at;
+    f.db.upsert_note(&f.first, "片段 ÄBX100X".into(), baseline, &device)
         .unwrap();
-    f.db.upsert_note(&f.third, " \n\u{3000}".into(), &device)
+    f.db.upsert_note(&f.third, " \n\u{3000}".into(), None, &device)
         .unwrap();
     let c = f.client(false);
     let cases = [

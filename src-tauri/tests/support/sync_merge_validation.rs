@@ -103,10 +103,12 @@ fn local_edits_strictly_advance_imported_clocks() {
     )
     .unwrap();
     assert_eq!(
-        db.upsert_note(ASSET, "本机编辑".into(), BRAVO)
-            .unwrap()
-            .updated_at,
-        ahead + 1
+        db.upsert_note(ASSET, "本机编辑".into(), Some(ahead), BRAVO)
+            .unwrap(),
+        clipex_lib::models::NoteWriteResult::Saved(clipex_lib::models::NoteSaveResult {
+            updated_at: ahead + 1,
+            has_note: true,
+        })
     );
     db.set_asset_tags(ASSET, vec!["本机".into()], BRAVO)
         .unwrap();

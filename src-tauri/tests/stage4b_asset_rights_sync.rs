@@ -62,7 +62,7 @@ fn real_rclone_backup_restore_replay_and_newer_local_rights() {
     scan_root(&pair.a, &pair.a_root, false, &cancel).unwrap();
     let id = listed(&pair.a, "sample.png");
     let original = pair.a.db.save_asset_rights(request(&id), ALPHA).unwrap();
-    pair.a.db.upsert_note(&id, NOTE.into(), ALPHA).unwrap();
+    pair.a.db.upsert_note(&id, NOTE.into(), None, ALPHA).unwrap();
     pair.a
         .db
         .set_asset_rating(vec![id.clone()], 4, ALPHA)
@@ -151,7 +151,7 @@ fn legacy_and_malformed_committed_snapshots_preserve_core_metadata() {
     let pair = Pair::new();
     scan_root(&pair.a, &pair.a_root, false, &CancelToken::new()).unwrap();
     let id = listed(&pair.a, "sample.png");
-    pair.a.db.upsert_note(&id, NOTE.into(), ALPHA).unwrap();
+    pair.a.db.upsert_note(&id, NOTE.into(), None, ALPHA).unwrap();
     pair.a
         .db
         .set_asset_rating(vec![id.clone()], 3, ALPHA)

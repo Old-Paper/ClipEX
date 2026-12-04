@@ -1,13 +1,7 @@
-// 职责：定义本地和素材网标签契约、当前库回退和作用域代数。
+// 职责：定义当前库回退、作用域代数与激活偏好的持久化。
 // 输入：可用根 ID、激活偏好与用户搜索范围。
 // 输出：纯状态转换及对旧作用域响应的判断；不访问 DOM 或 IPC。
 
-export type WorkspaceTab = { area: "local"; rootId: string }
-  | { area: "online"; id: string; kind: "placeholder" };
-export type OnlineWorkspaceTab = Extract<WorkspaceTab, { area: "online" }>;
-export const ONLINE_WORKSPACE_TABS: readonly OnlineWorkspaceTab[] = [
-  { area: "online", id: "online-placeholder", kind: "placeholder" },
-];
 export const ACTIVE_ROOT_KEY = "clipex.workspace.activeRootId";
 
 export interface WorkspaceScope {

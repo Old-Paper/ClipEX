@@ -71,7 +71,7 @@ fn complete_scan_imports_original_notes_tags_ratings_and_order_only_once() {
     let existing = lib.card("existing.txt").asset_id;
     let device = &lib.state.device_id;
     let db = &lib.state.db;
-    db.upsert_note(&existing, HANDWRITTEN.into(), device)
+    db.upsert_note(&existing, HANDWRITTEN.into(), None, device)
         .unwrap();
     db.set_asset_rating(vec![existing.clone()], 5, device)
         .unwrap();

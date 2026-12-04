@@ -5,7 +5,7 @@ use super::{stage1::Library, stage4a_media::Tools};
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use clipex_lib::{
     ai::AiService,
-    models::{AiConfigUpdate, AiProviderKind},
+    models::{AiConfigUpdate, AiProviderKind, NoteWriteResult},
 };
 use image::GenericImageView;
 use serde_json::Value;
@@ -112,6 +112,18 @@ impl Fixture {
 
     pub fn id(&self, name: &str) -> String {
         self.library.card(name).asset_id
+    }
+
+    pub fn seed_note(&self, asset_id: &str) -> i64 {
+        let state = &self.library.state;
+        let NoteWriteResult::Saved(saved) = state
+            .db
+            .upsert_note(asset_id, NOTE.into(), None, &state.device_id)
+            .unwrap()
+        else {
+            panic!("initial note unexpectedly conflicted");
+        };
+        saved.updated_at
     }
 
     pub fn assert_no_scratch(&self) {

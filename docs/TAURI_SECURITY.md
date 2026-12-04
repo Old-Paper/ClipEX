@@ -6,7 +6,7 @@
 ## IPC 权限（最小必要）
 
 - `build.rs` 用 `tauri_build::AppManifest::commands` 登记应用命令，tauri-build 自动生成 `allow-<命令>` / `deny-<命令>` 权限。登记后，未写入 capability 的命令一律被拒。
-- `capabilities/default.json` 只授予 `main` 窗口 54 个应用命令。原有 12 个为 `health-check`、`list-roots`、`add-root`、`scan-root`、`list-asset-cards`、`list-folders`、`get-preview-path`、`resolve-asset-path`、`runtime-paths`、`pick-root-folder`、`open-asset-external`、`start-asset-drag`。
+- `capabilities/default.json` 只授予 `main` 窗口应用命令，且命令清单以 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册表为唯一事实来源：`build.rs` 从同一注册表生成权限，`capabilities/default.json` 逐条授予。三者必须保持一致，本文不维护手写命令总数——增删命令后以三处清单的集合比对为准。最早的 12 个为 `health-check`、`list-roots`、`add-root`、`scan-root`、`list-asset-cards`、`list-folders`、`get-preview-path`、`resolve-asset-path`、`runtime-paths`、`pick-root-folder`、`open-asset-external`、`start-asset-drag`。
 - STEP 06 新增 `allow-get-asset-detail`、`allow-upsert-note`、`allow-set-asset-rating`、`allow-set-asset-tags`、`allow-batch-update-tags`、`allow-list-tags`、`allow-backfill-missing-colors`。不授予任何 `core:*` 或插件权限。新增命令须同步 build 清单、capability、Rust handler 与前端 IPC 封装，并在审核包登记。
 - `get_asset_detail` 返回最后索引路径，仅用于显示，不授予文件访问权；预览、打开和拖拽继续走既有路径校验。元数据写入使用本机 `device_id`，不接受前端传入的身份。`backfill_missing_colors` 只读按素材 UUID 导出的私有 WebP 缓存路径，不接收任意路径，不改变资产协议安全域。
 - `list_folders` 只读枚举已挂载根内的可见目录，合并索引位置计数后仅返回相对路径、计数、时间与排序结果；卡片目录筛选仍用绑定参数查询，不用筛选值直接访问文件系统。`get_preview_path` 只接收 UUID，沿用已挂载根与原文件校验，只返回可尝试内置预览的路径或 `null`，不扩大资产协议安全域。

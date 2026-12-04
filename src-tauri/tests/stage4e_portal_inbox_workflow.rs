@@ -221,7 +221,7 @@ fn audio_kind_memory_and_same_library_move_preserve_complete_metadata() {
 
     let ids = std::slice::from_ref(&music_id);
     let db = &lib.state.db;
-    db.upsert_note(&music_id, "合成备注".into(), &lib.state.device_id)
+    db.upsert_note(&music_id, "合成备注".into(), None, &lib.state.device_id)
         .unwrap();
     db.set_asset_rating(ids.to_vec(), 4, &lib.state.device_id)
         .unwrap();

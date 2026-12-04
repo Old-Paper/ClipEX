@@ -75,17 +75,6 @@ export const MEDIA_LABEL: Record<MediaType, string> = {
   other: "其他",
 };
 
-/** Stage 1 rule: MKV containers and HEVC/H.265 streams fall back to the cover + system player. */
-export function previewBlockReason(ext: string | null, codec: string | null): string | null {
-  const e = (ext ?? "").toLowerCase();
-  const c = (codec ?? "").toLowerCase();
-  if (e === "mkv") return "MKV 容器在内置预览中不受支持";
-  if (c === "hevc" || c === "h265" || c.includes("h.265") || c.includes("hevc")) {
-    return "H.265 / HEVC 编码在内置预览中不受支持";
-  }
-  return null;
-}
-
 /** Browser-decodable still formats; others keep the 320px cover in zoom/Quick Look. */
 const WEB_IMAGE = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "ico"]);
 export function canShowOriginalImage(ext: string | null): boolean {

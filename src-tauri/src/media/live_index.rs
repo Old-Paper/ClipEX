@@ -1,24 +1,30 @@
-// 职责：为新到达的普通文件提交轻量索引，不执行重解码或缺失推断。
+// 职责：对账单个已防抖的路径和已配对的改名，不执行重解码。
 // 输入：挂载库内文件通知、扫描锁、设置与已提交索引。
-// 输出：待补齐素材事件和 UUID；供有界通知队列重试的错误分类。
-use std::{fs, path::Path, sync::Arc};
-
-use rusqlite::OptionalExtension;
+// 输出：前端失效通知、待补齐素材或挂载根复扫请求。
+use std::{fs, path::Path};
 
 use crate::{
-    db::{enrichment::PENDING_FINGERPRINT, index::IndexEntry, notes::unix_ms, MediaRoot},
-    folders::paths::{relative as validate_relative, PinnedDir},
-    models::ThumbStatus,
+    cancel::CancelToken,
+    db::{enrichment::PENDING_FINGERPRINT, notes::unix_ms, MediaRoot},
     state::AppState,
 };
 
 use super::{
-    fingerprint::{created_at, Stamp},
+    fingerprint::fingerprint,
     live_events::MediaMetadataUpdate,
     paths::{is_reparse_point, path_key},
     probe::classify,
     walk::{ignore, ignore_live_path, observe},
 };
+
+#[path = "live_index_insert.rs"]
+mod live_index_insert;
+#[path = "live_index_source.rs"]
+mod live_index_source;
+pub(super) use live_index_source::pinned_source;
+
+#[cfg(test)]
+use crate::models::ThumbStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Retry {
@@ -26,155 +32,244 @@ pub(super) enum Retry {
     File,
 }
 
-pub(super) fn pinned_source(
-    root: &MediaRoot,
-    relative: &str,
-    state: &AppState,
-) -> Result<Option<(PinnedDir, std::path::PathBuf)>, crate::models::IpcError> {
-    let Ok(relative) = validate_relative(relative) else {
-        return Ok(None);
-    };
-    let mut dir = match PinnedDir::root(root, &state.data_dir) {
-        Ok(dir) => dir,
-        Err(err) if err.code == "io_error" => return Err(err),
-        Err(_) => return Ok(None),
-    };
-    let root_path = dir.path.clone();
-    let (parent, leaf_name) = relative.rsplit_once('/').unwrap_or(("", relative));
-    if leaf_name.is_empty() {
-        return Ok(None);
-    }
-    for component in parent.split('/').filter(|s| !s.is_empty()) {
-        match dir.child(component, false) {
-            Ok(()) => {}
-            Err(err) if err.code == "io_error" => return Err(err),
-            Err(_) => return Ok(None),
-        }
-    }
-    let source = dir.path.join(leaf_name);
-    let ignore_sidecars = state.settings.read().unwrap().ignore_sidecar_files;
-    if ignore_live_path(&source, ignore_sidecars)
-        || super::ignore_rules::ignored_at(&source, false, ignore_sidecars, &root_path)
-    {
-        return Ok(None);
-    }
-    Ok(Some((dir, source)))
+pub(super) enum Change {
+    None,
+    Metadata(Box<MediaMetadataUpdate>),
+    Root(String),
+    Rescan,
 }
 
-pub(super) fn index(state: &AppState, path: &Path) -> Result<Option<MediaMetadataUpdate>, Retry> {
+pub(super) fn apply_notice(
+    state: &AppState,
+    path: &Path,
+    renamed_from: Option<&Path>,
+    modified_only: bool,
+) -> Result<Change, Retry> {
     let Ok(key) = path_key(path) else {
-        return Ok(None);
+        return Ok(Change::None);
     };
-    let ignore_sidecars = state.settings.read().unwrap().ignore_sidecar_files;
-    if ignore_live_path(path, ignore_sidecars) {
-        return Ok(None);
+    let sidecars = state.settings.read().unwrap().ignore_sidecar_files;
+    if ignore_live_path(path, sidecars) {
+        return match renamed_from.filter(|old| !ignore_live_path(old, sidecars)) {
+            Some(old) => apply_notice(state, old, None, false),
+            None => Ok(Change::None),
+        };
     }
     let _scan = state.scan_slot.try_lock().map_err(|_| Retry::Busy)?;
-    let cancel = crate::cancel::CancelToken::new();
     let roots = state.db.mounted_roots().map_err(|_| Retry::Busy)?;
-    let Some(root) = roots.into_iter().find(|root| {
-        key.strip_prefix(&root.path_key).is_some_and(|suffix| {
-            !suffix.is_empty() && (root.path_key.ends_with('/') || suffix.starts_with('/'))
-        })
-    }) else {
-        return Ok(None);
-    };
-    let root_display = Path::new(&root.display_path);
-    let mut remaining = path.components();
-    for _ in root_display.components() {
-        remaining.next();
-    }
-    let relative = remaining
-        .as_path()
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
-    let root_path =
-        super::paths::current_root(&root.display_path, &root.path_key).map_err(|_| Retry::File)?;
-    let Some((_dir, source)) = pinned_source(&root, &relative, state).map_err(|_| Retry::File)?
+    let Some(root) = roots
+        .into_iter()
+        .find(|root| relative_key(&root.path_key, &key))
     else {
-        return Ok(None);
+        return Ok(Change::None);
     };
+    let cancel = CancelToken::new();
+    let relative = relative_path(&root, path);
+    let Some((_dir, source)) = (match pinned_source(&root, &relative, state) {
+        Ok(source) => source,
+        // A vanished parent (or an unreadable root) must not be traversed to infer absence.
+        Err(_) => return Ok(Change::Rescan),
+    }) else {
+        return Ok(Change::None);
+    };
+    let root_id = &root.root_id;
+    let old = state
+        .db
+        .live_prior(root_id, &key)
+        .map_err(|_| Retry::Busy)?;
     let meta = match fs::symlink_metadata(&source) {
+        Ok(meta) if is_reparse_point(&meta) => return Ok(Change::Rescan),
+        Ok(meta) if meta.is_dir() => {
+            return Ok(if modified_only {
+                Change::None
+            } else {
+                Change::Rescan
+            });
+        }
         Ok(meta) => meta,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return if let Some(old) = old {
+                remove(state, root_id, old.id, key, &cancel)
+            } else if state
+                .db
+                .live_has_children(root_id, &key)
+                .map_err(|_| Retry::Busy)?
+            {
+                Ok(Change::Rescan)
+            } else {
+                Ok(Change::None)
+            };
+        }
         Err(_) => return Err(Retry::File),
     };
     let Some(leaf) = source.file_name().and_then(|name| name.to_str()) else {
-        return Ok(None);
+        return Ok(Change::None);
     };
-    if !meta.is_file() || is_reparse_point(&meta) || ignore(leaf, &meta, ignore_sidecars) {
-        return Ok(None);
+    if !meta.is_file() || ignore(leaf, &meta, sidecars) {
+        return Ok(if old.is_some() {
+            Change::Rescan
+        } else {
+            Change::None
+        });
     }
-    if let Some((id, stamp, created, pending)) = indexed_at_path(state, &root.root_id, &key)? {
-        // Changed/replaced paths belong to the complete-scan reconciliation rules.
-        if pending
-            && Stamp::from_metadata(&meta).ok() == Some(stamp)
-            && created_at(&meta) == created
-        {
-            state.enrichment.enqueue(id);
-        }
-        return Ok(None);
-    }
+    let root_path =
+        super::paths::current_root(&root.display_path, &root.path_key).map_err(|_| Retry::File)?;
     let obs = observe(&root_path, &source, &meta).map_err(|_| Retry::File)?;
     if obs.location.path_key != key {
+        return Ok(Change::None);
+    }
+    let paired = if old.is_none() {
+        rename_source(state, &root, renamed_from, &obs)?
+    } else {
+        None
+    };
+    if let Some((id, old_key)) = paired {
+        return refresh(state, root_id, id, old_key, obs, &cancel);
+    }
+    if let Some(old) = old {
+        let loc = &obs.location;
+        let same = old.stamp == loc.stamp && old.created == loc.file_created;
+        if same && old.rel == loc.rel_path {
+            if old.digest == PENDING_FINGERPRINT {
+                state.enrichment.enqueue(old.id);
+                return Ok(Change::None);
+            }
+            if fingerprint(&obs.path, loc.stamp)
+                .map_err(|_| Retry::File)?
+                .0
+                == old.digest
+            {
+                if old.pending {
+                    state.enrichment.enqueue(old.id);
+                }
+                return Ok(Change::None);
+            }
+        }
+        return refresh(state, root_id, old.id, key, obs, &cancel);
+    }
+    // An unverified former path still needs reconciliation without transferring metadata.
+    if renamed_from
+        .and_then(|p| path_key(p).ok())
+        .is_some_and(|old_key| old_key != key && relative_key(&root.path_key, &old_key))
+    {
+        return Ok(Change::Rescan);
+    }
+    live_index_insert::insert(state, root_id, obs, &cancel)
+}
+
+fn relative_key(root_key: &str, key: &str) -> bool {
+    key.strip_prefix(root_key).is_some_and(|suffix| {
+        !suffix.is_empty() && (root_key.ends_with('/') || suffix.starts_with('/'))
+    })
+}
+
+fn relative_path(root: &MediaRoot, path: &Path) -> String {
+    let mut remaining = path.components();
+    for _ in Path::new(&root.display_path).components() {
+        remaining.next();
+    }
+    remaining
+        .as_path()
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+fn rename_source(
+    state: &AppState,
+    root: &MediaRoot,
+    from: Option<&Path>,
+    obs: &super::walk::Observation,
+) -> Result<Option<(String, String)>, Retry> {
+    let Some((from, key)) = from.and_then(|p| Some((p, path_key(p).ok()?))) else {
+        return Ok(None);
+    };
+    if !relative_key(&root.path_key, &key) || key == obs.location.path_key {
         return Ok(None);
     }
-    let id = uuid::Uuid::new_v4().to_string();
-    let (kind, _) = classify(&source);
-    let now = unix_ms();
-    let event = MediaMetadataUpdate {
-        asset_id: id.clone(),
-        root_id: root.root_id.clone(),
-        rel_path: obs.location.rel_path.clone(),
-        media_type: kind,
-        duration_ms: None,
-        width: None,
-        height: None,
-        thumb_status: ThumbStatus::Pending,
-        thumb_rel_path: None,
-        indexed_at: now,
-        inserted: true,
-        replaced_asset_id: None,
+    let Some(old) = state
+        .db
+        .live_prior(&root.root_id, &key)
+        .map_err(|_| Retry::Busy)?
+    else {
+        return Ok(None);
     };
-    let entry = IndexEntry {
-        id: id.clone(),
-        location: obs.location,
-        fingerprint: PENDING_FINGERPRINT.to_owned(),
-        new_asset: true,
-        metadata: None,
+    if old.stamp.size != obs.location.stamp.size || old.digest == PENDING_FINGERPRINT {
+        return Ok(None);
+    }
+    let Some((_parent, old_path)) =
+        pinned_source(root, &relative_path(root, from), state).map_err(|_| Retry::File)?
+    else {
+        return Ok(None);
     };
+    if crate::folders::paths::present(&old_path).map_err(|_| Retry::File)? {
+        return Ok(None);
+    }
+    let (digest, _) = fingerprint(&obs.path, obs.location.stamp).map_err(|_| Retry::File)?;
+    Ok((old.digest == digest).then_some((old.id, key)))
+}
+
+fn refresh(
+    state: &AppState,
+    root: &str,
+    id: String,
+    old_key: String,
+    obs: super::walk::Observation,
+    cancel: &CancelToken,
+) -> Result<Change, Retry> {
+    let (kind, ext) = classify(&obs.path);
     state
         .db
-        .commit_index(
-            &root.root_id,
-            Arc::new(vec![entry]),
-            &state.device_id,
-            now,
-            &cancel,
+        .commit_live_update(
+            root.to_owned(),
+            id.clone(),
+            old_key,
+            obs.location,
+            kind,
+            ext,
+            unix_ms(),
+            cancel,
         )
         .map_err(|_| Retry::Busy)?;
-    Ok(Some(event))
+    state.enrichment.enqueue(id);
+    Ok(Change::Root(root.to_owned()))
 }
 
-fn indexed_at_path(
+fn remove(
     state: &AppState,
-    root_id: &str,
-    key: &str,
-) -> Result<Option<(String, Stamp, Option<i64>, bool)>, Retry> {
-    state
+    root: &str,
+    id: String,
+    key: String,
+    cancel: &CancelToken,
+) -> Result<Change, Retry> {
+    let changed = state
         .db
-        .read(|conn| {
-            Ok(conn.query_row(
-            "SELECT asset_id,size_bytes,file_mtime,file_created,coalesce(thumb_status='pending',1)
-               FROM locations JOIN assets USING(asset_id) LEFT JOIN media_meta USING(asset_id)
-               WHERE root_id=?1 AND path_key=?2 AND missing=0",
-            [root_id, key],
-            |r| Ok((r.get(0)?, Stamp { size: r.get(1)?, mtime: r.get(2)? }, r.get(3)?, r.get(4)?)),
-        ).optional()?)
-        })
-        .map_err(|_| Retry::Busy)
+        .live_mark_missing(root.to_owned(), id, key, cancel)
+        .map_err(|_| Retry::Busy)?;
+    Ok(if changed {
+        Change::Root(root.to_owned())
+    } else {
+        Change::None
+    })
 }
 
+pub(super) use super::fast_index::reconcile_root;
+
+#[cfg(test)]
+fn apply(state: &AppState, path: &Path, from: Option<&Path>) -> Result<Change, Retry> {
+    apply_notice(state, path, from, false)
+}
+
+#[cfg(test)]
+fn index(state: &AppState, path: &Path) -> Result<Option<MediaMetadataUpdate>, Retry> {
+    Ok(match apply(state, path, None)? {
+        Change::Metadata(event) => Some(*event),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+#[path = "live_reconcile_tests.rs"]
+mod reconcile_tests;
 #[cfg(test)]
 #[path = "live_index_tests.rs"]
 mod tests;

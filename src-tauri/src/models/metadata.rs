@@ -35,6 +35,17 @@ pub struct NoteSaveResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum NoteWriteResult {
+    Saved(NoteSaveResult),
+    Conflict {
+        body: String,
+        #[ts(type = "number | null")]
+        updated_at: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TagSummary {
     pub tag: String,
     pub asset_count: u32,

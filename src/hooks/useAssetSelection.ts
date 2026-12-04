@@ -2,20 +2,45 @@
 // 输入：分页视图与 Win11 点击、框选及快捷键动作。
 // 输出：当前选择 ID（包含未加载卡片）、主卡片与动作。
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { errorText } from "../api/ipc";
+import { errorText, getAssetDetail, isAssetNotFound } from "../api/ipc";
 import { notify } from "../lib/notice";
 import { EMPTY_SELECTION, clickSelection, marqueeSelection, singleSelection, type Modifiers, type Selection } from "../lib/selection";
+import { isCurrentScope, type ScopeReader } from "../lib/workspaceTabs";
 import type { AssetCardView } from "../types/generated/AssetCardView";
 import type { AssetPages } from "./useAssetPages";
 
-export function useAssetSelection({ items, epoch, collectIds }: AssetPages) {
+export function useAssetSelection({ items, epoch, collectIds, currentResult }: AssetPages,
+  indexRevision: number, scopeEpoch: number, readScope: ScopeReader) {
   const [state, setState] = useState<Selection>(EMPTY_SELECTION);
+  const [outsidePage, setOutsidePage] = useState<{ card: AssetCardView; selection: Selection; revision: number }>();
   const ticket = useRef(0);
   const pending = useRef(false);
   const indices = useMemo(() => new Map(items.map((card, i) => [card.asset_id, i])), [items]);
   const stopSelectAll = useCallback(() => { ticket.current++; pending.current = false; }, []);
   const clear = useCallback(() => { stopSelectAll(); setState(EMPTY_SELECTION); }, [stopSelectAll]);
   useLayoutEffect(() => { clear(); return stopSelectAll; }, [epoch, clear, stopSelectAll]);
+
+  // A quiet refresh can remove the primary card from the loaded window without deleting it.
+  const absentId = currentResult && state.ids.size === 1 && state.active && !indices.has(state.active)
+    ? state.active : null;
+  useLayoutEffect(() => {
+    if (!absentId) return;
+    let live = true;
+    const valid = () => live && isCurrentScope(readScope, scopeEpoch);
+    const forget = () => {
+      if (valid()) setState((old) => old === state ? EMPTY_SELECTION : old);
+    };
+    void getAssetDetail(absentId).then(
+      (detail) => {
+        if (detail.abs_path === null) forget();
+        else if (valid()) {
+          setOutsidePage({ card: detail.card, selection: state, revision: indexRevision });
+        }
+      },
+      (error: unknown) => { if (isAssetNotFound(error)) forget(); },
+    );
+    return () => { live = false; };
+  }, [absentId, state, epoch, indexRevision, scopeEpoch, readScope]);
 
   const select = useCallback((id: string) => {
     stopSelectAll();
@@ -61,7 +86,8 @@ export function useAssetSelection({ items, epoch, collectIds }: AssetPages) {
     return true;
   }, [state.ids.size, stopSelectAll]);
   const index = state.active === null ? undefined : indices.get(state.active);
-  const card = index === undefined ? null : items[index];
+  const card = index !== undefined ? items[index] : currentResult && outsidePage?.selection === state
+    && outsidePage.revision === indexRevision ? outsidePage.card : null;
   const idList = useMemo(() => [...state.ids], [state.ids]);
   return { selectedIds: state.ids, idList, card, select, click, cancelMulti, selectAll, marquee, clear, stopSelectAll };
 }

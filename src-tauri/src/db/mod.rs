@@ -19,6 +19,7 @@ pub(crate) mod folder_index;
 mod folders;
 pub mod handle;
 pub(crate) mod index;
+pub(crate) mod live_index;
 pub mod migrate;
 mod natural_sort;
 pub(crate) mod notes;
@@ -30,6 +31,7 @@ pub mod writer;
 
 pub use error::DbError;
 pub use handle::{AppDb, DbHealth};
+pub(crate) use notes::next_note_version;
 pub(crate) use roots::MediaRoot;
 pub use writer::DbWriter;
 mod subfolder_covers;

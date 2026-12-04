@@ -28,6 +28,7 @@ pub(crate) struct FastEntry {
     pub old_id: Option<String>,
     pub new_asset: bool,
     pub enqueue: bool,
+    pub refresh: bool,
     pub location: Location,
     pub kind: MediaType,
     pub ext: String,
@@ -94,6 +95,10 @@ impl AppDb {
                     tx.prepare_cached("INSERT INTO locations(asset_id,root_id,rel_path,file_name,file_mtime,path_key,missing,file_created)
                         VALUES(?1,?2,?3,?4,?5,?6,0,?7)")?
                         .execute(params![entry.id, root, loc.rel_path, loc.file_name, loc.stamp.mtime, loc.path_key, loc.file_created])?;
+                } else if entry.refresh {
+                    super::live_index::refresh_existing(&tx, &root, &entry.id, &loc.path_key,
+                        loc, entry.kind, &entry.ext, now)?;
+                    continue;
                 } else {
                     let changed = tx.prepare_cached("UPDATE locations SET rel_path=?1,file_name=?2,
                         file_created=coalesce(?3,file_created)

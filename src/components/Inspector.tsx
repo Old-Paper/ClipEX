@@ -56,14 +56,18 @@ export function Inspector({ card, selectedIds, onCancelMulti, ...rest }: Props) 
       <h2 className="shrink-0 border-b border-white/[0.07] px-3 py-2.5 text-[12px] font-medium text-zinc-300">检查器</h2>
       {selectedIds.length >= 2 ? (
         <BatchInspector ids={selectedIds} tags={rest.tags} onRate={rest.onRate} onCancel={onCancelMulti} onChanged={rest.onTagsChanged} />
-      ) : card ? <SingleInspector key={card.asset_id} card={card} {...rest} /> : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-2 text-center text-[12px] text-zinc-400">
-          <Info size={20} strokeWidth={1.4} className="text-zinc-500" aria-hidden="true" />
-          选择素材以查看详情
-          <span className="text-[11px] text-zinc-500">悬停预览 · 空格快速查看</span>
-        </div>
-      )}
+      ) : card ? <SingleInspector key={card.asset_id} card={card} {...rest} /> : <EmptyInspector />}
     </aside>
+  );
+}
+
+function EmptyInspector() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-2 text-center text-[12px] text-zinc-400">
+      <Info size={20} strokeWidth={1.4} className="text-zinc-500" aria-hidden="true" />
+      选择素材以查看详情
+      <span className="text-[11px] text-zinc-500">悬停预览 · 空格快速查看</span>
+    </div>
   );
 }
 
@@ -77,6 +81,7 @@ function SingleInspector({ card, thumbsRoot, tags, reloadToken, scopeEpoch, read
   const kind = card.media_type ?? "other";
   const rename = useAssetRenameContext();
   const editing = rename?.session?.assetId === card.asset_id && rename.session.place === "inspector";
+  if (result?.missing) return <EmptyInspector />;
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
@@ -98,7 +103,8 @@ function SingleInspector({ card, thumbsRoot, tags, reloadToken, scopeEpoch, read
           <RatingStars rating={card.rating} onRate={(rating) => void onRate([card.asset_id], rating)} />
           {detail ? (
             <>
-              <NoteEditor id={card.asset_id} initial={detail.note_body} focusRequest={noteFocus} onSaved={onNoteSaved} />
+              <NoteEditor id={card.asset_id} initial={detail.note_body} initialUpdatedAt={detail.note_updated_at}
+                focusRequest={noteFocus} onSaved={onNoteSaved} />
               <TagEditor tags={tags} current={tagEditor.tags} busy={tagEditor.busy} failure={tagEditor.failure} onEdit={tagEditor.edit} />
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
                 主色

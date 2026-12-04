@@ -81,7 +81,7 @@ impl Fixture {
         let weaker = ids[1].clone();
         state
             .db
-            .upsert_note(&asset, PRIVATE_NOTE.into(), &state.device_id)
+            .upsert_note(&asset, PRIVATE_NOTE.into(), None, &state.device_id)
             .unwrap();
         state
             .db

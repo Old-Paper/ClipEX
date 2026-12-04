@@ -6,7 +6,11 @@ use std::path::Path;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
-use crate::{db::MediaRoot, media::paths::path_key, models::IpcError};
+use crate::{
+    db::{next_note_version, notes::unix_ms, sync_meta::NOTE_LWW_CLOCK_PATH, MediaRoot},
+    media::paths::path_key,
+    models::IpcError,
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(in crate::mcp) struct FileChange {
@@ -46,6 +50,42 @@ pub(super) struct Note {
     pub time: i64,
     pub device: String,
     pub extra: String,
+}
+
+impl FileChange {
+    pub(in crate::mcp) fn prepare_undo_notes(
+        &mut self,
+        tx: &Transaction<'_>,
+        device: &str,
+    ) -> Result<(), IpcError> {
+        let now = unix_ms();
+        for item in &mut self.items {
+            if item.before.note != item.after.note {
+                let base = item.after.note.as_ref().ok_or_else(|| conflict(&item.id))?;
+                let original = item.before.note.take();
+                let extra = note_extra(tx, original.as_ref())?;
+                // Only the staged undo changes: recovery must see the exact committed version.
+                item.before.note = Some(Note {
+                    body: original.map_or_else(String::new, |note| note.body),
+                    time: next_note_version(now, Some(base.time))?,
+                    device: device.into(),
+                    extra,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn note_extra(tx: &Transaction<'_>, note: Option<&Note>) -> Result<String, IpcError> {
+    let Some(note) = note else {
+        return Ok("{}".into());
+    };
+    Ok(tx.query_row(
+        "SELECT CASE WHEN json_type(?1,?2) IS NULL THEN ?1 ELSE json_remove(?1,?2) END",
+        params![note.extra, NOTE_LWW_CLOCK_PATH],
+        |r| r.get(0),
+    )?)
 }
 
 impl Item {
@@ -162,13 +202,10 @@ pub(super) fn write(tx: &Transaction<'_>, item: &Item, reverse: bool) -> Result<
         )?;
     }
     if from.note != to.note {
-        if let Some(n) = &to.note {
-            tx.execute("INSERT INTO notes(asset_id,body,updated_at,device_id,extra_json) VALUES(?1,?2,?3,?4,?5)
-                ON CONFLICT(asset_id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at,
-                device_id=excluded.device_id,extra_json=excluded.extra_json", params![item.id,n.body,n.time,n.device,n.extra])?;
-        } else {
-            tx.execute("DELETE FROM notes WHERE asset_id=?1", [&item.id])?;
-        }
+        let n = to.note.as_ref().ok_or_else(|| conflict(&item.id))?;
+        tx.execute("INSERT INTO notes(asset_id,body,updated_at,device_id,extra_json) VALUES(?1,?2,?3,?4,?5)
+            ON CONFLICT(asset_id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at,
+            device_id=excluded.device_id,extra_json=excluded.extra_json", params![item.id,n.body,n.time,n.device,n.extra])?;
     }
     Ok(())
 }

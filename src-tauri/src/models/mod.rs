@@ -43,7 +43,7 @@ pub use ipc::{
 };
 pub use mcp::*;
 pub use media_specs::{AssetMediaSpecs, AudioStreamSpecs};
-pub use metadata::{AssetDetail, LabColor, NoteSaveResult, TagSummary};
+pub use metadata::{AssetDetail, LabColor, NoteSaveResult, NoteWriteResult, TagSummary};
 pub use network_proxy::NetworkProxyConfig;
 pub use portal::*;
 pub(crate) use rights::{

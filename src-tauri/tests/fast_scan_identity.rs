@@ -25,7 +25,7 @@ fn replacement_never_inherits_edits_and_pending_identity_does_not_sync() {
     let known_id = lib.card("known.txt").asset_id;
     lib.state
         .db
-        .upsert_note(&old, "old note".into(), &lib.state.device_id)
+        .upsert_note(&old, "old note".into(), None, &lib.state.device_id)
         .unwrap();
 
     fs::write(&source, b"replacement changed size").unwrap();
@@ -49,7 +49,7 @@ fn replacement_never_inherits_edits_and_pending_identity_does_not_sync() {
     let id = card.asset_id;
     lib.state
         .db
-        .upsert_note(&id, "pending note".into(), &lib.state.device_id)
+        .upsert_note(&id, "pending note".into(), None, &lib.state.device_id)
         .unwrap();
 
     let repeated = scan_root_fast(&lib.state, &lib.root_id, false, &CancelToken::new()).unwrap();
