@@ -21,6 +21,7 @@ pub struct AppState {
     pub sync: Arc<crate::sync::engine::SyncEngine>,
     pub data_dir: PathBuf,
     pub device_id: String,
+    pub(crate) media_engine: Arc<crate::media_engine::MediaEngine>,
     pub(crate) sidecar_dir: Option<PathBuf>,
     pub(crate) scan_slot: Arc<Mutex<()>>,
     pub(crate) enrichment: crate::media::EnrichmentQueue,
@@ -65,6 +66,8 @@ impl AppState {
         let ai_guard = guard.clone();
         let settings = Arc::new(RwLock::new(settings));
         let ai_settings = Arc::clone(&settings);
+        let media_dir = sidecar_dir.as_ref().map(|p| p.join("media-lgpl"));
+        let media_engine = Arc::new(crate::media_engine::MediaEngine::open(&data_dir, media_dir));
         let ai = Arc::new(
             crate::ai::AiService::new(
                 db.clone(),
@@ -72,6 +75,7 @@ impl AppState {
                 sidecar_dir.clone(),
                 move || ai_guard.status().editor_active,
             )
+            .with_media_engine(media_engine.clone())
             .with_network_proxy_config(move || {
                 crate::network_proxy::effective(&ai_settings.read().unwrap())
             }),
@@ -91,6 +95,7 @@ impl AppState {
             color_hook,
             data_dir,
             device_id,
+            media_engine,
             sidecar_dir,
             settings,
             sync: Arc::new(sync),

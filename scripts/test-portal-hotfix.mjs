@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createLayoutBarrier } from "../src/portal/layoutBarrier.ts";
+import { handoffViewport, needsTabActivation, RESET_VIEWPORT } from "../src/portal/viewportHandoff.ts";
 import { EMPTY_VIEWPORT, hasArea, newerSnapshot, nextLayoutSeq, viewportBounds, viewportState } from "../src/portal/viewportRules.ts";
 
 const ready = { status: "ready", active_tab_id: "tab-1", diagnostic: null, guard_process: null };
@@ -14,6 +15,28 @@ test("activation commands never imply ready; require current tab state", () => {
   assert.equal(viewportState(ready, "tab-2", false).status, "booting");
   assert.equal(viewportState({ ...ready, status: "booting" }, "tab-1", false).status, "booting");
   assert.equal(viewportState(ready, "tab-1", false).status, "ready");
+});
+
+test("reselecting the current ready tab must not issue a zero-viewport activation", () => {
+  assert.equal(needsTabActivation(ready, "tab-1"), false);
+  assert.equal(needsTabActivation(ready, "tab-2"), true);
+  assert.equal(needsTabActivation({ ...ready, status: "sleeping" }, "tab-1"), true);
+});
+
+test("successful handoff invalidates old geometry only after native accepted the reset", async () => {
+  let accept;
+  const resetting = new Promise((done) => { accept = done; });
+  const marks = [];
+  const pending = handoffViewport((viewport) => {
+    assert.deepEqual(viewport, EMPTY_VIEWPORT);
+    return resetting;
+  }).then((mark) => marks.push(mark));
+  await Promise.resolve();
+  assert.deepEqual(marks, []);
+  accept();
+  await pending;
+  assert.deepEqual(marks, [RESET_VIEWPORT]);
+  await assert.rejects(handoffViewport(async () => { throw new Error("stale tab"); }), /stale tab/);
 });
 
 test("Rust error and editing guard diagnostics remain distinct", () => {

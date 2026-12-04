@@ -12,7 +12,7 @@ use crate::{
 use tauri::{Manager, PhysicalPosition, PhysicalSize, Window, WindowBuilder, WindowEvent};
 use windows::Win32::Foundation::RECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SetWindowPos, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos, HWND_TOP, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW,
 };
 
@@ -30,6 +30,9 @@ pub(super) fn create(ctx: &Context) -> Result<Window, PortalDiagnostic> {
         .parent_raw(parent)
         .inner_size(1., 1.)
         .decorations(false)
+        // The child client must fill the measured rectangle without Tao's shadow insets.
+        .shadow(false)
+        .resizable(false)
         .visible(false)
         .focused(false)
         .skip_taskbar(true)
@@ -63,12 +66,12 @@ fn position(host: &Window, bounds: RECT, flags: u32) -> Result<(), PortalDiagnos
     let ok = unsafe {
         SetWindowPos(
             hwnd.0.cast(),
-            std::ptr::null_mut(),
+            HWND_TOP,
             bounds.left,
             bounds.top,
             bounds.right - bounds.left,
             bounds.bottom - bounds.top,
-            flags | SWP_NOACTIVATE | SWP_NOZORDER,
+            flags | SWP_NOACTIVATE,
         )
     };
     if ok == 0 {
@@ -78,7 +81,12 @@ fn position(host: &Window, bounds: RECT, flags: u32) -> Result<(), PortalDiagnos
 }
 
 fn visibility(host: &Window, show: bool) -> Result<(), PortalDiagnostic> {
-    let flag = if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+    // Only the clipped, active page goes above the full-client WRY sibling, without focus.
+    let flag = if show {
+        SWP_SHOWWINDOW
+    } else {
+        SWP_HIDEWINDOW | SWP_NOZORDER
+    };
     position(host, RECT::default(), flag | SWP_NOMOVE | SWP_NOSIZE)
 }
 
@@ -103,7 +111,7 @@ impl Native {
     }
 
     pub(in crate::portal) fn layout(&self, bounds: RECT) -> Result<(), PortalDiagnostic> {
-        position(&self.host, bounds, 0)?;
+        position(&self.host, bounds, SWP_NOZORDER)?;
         let size = PhysicalSize::new(
             (bounds.right - bounds.left) as u32,
             (bounds.bottom - bounds.top) as u32,

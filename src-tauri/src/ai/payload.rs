@@ -28,7 +28,7 @@ pub(crate) struct Source<'a> {
     pub(crate) media_type: MediaType,
     pub(crate) duration_ms: Option<i64>,
     pub(crate) audio_enabled: bool,
-    pub(crate) sidecar_dir: Option<&'a Path>,
+    pub(crate) media_engine: &'a crate::media_engine::MediaEngine,
     pub(crate) stage_root: Option<&'a Path>,
 }
 

@@ -11,7 +11,7 @@ import { EMPTY_VIEWPORT, hasArea, nextLayoutSeq, viewportBounds, viewportState }
 type Drawer = "archive" | "sniffer" | null;
 
 export function useNativeViewport(workspace: PortalWorkspace, drawer: Drawer, settingsRequested: boolean) {
-  const { view, activeTab, busy, opened, retry } = workspace;
+  const { view, activeTab, busy, opened, retry, layoutRevision } = workspace;
   const { workspace_epoch: epoch } = view;
   const tabId = activeTab?.tab_id ?? null;
   const web = activeTab?.kind === "web";
@@ -19,7 +19,7 @@ export function useNativeViewport(workspace: PortalWorkspace, drawer: Drawer, se
   const [attempt, advance] = useState(0);
   const current = viewportState(view, tabId, busy);
   const status = view.status;
-  const intent = useMemo(() => ({}), [opened, epoch, tabId, web, status, drawer, settingsRequested, attempt]);
+  const intent = useMemo(() => ({}), [opened, epoch, tabId, web, status, drawer, settingsRequested, attempt, layoutRevision]);
   const [result, setResult] = useState<{ intent: object; error: string | null } | null>(null);
   const key = JSON.stringify([epoch, tabId, drawer, settingsRequested, attempt]);
   const localOnly = Boolean(epoch) && (!tabId || !web);

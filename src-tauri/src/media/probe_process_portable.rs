@@ -18,7 +18,7 @@ pub(super) fn capture(
     let mut child = command
         .stdout(Stdio::from(output.try_clone().map_err(|_| Failed)?))
         .spawn()
-        .map_err(|_| Failed)?;
+        .map_err(launch_error)?;
     let captured = (|| loop {
         running(deadline, cancel)?;
         if output.metadata().map_err(|_| Failed)?.len() > max_stdout as u64 {

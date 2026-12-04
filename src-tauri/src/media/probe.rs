@@ -16,7 +16,7 @@ use std::path::Path;
 use crate::cancel::CancelToken;
 use crate::models::{MediaType, ThumbStatus};
 
-pub(crate) use process::{run as run_tool, MediaTools};
+pub(crate) use process::{inspect_tool, run as run_tool, MediaTools, ToolError};
 pub(crate) use video::{input_args, local_file_arg};
 
 #[derive(Debug)]
@@ -108,7 +108,7 @@ fn tool_output(
             *retry = Some(BackgroundProbeError::Cancelled);
             None
         }
-        Err(process::ToolError::Failed) => None,
+        Err(process::ToolError::Failed | process::ToolError::Missing | process::ToolError::Denied) => None,
     }
 }
 

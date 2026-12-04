@@ -1,5 +1,5 @@
 // 职责：复用预览探测，补充主音频流规格及片头综合响度。
-// 输入：仅后端已校验的原件、原件戳及已配置 Sidecar 目录。
+// 输入：仅后端已校验的原件、原件戳及共享媒体引擎快照。
 // 输出：音视频规格及允许缓存标志；不生成媒体文件。
 use std::{
     ffi::OsString,
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::media::{
     probe::{input_args, local_file_arg, run_tool, MediaTools},
     proxy_cache::ProxyCache,
-    video_probe::{probe_cached, SourceStamp},
+    video_probe::{probe_cached_tool, SourceStamp},
 };
 use crate::{
     cancel::CancelToken,
@@ -25,17 +25,17 @@ use crate::{
 pub(super) fn audio(
     path: &Path,
     stamp: SourceStamp,
-    sidecar: Option<&Path>,
+    tools: &MediaTools,
     ext: &str,
+    cancel: &CancelToken,
 ) -> Option<(AssetMediaSpecs, bool)> {
-    let cancel = CancelToken::new();
-    let data = stream_metadata(path, sidecar, "a", &cancel)?;
+    let data = stream_metadata(path, tools, "a", cancel)?;
     let stream = data
         .streams
         .iter()
         .filter(|stream| stream.index.is_some())
         .max_by_key(|stream| (stream.default(), std::cmp::Reverse(stream.index)))?;
-    let (integrated_lufs, cacheable) = loudness(path, sidecar, stream.index?, &cancel);
+    let (integrated_lufs, cacheable) = loudness(path, tools, stream.index?, cancel);
     let audio = stream.specs(integrated_lufs);
     Some((
         AssetMediaSpecs::Audio {
@@ -66,16 +66,16 @@ pub(super) fn video(
     id: Uuid,
     path: &Path,
     stamp: SourceStamp,
-    sidecar: Option<&Path>,
+    tools: &MediaTools,
+    cancel: &CancelToken,
 ) -> Option<(AssetMediaSpecs, bool)> {
-    let cancel = CancelToken::new();
-    let video = probe_cached(cache, id, path, stamp, sidecar, &cancel)?;
+    let video = probe_cached_tool(cache, id, path, stamp, tools.ffprobe.as_deref(), cancel).ok()??;
     let (audio, cacheable) = if let Some(index) = video.audio_stream_index {
-        let data = stream_metadata(path, sidecar, &index.to_string(), &cancel);
+        let data = stream_metadata(path, tools, &index.to_string(), cancel);
         let stream = data
             .as_ref()
             .and_then(|data| data.streams.iter().find(|s| s.index == Some(index)));
-        let (lufs, metered) = loudness(path, sidecar, index, &cancel);
+        let (lufs, metered) = loudness(path, tools, index, cancel);
         let audio = stream
             .map(|stream| stream.specs(lufs))
             .unwrap_or_else(|| AudioStreamSpecs {
@@ -119,12 +119,12 @@ pub(super) fn video(
 
 fn stream_metadata(
     path: &Path,
-    sidecar: Option<&Path>,
+    tools: &MediaTools,
     selector: &str,
     cancel: &CancelToken,
 ) -> Option<Probe> {
     let (_, input) = input_args(path)?;
-    let executable = MediaTools::discover_ffprobe(sidecar, cancel)?;
+    let executable = tools.ffprobe.as_deref()?;
     let mut args = argv(&["-v", "error", "-max_alloc", "67108864", "-threads", "1"]);
     args.extend(input);
     args.extend(argv(&[
@@ -142,7 +142,7 @@ fn stream_metadata(
     ]));
     args.push(local_file_arg(path)?);
     let bytes = run_tool(
-        &executable,
+        executable,
         &args,
         Duration::from_secs(5),
         64 * 1024,
@@ -154,14 +154,14 @@ fn stream_metadata(
 
 fn loudness(
     path: &Path,
-    sidecar: Option<&Path>,
+    tools: &MediaTools,
     index: u32,
     cancel: &CancelToken,
 ) -> (Option<f64>, bool) {
-    // Include validation/discovery in the same deadline as the actual meter subprocess.
+    // Include argument validation in the same deadline as the actual meter subprocess.
     const LIMIT: Duration = Duration::from_secs(8);
     let started = Instant::now();
-    let Some(executable) = MediaTools::discover_ffmpeg(sidecar, cancel) else {
+    let Some(executable) = tools.ffmpeg.as_deref() else {
         return (None, false);
     };
     let Some((_, input)) = input_args(path) else {
@@ -204,7 +204,7 @@ fn loudness(
         "-",
     ]));
     let remaining = LIMIT.saturating_sub(started.elapsed());
-    let Some(bytes) = run_tool(&executable, &args, remaining, 128 * 1024, cancel) else {
+    let Some(bytes) = run_tool(executable, &args, remaining, 128 * 1024, cancel) else {
         return (None, false);
     };
     let value = std::str::from_utf8(&bytes)

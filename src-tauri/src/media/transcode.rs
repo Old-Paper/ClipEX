@@ -1,4 +1,4 @@
-// 职责：选择原生播放、重封装或受限实时转码，建立 fMP4 命令。
+// 职责：选择原生播放、重封装或受限实时转码，建立 VP8/Opus WebM 命令。
 // 输入：可信探测结果、验证过的本地文件、规范化起播时间和预览模式。
 // 输出：确定的播放路线及给单槽 FFmpeg 执行器使用的参数。
 #[cfg(test)]
@@ -118,7 +118,14 @@ pub(super) fn map_streams(args: &mut Vec<OsString>, probe: &VideoProbe, audio: b
             return;
         }
         args.extend(argv(&[
-            "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "128k",
+            "-c:a",
+            if remux { "aac" } else { "libopus" },
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
+            "-b:a",
+            "128k",
         ]));
     } else {
         args.push("-an".into());
@@ -173,17 +180,21 @@ fn live_video_args(probe: &VideoProbe, mode: PreviewMode) -> Vec<OsString> {
         "-threads:v",
         "2",
         "-c:v",
-        "libx264",
+        "libvpx",
         "-pix_fmt",
         "yuv420p",
-        "-bf",
+        "-deadline",
+        "realtime",
+        "-cpu-used",
+        "6",
+        "-lag-in-frames",
         "0",
-        "-preset",
-        "ultrafast",
-        "-tune",
-        "zerolatency",
+        "-auto-alt-ref",
+        "0",
         "-crf",
         "25",
+        "-b:v",
+        "2500k",
         "-maxrate",
         "5000k",
         "-bufsize",
@@ -192,14 +203,14 @@ fn live_video_args(probe: &VideoProbe, mode: PreviewMode) -> Vec<OsString> {
         &format!("{}", (fps * 0.5).round().max(1.0) as u32),
         "-force_key_frames",
         "expr:gte(t,n_forced*0.5)",
-        "-movflags",
-        "+empty_moov+default_base_moof+frag_keyframe+skip_trailer",
-        "-frag_duration",
-        "500000",
+        "-live",
+        "1",
+        "-cluster_time_limit",
+        "500",
         "-flush_packets",
         "1",
         "-f",
-        "mp4",
+        "webm",
         "pipe:1",
     ]));
     args

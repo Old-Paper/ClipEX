@@ -42,7 +42,7 @@ export function EnvironmentStatus({ value }: { value: OnboardingEnvironment | "u
     {value === null ? <p>正在检测可选工具 FFmpeg / Rclone…</p> : value === "unknown" ?
       <p>未能检测可选工具；不影响本地挂载。</p> : <>
         {value.ffmpeg_available ? <p>FFmpeg <span className="rounded bg-emerald-950/60 px-1.5 py-0.5 text-emerald-300">已就绪</span></p> :
-          <p>未检测到 FFmpeg：图片与基础浏览不受影响；如需音频波形或特殊视频转码预览，后续可在设置中配置或加入系统 PATH。</p>}
+          <p>媒体引擎未就绪：不影响本地挂载与基础浏览。波形或视频预览不可用时，请在「设置 → 预览 → 媒体引擎（FFmpeg）」中重新检测或指定工具路径。</p>}
         {value.rclone_available ? <p>Rclone <span className="rounded bg-emerald-950/60 px-1.5 py-0.5 text-emerald-300">已就绪</span></p> :
           <p>未检测到 Rclone：本地素材管理完全不受影响；仅在需要云端同步时配置。</p>}
       </>}

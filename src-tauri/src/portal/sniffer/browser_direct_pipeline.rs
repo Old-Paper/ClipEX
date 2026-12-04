@@ -1,5 +1,5 @@
 // 职责：验证直存归档、来源、并发、取消与素材 ID 的保持。
-// 输入：临时 SQLite、合成 1 秒 WAV、测试专用工具发现路径。
+// 输入：临时 SQLite、合成媒体、可选的无效私有媒体引擎配置。
 // 输出：落盘、元数据降级和任务状态断言。
 use std::{fs, path::PathBuf};
 
@@ -8,17 +8,23 @@ use super::*;
 
 #[path = "browser_direct_duplicate.rs"]
 mod duplicate;
-use crate::{
-    media::probe::{probe, MediaTools},
-    models::{LicenseStatus, MediaType, ThumbStatus},
-};
+use crate::models::{LicenseStatus, MediaType, ThumbStatus};
 
 fn fixture() -> (tempfile::TempDir, AppState, PathBuf, PortalDestination) {
+    fixture_with_engine_config(None)
+}
+
+fn fixture_with_engine_config(config: Option<&[u8]>) -> (tempfile::TempDir, AppState, PathBuf, PortalDestination) {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
     let library = base.join("library");
     fs::create_dir(&library).unwrap();
-    let state = AppState::open(base.join("data"), None).unwrap();
+    let data = base.join("data");
+    if let Some(config) = config {
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("media-engine.json"), config).unwrap();
+    }
+    let state = AppState::open(data, None).unwrap();
     let root = state.db.add_root(&library, &state.data_dir).unwrap();
     let target = PortalDestination {
         root_id: root.root_id,
@@ -197,31 +203,16 @@ fn filename_removes_traversal_and_distinguishes_windows_device_names() {
 
 #[test]
 fn archive_succeeds_even_when_probe_tools_are_absent() {
-    let (_temp, state, _library, target) = fixture();
-    let cancel = CancelToken::new();
-    let (id, path) = stage(&state, target, &cancel).unwrap();
-    let tools = MediaTools::discover_with_path(None, std::ffi::OsStr::new(""), &cancel);
-    let result = probe(
-        &path,
-        &id,
-        &state.data_dir,
-        MediaType::Audio,
-        "wav",
-        &tools,
-        &cancel,
-    );
-    // Audio stays eligible for a retry after the user installs the missing tools.
-    assert_eq!(result.thumb_status, ThumbStatus::Pending);
-    assert!(result.duration_ms.is_none() && result.thumb_rel_path.is_none());
-    assert_eq!(
-        state
-            .db
-            .resolve_asset_path(&id, &state.data_dir)
-            .unwrap()
-            .card
-            .asset_id,
-        id
-    );
+    let (_temp, state, _library, target) = fixture_with_engine_config(Some(b"invalid config"));
+    let (id, path) = stage(&state, target, &CancelToken::new()).unwrap();
+    let update = state.enrichment.run_one_for_test(&state).unwrap();
+    assert_eq!(update.asset_id, id);
+    assert_eq!(update.thumb_status, ThumbStatus::Failed);
+    let indexed = state.db.resolve_asset_path(&id, &state.data_dir).unwrap();
+    assert_eq!(indexed.card.asset_id, id);
+    assert_eq!(indexed.card.thumb_status, Some(ThumbStatus::Failed));
+    assert!(indexed.card.duration_ms.is_none() && indexed.card.thumb_rel_path.is_none());
+    assert_eq!(fs::read(path).unwrap(), wav());
 }
 
 #[test]

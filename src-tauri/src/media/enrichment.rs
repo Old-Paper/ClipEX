@@ -63,7 +63,6 @@ struct Shared {
     wake: Notify,
     recovery: Notify,
     status_changed: Notify,
-    tools: enrichment_work::ToolCache,
 }
 
 #[derive(Clone, Default)]
@@ -86,14 +85,6 @@ impl Job {
 }
 
 impl EnrichmentQueue {
-    pub(super) fn tools(
-        &self,
-        sidecar: Option<&std::path::Path>,
-        cancel: &CancelToken,
-    ) -> Arc<super::probe::MediaTools> {
-        self.0.tools.get(sidecar, cancel)
-    }
-
     pub(crate) fn start(&self, app: &AppHandle) {
         {
             let mut pending = self.0.pending.lock().unwrap();

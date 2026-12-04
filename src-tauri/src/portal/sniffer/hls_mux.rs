@@ -8,7 +8,7 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempDir};
 
 use crate::cancel::CancelToken;
-use crate::media::probe::{local_file_arg, run_tool, MediaTools};
+use crate::media::probe::{local_file_arg, run_tool};
 use crate::models::{IpcError, MediaType};
 
 use super::super::http::{disk, error};
@@ -17,12 +17,13 @@ use super::super::Downloaded;
 const MUX_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_OUTPUT: u64 = 1024 * 1024 * 1024;
 
-pub(super) fn discover(sidecar: Option<&Path>, cancel: &CancelToken) -> Result<PathBuf, IpcError> {
-    require_tool(MediaTools::discover_ffmpeg(sidecar, cancel))
-}
-
 pub(super) fn require_tool(tool: Option<PathBuf>) -> Result<PathBuf, IpcError> {
-    tool.ok_or_else(|| error("sniffer_ffmpeg_missing", "需要 FFmpeg 才能保存 HLS 素材"))
+    tool.ok_or_else(|| {
+        error(
+            "sniffer_ffmpeg_missing",
+            "保存 HLS 素材需要 FFmpeg，请在设置中检查媒体引擎。",
+        )
+    })
 }
 
 pub(super) fn remux(

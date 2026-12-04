@@ -28,6 +28,8 @@ pub struct VideoPreviewRequest {
     pub asset_id: String,
     pub mode: PreviewMode,
     pub start_sec: f64,
+    #[serde(default)]
+    pub force_transcode: bool,
     #[ts(type = "number")]
     pub epoch: u64,
 }

@@ -16,6 +16,8 @@ use super::{
 pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     use crate::media::video_contract::{VideoPreviewRequest, VideoPreviewSession};
     mcp::export(out_dir)?;
+    super::MediaEngineHealth::export_all_to(out_dir)?;
+    super::MediaToolKind::export_all_to(out_dir)?;
     crate::media::still_contract::StillPreview::export_all_to(out_dir)?;
     VideoPreviewRequest::export_all_to(out_dir)?;
     VideoPreviewSession::export_all_to(out_dir)?;

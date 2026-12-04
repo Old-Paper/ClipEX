@@ -44,6 +44,6 @@ impl PreviewEngine {
         if !valid || generation.is_cancelled() {
             return error(&mut socket, "410 Gone").await;
         }
-        session.send(socket, request, self.ffmpeg.clone(), generation).await
+        session.send(socket, request, generation).await
     }
 }

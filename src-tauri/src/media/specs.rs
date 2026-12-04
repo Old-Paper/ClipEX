@@ -23,7 +23,8 @@ use super::{
     video_probe::SourceStamp,
 };
 use crate::{
-    db::AppDb,
+    cancel::CancelToken,
+    state::AppState,
     models::{AssetMediaSpecs, IpcError, MediaType},
 };
 
@@ -46,24 +47,22 @@ fn now_seconds() -> u64 {
 }
 
 pub fn get_asset_media_specs(
-    db: &AppDb,
-    data_dir: &Path,
+    state: &AppState,
     cache: &ProxyCache,
-    sidecar_dir: Option<&Path>,
     asset_id: &str,
 ) -> Result<AssetMediaSpecs, IpcError> {
-    get_asset_media_specs_with(db, data_dir, cache, sidecar_dir, asset_id, true)
+    get_asset_media_specs_with(state, cache, asset_id, true)
 }
 
 /// With tools disabled, a cached audio/video result still resolves; no discovery or subprocess runs.
 pub fn get_asset_media_specs_with(
-    db: &AppDb,
-    data_dir: &Path,
+    state: &AppState,
     cache: &ProxyCache,
-    sidecar_dir: Option<&Path>,
     asset_id: &str,
     allow_tools: bool,
 ) -> Result<AssetMediaSpecs, IpcError> {
+    let db = &state.db;
+    let data_dir = &state.data_dir;
     let id = canonical_id(asset_id).ok_or_else(unavailable)?;
     let info = db
         .resolve_asset_path(asset_id, data_dir)
@@ -99,10 +98,12 @@ pub fn get_asset_media_specs_with(
             if !current() {
                 return Err(unavailable());
             }
+            let cancel = CancelToken::new();
+            let tools = state.media_engine.tools(&cancel);
             let result = if kind == MediaType::Video {
-                av::video(cache, id, path, stamp, sidecar_dir)
+                av::video(cache, id, path, stamp, &tools, &cancel)
             } else {
-                av::audio(path, stamp, sidecar_dir, &ext)
+                av::audio(path, stamp, &tools, &ext, &cancel)
             };
             // Keep the permit through publication so another request cannot duplicate this work.
             let (specs, cacheable) = result.ok_or_else(unavailable)?;

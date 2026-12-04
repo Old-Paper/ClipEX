@@ -8,6 +8,7 @@ import type { PortalNavigation } from "../types/generated/PortalNavigation";
 import type { PortalWorkspaceView } from "../types/generated/PortalWorkspaceView";
 import { portal } from "./ipc";
 import { EMPTY_VIEWPORT, nextLayoutSeq } from "./viewportRules";
+import { handoffViewport, needsTabActivation, RESET_VIEWPORT } from "./viewportHandoff";
 
 type Read = () => Promise<PortalWorkspaceView>;
 type Ownership = { open: boolean };
@@ -19,6 +20,7 @@ export function useBrowserTabs(
 ) {
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [layoutRevision, remeasure] = useState(0);
   const [commandError, setCommandError] = useState<string | null>(null);
   const owner = useRef<Ownership>({ open: false });
   const pending = useRef(false);
@@ -74,8 +76,12 @@ export function useBrowserTabs(
       if (!owned()) return;
       const current = await refresh();
       if (!owned()) return;
-      try { await operation(current, owned); }
-      finally { if (owned()) await refresh(); }
+      let reset = false;
+      try { reset = (await operation(current, owned)) === RESET_VIEWPORT; }
+      finally {
+        try { if (owned()) await refresh(); }
+        finally { if (reset && owned()) remeasure((n) => n + 1); }
+      }
     }).catch((error: unknown) => {
       if (!owned()) return;
       setCommandError(errorText(error));
@@ -90,7 +96,7 @@ export function useBrowserTabs(
   function restore(current: PortalWorkspaceView, retry: boolean) {
     const tabId = current.active_tab_id ?? lastTab.current ?? current.tabs[current.tabs.length - 1]?.tab_id;
     if (tabId && current.tabs.some((tab) => tab.tab_id === tabId)) {
-      return portal.activate(current.workspace_epoch, tabId, EMPTY_VIEWPORT, retry);
+      return handoffViewport((viewport) => portal.activate(current.workspace_epoch, tabId, viewport, retry));
     }
     return portal.newTab(current.workspace_epoch);
   }
@@ -101,7 +107,7 @@ export function useBrowserTabs(
     setOpened(true);
     run(async (current, owned) => {
       await applySettings();
-      if (owned()) await restore(current, false);
+      if (owned()) return restore(current, false);
     });
   }
 
@@ -114,10 +120,16 @@ export function useBrowserTabs(
   }
 
   return {
-    opened, enter, leave, busy, commandError, sequence,
+    opened, enter, leave, busy, commandError, sequence, layoutRevision,
     activeTab: view.tabs.find(({ tab_id }) => tab_id === view.active_tab_id) ?? null,
     newTab: () => run((current) => portal.newTab(current.workspace_epoch)),
-    selectTab: (tabId: string) => run((current) => portal.activate(current.workspace_epoch, tabId, EMPTY_VIEWPORT, false)),
+    selectTab: (tabId: string) => {
+      if (needsTabActivation(view, tabId)) run(async (current) => {
+        if (needsTabActivation(current, tabId)) {
+          return handoffViewport((viewport) => portal.activate(current.workspace_epoch, tabId, viewport, false));
+        }
+      });
+    },
     closeTab: (tabId: string) => run(async (current, owned) => {
       const epoch = current.workspace_epoch;
       // Forget may select a successor using the previous native geometry. Zero it first.
@@ -129,7 +141,7 @@ export function useBrowserTabs(
       if (owned()) await portal.forget(epoch, tabId);
     }),
     go: (url: string, siteId: string | null = null) => {
-      if (url.trim()) withActive((epoch, tabId) => portal.go(epoch, tabId, url.trim(), siteId, EMPTY_VIEWPORT));
+      if (url.trim()) withActive((epoch, tabId) => handoffViewport((viewport) => portal.go(epoch, tabId, url.trim(), siteId, viewport)));
     },
     navigate: (action: PortalNavigation) => withActive((epoch, tabId) => portal.navigate(epoch, tabId, action)),
     retry: () => run((current) => restore(current, true)),

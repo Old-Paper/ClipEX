@@ -30,14 +30,12 @@ pub(super) fn thumbnail(
     cancel: &CancelToken,
     retry: &mut Option<BackgroundProbeError>,
 ) -> Option<Vec<u8>> {
-    result.thumb_status = ThumbStatus::Pending;
+    result.thumb_status = ThumbStatus::Failed;
     if !tools.can_render_audio() {
         // Retain duration when FFprobe is available even if waveform rendering must wait.
         let _ = read_stream(path, source, MediaType::Audio, tools, result, cancel, retry);
         return None;
     }
-    // Keep this state if probing, decoding, encoding, or publishing the cache entry fails.
-    result.thumb_status = ThumbStatus::Failed;
     read_stream(path, source, MediaType::Audio, tools, result, cancel, retry)?;
     let ffmpeg = tools.ffmpeg.as_ref()?;
     // Do not show a partial waveform against a known longer playback duration.
@@ -132,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_ffmpeg_leaves_audio_pending_without_a_cache_entry() {
+    fn no_ffmpeg_marks_waveform_failed_without_a_cache_entry() {
         let temp = tempfile::tempdir().unwrap();
         let cache = temp.path().join("thumbs");
         let path = temp.path().join("sound.wav");
@@ -146,7 +144,7 @@ mod tests {
             &MediaTools::default(),
             &CancelToken::new(),
         );
-        assert_eq!(result.thumb_status, ThumbStatus::Pending);
+        assert_eq!(result.thumb_status, ThumbStatus::Failed);
         assert_eq!(
             (result.width, result.height, result.thumb_rel_path),
             (None, None, None)

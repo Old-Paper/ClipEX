@@ -51,13 +51,8 @@ fn scan_generates_webp_and_rehashes_only_when_forced() {
     assert_eq!(image.thumb_status, Some(ThumbStatus::Ready));
     assert_eq!(video.media_type, Some(MediaType::Video));
     assert_eq!(video.ext.as_deref(), Some("mp4"));
-    let (status, counts) = if first.ffmpeg_available {
-        (ThumbStatus::Failed, (0, 1))
-    } else {
-        (ThumbStatus::Pending, (1, 0))
-    };
-    assert_eq!(video.thumb_status, Some(status));
-    assert_eq!((first.thumbs_pending, first.thumbs_failed), counts);
+    assert_eq!(video.thumb_status, Some(ThumbStatus::Failed));
+    assert_eq!((first.thumbs_pending, first.thumbs_failed), (0, 1));
     assert!(video.thumb_rel_path.is_none());
     assert_eq!(
         (video.width, video.height, video.duration_ms),

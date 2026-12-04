@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "version": "8.1.4",
+  "target": "x86_64-pc-windows-gnu",
+  "license": "LGPL-2.1-or-later",
+  "files": {
+    "avcodec-62.dll": "851b3614da62902ae1913aed0c0c3bbfe9798861b42851d20daa388e27563bf7",
+    "avdevice-62.dll": "1b7cfc9d24fddd3a44100f878ed5f7565a901e71a0f63efcd09401111023c23d",
+    "avfilter-11.dll": "6e6f82534fd8c38146fddb11212a55ff83f19d3ec5ad694708e502b571826c28",
+    "avformat-62.dll": "d0ec0419d26c7df3ae8f05bb0d9395b858442080f53f1562047e5ed0247daa9b",
+    "avutil-60.dll": "719e10ff65f6c9e0fc7bc2880fd33b0fada71e15e22d0a240cbf2deb442412df",
+    "ffmpeg.exe": "4e301406e28c8e0ce4706c6488931ab6ab2f861451c2f3072096451667267a7d",
+    "ffprobe.exe": "16d3ba0a7f449d72ebc52b26c7fd5bffa378bea0398ded6efeeb98a8c51cc794",
+    "libdav1d-7.dll": "787c6c918977247aeea0d91576077435bbed3a58b3438087e8edac549ad9e932",
+    "libmp3lame-0.dll": "7ae709bf841478222fc468d6aa08cdb47a683feb40ff13fe9fb36359333d4559",
+    "libopus-0.dll": "e747edad6bf02cf5cdcce417b95be3b7ba108f93df1b024778be5d73fa6dae39",
+    "libvpx-1.dll": "f43be692ef1cf014931a39545b4d7a191264bed4df05ca112399b49a1fb1d167",
+    "libwinpthread-1.dll": "04737a97282e4068a06ebce60ef80d2f42b8dd33ed7f2cf09ee85d4167e6f9a1",
+    "swresample-6.dll": "66d138a69cfb41be04b396f296215540d0a54d75a18530b40623d2bab0c9c828",
+    "swscale-9.dll": "234ddd5e6b2c385b6511d06f80c38b2cfe5d84b8e175993ede684302a9631a35",
+    "zlib1.dll": "11cd91171765cd65f1c3362e3df67e5f5a618a6b88c8cdec899b802eaf1c7b0d",
+    "ffmpeg-8.1.4.tar.xz": "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac",
+    "mingw-w64-dav1d-1.5.3-1.src.tar.zst": "5514b5fe5970c1c3e509e5138a9839a7de84b9d54235b6e1772c956208e1401f",
+    "mingw-w64-lame-3.100-3.src.tar.zst": "dfd51143ea25aa0b67f5d355127b8a89a27379b1b128f0b2f9eed7c3327656ab",
+    "mingw-w64-libvpx-1.16.0-1.src.tar.zst": "88c3e01f150f884d9ae385a2058f58b1d2dd729b3776f12a86e67c67f5334d3c",
+    "mingw-w64-opus-1.6.1-2.src.tar.zst": "65af241b547b36a0b1b07561b41f35ea6f8825712a22707005b9e783bd9afc72",
+    "mingw-w64-winpthreads-13.0.0.r505.g7d006b2ea-1.src.tar.zst": "104bb8ff7662df0897cb3ecb735d46330cbabe00288c219ffedbf41f0c8096ee",
+    "mingw-w64-zlib-1.3.2-2.src.tar.zst": "eef69dea52357e01b272d6fd6dc4d7c0773f71260cb7bcde6047c8c383518db3",
+    "LICENSE-FFMPEG.txt": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+    "FFmpeg-LICENSE.md": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
+    "dav1d-COPYING.txt": "dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5",
+    "dav1d-PATENTS.txt": "335eca574598bf4ca181b12f708d6669e5a5e78c8e1513e5b35fa1f03901484b",
+    "LAME-COPYING.txt": "bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd",
+    "LAME-LICENSE.txt": "7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4",
+    "libvpx-LICENSE.txt": "8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615",
+    "libvpx-PATENTS.txt": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
+    "Opus-COPYING.txt": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551",
+    "winpthreads-COPYING.txt": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+    "zlib-LICENSE.txt": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "MinGW-w64-runtime-COPYING.txt": "ecff91ddb5799c8b79a4bdb576921b9c3e2989783fd1944527e8eb9b41a5ff5f",
+    "THIRD_PARTY_NOTICES.md": "3700b269555cec6bb96c0dc7e27fc90371b6624ef906b9090b44fb9001b60009",
+    "BUILD-CONFIG.txt": "48278f986cc4c36f5b9c4438ca6607df061a6874f88c6bcbf4573e2bcd9f8efd",
+    "build-runtime.sh": "d84b4107efcc2cea80b93ce6a82a17e34d1705fbf1dc9ca0b275772d2e667a46",
+    "ffmpeg-ametadata-avformat.patch": "3e0962de7cfb47dbfa079a0ef79d4e3e54ddb03248b91d8faf6ffda99d86432e",
+    "media-inputs.lock": "d09c097628a56a7609459d729f2ce9906bb436974b3246f5830d6faa084f6bbf",
+    "rebuild-runtime.ps1": "a3b084aa2ae0af78fe474aabc2fe10a7b4af8d9904a6715265ce7cfdb8e57ac7"
+  },
+  "sources": {
+    "ffmpeg-8.1.4.tar.xz": "https://www.ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz",
+    "mingw-w64-dav1d-1.5.3-1.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-dav1d-1.5.3-1.src.tar.zst",
+    "mingw-w64-lame-3.100-3.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-lame-3.100-3.src.tar.zst",
+    "mingw-w64-libvpx-1.16.0-1.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-libvpx-1.16.0-1.src.tar.zst",
+    "mingw-w64-opus-1.6.1-2.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-opus-1.6.1-2.src.tar.zst",
+    "mingw-w64-winpthreads-13.0.0.r505.g7d006b2ea-1.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-13.0.0.r505.g7d006b2ea-1.src.tar.zst",
+    "mingw-w64-zlib-1.3.2-2.src.tar.zst": "https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.3.2-2.src.tar.zst"
+  },
+  "licenses": {
+    "LICENSE-FFMPEG.txt": "ffmpeg-8.1.4.tar.xz::ffmpeg-8.1.4/COPYING.LGPLv2.1",
+    "FFmpeg-LICENSE.md": "ffmpeg-8.1.4.tar.xz::ffmpeg-8.1.4/LICENSE.md",
+    "dav1d-COPYING.txt": "mingw-w64-ucrt-x86_64-dav1d-1.5.3-1-any.pkg.tar.zst::ucrt64/share/licenses/dav1d/COPYING",
+    "dav1d-PATENTS.txt": "mingw-w64-ucrt-x86_64-dav1d-1.5.3-1-any.pkg.tar.zst::ucrt64/share/licenses/dav1d/PATENTS",
+    "LAME-COPYING.txt": "mingw-w64-lame-3.100-3.src.tar.zst::mingw-w64-lame/lame-3.100.tar.gz::lame-3.100/COPYING",
+    "LAME-LICENSE.txt": "mingw-w64-lame-3.100-3.src.tar.zst::mingw-w64-lame/lame-3.100.tar.gz::lame-3.100/LICENSE",
+    "libvpx-LICENSE.txt": "mingw-w64-libvpx-1.16.0-1.src.tar.zst::mingw-w64-libvpx/libvpx-1.16.0.tar.gz::libvpx-1.16.0/LICENSE",
+    "libvpx-PATENTS.txt": "mingw-w64-libvpx-1.16.0-1.src.tar.zst::mingw-w64-libvpx/libvpx-1.16.0.tar.gz::libvpx-1.16.0/PATENTS",
+    "Opus-COPYING.txt": "mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst::ucrt64/share/licenses/opus/COPYING",
+    "winpthreads-COPYING.txt": "mingw-w64-ucrt-x86_64-libwinpthread-13.0.0.r505.g7d006b2ea-1-any.pkg.tar.zst::ucrt64/share/licenses/libwinpthread/COPYING",
+    "zlib-LICENSE.txt": "mingw-w64-ucrt-x86_64-zlib-1.3.2-2-any.pkg.tar.zst::ucrt64/share/licenses/zlib/LICENSE",
+    "MinGW-w64-runtime-COPYING.txt": "w64devkit-x64-2.11.0.7z.exe::w64devkit/COPYING.MinGW-w64-runtime.txt"
+  },
+  "licenseInputs": {
+    "mingw-w64-ucrt-x86_64-dav1d-1.5.3-1-any.pkg.tar.zst": {
+      "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-dav1d-1.5.3-1-any.pkg.tar.zst",
+      "sha256": "600a9ece949f6b182019a2b389749ccf827127dcba4812f42c3b8faae0660771"
+    },
+    "mingw-w64-ucrt-x86_64-libwinpthread-13.0.0.r505.g7d006b2ea-1-any.pkg.tar.zst": {
+      "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libwinpthread-13.0.0.r505.g7d006b2ea-1-any.pkg.tar.zst",
+      "sha256": "d99331d9772499fb5dca3e62b0685ed418c3f0bfb4b20b5bd08b7996e3e1f11b"
+    },
+    "mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst": {
+      "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-opus-1.6.1-2-any.pkg.tar.zst",
+      "sha256": "bb114bcf26225f50f874497ebfd6b8224fff2a20bda3f8ee45cd07ce5f02657b"
+    },
+    "mingw-w64-ucrt-x86_64-zlib-1.3.2-2-any.pkg.tar.zst": {
+      "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-zlib-1.3.2-2-any.pkg.tar.zst",
+      "sha256": "841401182976d2f9e17e5c0ebaac51f2a8014140ea53d67625e91c8fb3c85ea0"
+    },
+    "w64devkit-x64-2.11.0.7z.exe": {
+      "url": "https://github.com/skeeto/w64devkit/releases/download/v2.11.0/w64devkit-x64-2.11.0.7z.exe",
+      "sha256": "54c2bb9962e8a30c8270e34c5efc3d5fee579f53087fa7d435b95fbba2af7b2b"
+    }
+  }
+}

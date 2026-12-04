@@ -11,6 +11,7 @@ pub mod import;
 pub mod library;
 pub(crate) mod mcp;
 pub mod media;
+pub(crate) mod media_engine;
 pub(crate) mod media_specs;
 pub mod metadata;
 pub(crate) mod onboarding;

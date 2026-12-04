@@ -6,7 +6,7 @@ use crate::{
     cancel::CancelToken,
     media::{
         enrichment_work::{self, Outcome},
-        probe::{MediaTools, ProbeResult},
+        probe::ProbeResult,
     },
 };
 
@@ -158,11 +158,8 @@ fn bad_media_is_terminal_and_detached_location_cannot_be_published() {
 fn wav_gets_waveform_and_duration_on_same_uuid() {
     let (_temp, state, library, _) = fixture();
     let cancel = CancelToken::new();
-    let sidecar = state.sidecar_dir.as_deref();
-    let (Some(ffmpeg), Some(_)) = (
-        MediaTools::discover_ffmpeg(sidecar, &cancel),
-        MediaTools::discover_ffprobe(sidecar, &cancel),
-    ) else {
+    let tools = state.media_engine.tools(&cancel);
+    let (Some(ffmpeg), Some(_)) = (tools.ffmpeg, tools.ffprobe) else {
         eprintln!("ffmpeg and ffprobe are required for the real waveform test");
         return;
     };

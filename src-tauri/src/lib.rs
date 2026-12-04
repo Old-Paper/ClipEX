@@ -17,6 +17,7 @@ mod identity;
 mod ipc_error;
 pub mod mcp;
 pub mod media;
+mod media_engine;
 mod media_smoke;
 pub mod models;
 pub mod network_proxy;
@@ -77,6 +78,10 @@ pub fn run() {
             commands::mcp::mcp_copy_client_config,
             commands::mcp::mcp_list_batches,
             commands::mcp::mcp_undo_batch,
+            commands::media_engine::get_media_engine_health,
+            commands::media_engine::refresh_media_engine,
+            commands::media_engine::pick_media_engine_executable,
+            commands::media_engine::restore_media_engine_defaults,
             commands::health::health_check,
             commands::library::add_root,
             commands::library::remove_root,

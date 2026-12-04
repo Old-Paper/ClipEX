@@ -205,7 +205,7 @@ impl AiService {
                     None
                 },
                 audio_enabled: audio,
-                sidecar_dir: self.sidecar_dir.as_deref(),
+                media_engine: &self.media_engine,
                 stage_root: self.stage_root.as_deref(),
             },
             token,

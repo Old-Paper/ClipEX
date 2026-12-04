@@ -34,6 +34,7 @@ export interface PreviewState {
   paused: boolean;
   /** Non-null only for live media, which has its own effective timeline. */
   timeline: VirtualTimeline | null;
+  forceTranscode: boolean;
   videoPositionMs: number;
   nativeDurationMs: number;
   /** audio playback position 0..1 for the active card. */
@@ -53,6 +54,7 @@ export const IDLE: PreviewState = {
   cover: null,
   paused: false,
   timeline: null,
+  forceTranscode: false,
   videoPositionMs: 0,
   nativeDurationMs: 0,
   progress: 0,

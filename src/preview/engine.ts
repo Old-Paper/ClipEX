@@ -1,6 +1,8 @@
 // 职责：控制悬停与快速预览的计时、世代、装载和取消。
 // 输入：卡片事件、单例媒体、后端选出的播放路线与用户控制。
 // 输出：当前预览状态；离开或换源时立即撤销请求并释放媒体。
+import { readEngineHealth } from "../api/mediaEngine";
+import { engineFailureReason } from "./mediaFaults";
 import { resolveAssetPath } from "../api/ipc";
 import type { IpcError } from "../types/generated/IpcError";
 import type { AssetCardView } from "../types/generated/AssetCardView";
@@ -143,23 +145,31 @@ function fallback(gen: number, reason: string, errorCode: string | null = null):
   }));
 }
 
-async function startVideo(gen: number, startSec: number): Promise<void> {
+async function startVideo(gen: number, startSec: number, forceTranscode = false): Promise<void> {
   const { card, mode } = getPreview();
   if (!card || !mode) return;
   try {
-    const session = await startStream(card.asset_id, mode, startSec);
+    const session = await startStream(card.asset_id, mode, startSec, forceTranscode);
     if (!session || gen !== generation) return;
     const src = videoSource(session);
     const { slot, timeline, audioOnly, cover, streamError } = videoSessionPresentation(session);
     const base = {
-      ...getPreview(), src, timeline, audioOnly, cover,
+      ...getPreview(), src, timeline, audioOnly, cover, forceTranscode,
       nativeDurationMs: 0,
       videoPositionMs: (timeline?.startSec ?? 0) * 1000,
     };
-    play(gen, slot, src, base, mode === "hover" && !timeline, streamError);
+    const retry = session.route !== "live_stream" && !forceTranscode ? () => {
+      const current = getPreview();
+      const next = stopAll();
+      setPreview({ ...current, phase: "loading", src: null, forceTranscode: true });
+      void startVideo(next, current.videoPositionMs / 1000, true);
+    } : null;
+    play(gen, slot, src, base, mode === "hover" && !timeline, streamError, retry);
   } catch (error) {
     const { code, message } = videoPreviewError(error);
-    fallback(gen, message, code);
+    const detail = code === "media_engine_unavailable" && gen === generation
+      ? engineFailureReason("预览", await readEngineHealth().catch(() => null)) : null;
+    fallback(gen, detail ?? message, code);
   }
 }
 
@@ -178,7 +188,7 @@ function startFile(gen: number, card: AssetCardView, path: string): void {
 
 function play(
   gen: number, slot: "video" | "audio", src: string, base: PreviewState, loop: boolean,
-  streamError: IpcError | null = null, cors = isCorsPreviewSource(src),
+  streamError: IpcError | null = null, retry: (() => void) | null = null, cors = isCorsPreviewSource(src),
 ): void {
   const currentElement = () => slot === "video" ? videoEl : audioEl;
   const previous = currentElement();
@@ -193,7 +203,8 @@ function play(
     onFailure: (reason, ready) => {
       if (gen !== generation) return;
       // A CORS failure must not turn an otherwise decodable source into silence.
-      if (cors && !ready) return play(gen, slot, src, getPreview(), loop, streamError, false);
+      if (cors && !ready) return play(gen, slot, src, getPreview(), loop, streamError, retry, false);
+      if (retry) return retry();
       if (slot === "audio" && !base.audioOnly) invalidatePath(assetId);
       const error = streamError && videoPreviewError(streamError, reason);
       fallback(gen, error?.message ?? reason, error?.code);
@@ -250,7 +261,7 @@ export function seekVideo(targetMs: number): void {
   if (startSec === null) return;
   const gen = stopAll();
   setPreview({ ...s, phase: "loading", src: null, videoPositionMs: startSec * 1000 });
-  void startVideo(gen, startSec);
+  void startVideo(gen, startSec, s.forceTranscode);
 }
 
 /** Space Quick Look: abort any hover stream and reuse the same singleton elements. */

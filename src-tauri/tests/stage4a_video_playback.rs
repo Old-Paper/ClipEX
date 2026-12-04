@@ -1,6 +1,6 @@
 // 职责：实测 STEP 11-A 视频分流、HTTP 安全边界和预览缓存。
 // 输入：隔离生成并扫描入库的四类视频、临时应用目录及本机回环。
-// 输出：真实 206、fMP4 容器、像素格式、持久探测及淘汰回归断言。
+// 输出：真实 206、WebM 容器、像素格式、持久探测及淘汰回归断言。
 #[path = "support/stage4a_cache.rs"]
 mod cache;
 #[path = "support/stage4a_media.rs"]
@@ -14,7 +14,7 @@ use clipex_lib::media::video_contract::{PlaybackRoute, PreviewMode};
 use fixtures::{Library, DIRECT, HEVC, PRORES, REMUX};
 use reqwest::{header, StatusCode, Url};
 use std::{fs, path::PathBuf, sync::Mutex};
-use transport::{assert_fragmented, cache_entries, Playback};
+use transport::{cache_entries, Playback};
 
 // The service's worker counts cover the entire test process, not just an engine.
 static PLAYBACK_TESTS: Mutex<()> = Mutex::new(());
@@ -164,10 +164,10 @@ async fn real_video_matrix_routes_and_serves_valid_media() {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{name}");
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "video/mp4");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "video/webm");
         assert_eq!(response.headers()[header::TRANSFER_ENCODING], "chunked");
         let bytes = response.bytes().await.unwrap();
-        assert_fragmented(&bytes);
+        assert!(bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]));
         if name == HEVC {
             let original = lib.root.join(HEVC);
             assert_eq!(
@@ -178,11 +178,11 @@ async fn real_video_matrix_routes_and_serves_valid_media() {
                 lib.tools.stream_property(&original, "v:0", "pix_fmt"),
                 "yuv422p10le"
             );
-            let output = lib.state.data_dir.join("captured.mp4");
+            let output = lib.state.data_dir.join("captured.webm");
             fs::write(&output, bytes).unwrap();
             assert_eq!(
                 lib.tools.stream_property(&output, "v:0", "codec_name"),
-                "h264"
+                "vp8"
             );
             assert_eq!(
                 lib.tools.stream_property(&output, "v:0", "pix_fmt"),

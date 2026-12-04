@@ -16,128 +16,58 @@ pub(super) const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const RENDER_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum ToolError {
+pub(crate) enum ToolError {
     TimedOut,
+    Missing,
+    Denied,
     Cancelled,
     Failed,
 }
 
 use ToolError::{Cancelled, Failed, TimedOut};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct MediaTools {
-    pub(super) ffprobe: Option<PathBuf>,
-    pub(super) ffmpeg: Option<PathBuf>,
+    pub(crate) ffprobe: Option<PathBuf>,
+    pub(crate) ffmpeg: Option<PathBuf>,
 }
 
 impl MediaTools {
-    pub(crate) fn discover(sidecar_dir: Option<&Path>, cancel: &CancelToken) -> Self {
-        Self::discover_with_path(
-            sidecar_dir,
-            &env::var_os("PATH").unwrap_or_default(),
-            cancel,
-        )
+    pub(crate) fn discover(sidecar: Option<&Path>, cancel: &CancelToken) -> Self {
+        Self::discover_with_path(sidecar, &env::var_os("PATH").unwrap_or_default(), cancel)
     }
 
-    pub(crate) fn discover_with_path(
-        sidecar_dir: Option<&Path>,
-        path: &std::ffi::OsStr,
-        cancel: &CancelToken,
-    ) -> Self {
-        Self {
-            ffprobe: find("ffprobe", sidecar_dir, path, cancel, true),
-            ffmpeg: find("ffmpeg", sidecar_dir, path, cancel, true),
-        }
+    pub(crate) fn discover_with_path(sidecar: Option<&Path>, path: &std::ffi::OsStr, cancel: &CancelToken) -> Self {
+        crate::media_engine::automatic_tools(sidecar, path, cancel)
     }
 
-    pub(crate) fn discover_ffprobe(
-        sidecar_dir: Option<&Path>,
-        cancel: &CancelToken,
-    ) -> Option<PathBuf> {
-        find(
-            "ffprobe",
-            sidecar_dir,
-            &env::var_os("PATH").unwrap_or_default(),
-            cancel,
-            false,
-        )
+    pub(crate) fn discover_ffprobe(sidecar: Option<&Path>, cancel: &CancelToken) -> Option<PathBuf> {
+        Self::discover(sidecar, cancel).ffprobe
     }
 
-    pub(crate) fn discover_ffmpeg(
-        sidecar_dir: Option<&Path>,
-        cancel: &CancelToken,
-    ) -> Option<PathBuf> {
-        find(
-            "ffmpeg",
-            sidecar_dir,
-            &env::var_os("PATH").unwrap_or_default(),
-            cancel,
-            false,
-        )
+    #[cfg(test)]
+    pub(crate) fn discover_ffmpeg(sidecar: Option<&Path>, cancel: &CancelToken) -> Option<PathBuf> {
+        Self::discover(sidecar, cancel).ffmpeg
     }
 
-    pub(crate) fn can_render_audio(&self) -> bool {
-        self.available()
-    }
+    pub(crate) fn can_render_audio(&self) -> bool { self.available() }
 
-    pub(crate) fn available(&self) -> bool {
-        self.ffprobe.is_some() && self.ffmpeg.is_some()
-    }
+    pub(crate) fn available(&self) -> bool { self.ffprobe.is_some() && self.ffmpeg.is_some() }
 }
 
-fn find(
-    name: &str,
-    sidecar_dir: Option<&Path>,
-    path: &std::ffi::OsStr,
-    cancel: &CancelToken,
-    seekable: bool,
-) -> Option<PathBuf> {
-    let exe = format!("{name}{}", env::consts::EXE_SUFFIX);
-    let banner = format!("{name} version ");
-    let deadline = Instant::now() + PROBE_TIMEOUT;
-    let mut checked = std::collections::HashSet::new();
-    for dir in sidecar_dir
-        .into_iter()
-        .map(Path::to_path_buf)
-        .chain(env::split_paths(path))
-    {
-        if cancel.is_cancelled() || Instant::now() >= deadline {
-            break;
-        }
-        if !dir.is_absolute() {
-            continue;
-        }
-        let Ok(candidate) = dir.join(&exe).canonicalize() else {
-            continue;
-        };
-        if !candidate.is_file() || !checked.insert(candidate.clone()) {
-            continue;
-        }
-        let timeout = deadline
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_secs(2));
-        if run(&candidate, &["-version".into()], timeout, 64 * 1024, cancel)
-            .is_some_and(|output| output.starts_with(banner.as_bytes()))
-            && (!seekable || supports_fd(&candidate, deadline, cancel))
-        {
-            return Some(candidate);
-        }
+pub(crate) fn inspect_tool(executable: &Path, arg: &str, timeout: Duration, cancel: &CancelToken) -> Result<Vec<u8>, ToolError> {
+    capture(executable, &[arg.into()], timeout, 64 * 1024, cancel, None)
+}
+
+fn launch_error(err: std::io::Error) -> ToolError {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        ToolError::Missing
+    } else if err.kind() == std::io::ErrorKind::PermissionDenied || matches!(err.raw_os_error(), Some(225 | 226 | 577 | 1260)) {
+        ToolError::Denied
+    } else {
+        Failed
     }
-    None
 }
-
-fn supports_fd(path: &Path, deadline: Instant, cancel: &CancelToken) -> bool {
-    let timeout = deadline
-        .saturating_duration_since(Instant::now())
-        .min(Duration::from_secs(2));
-    run(path, &["-protocols".into()], timeout, 64 * 1024, cancel).is_some_and(|bytes| {
-        let text = String::from_utf8_lossy(&bytes);
-        text.split_once("Input:")
-            .and_then(|(_, rest)| rest.split_once("Output:"))
-            .is_some_and(|(input, _)| input.lines().any(|line| line.trim() == "fd"))
-    })
-}
-
 pub(crate) fn run(
     executable: &Path,
     args: &[OsString],
@@ -230,7 +160,7 @@ mod platform {
             command.get_args(),
             source,
         )
-        .map_err(|_| Failed)?;
+        .map_err(launch_error)?;
         let output = (|| {
             let mut stdout = child.stdout.take().ok_or(Failed)?;
             let mut bytes = Vec::new();

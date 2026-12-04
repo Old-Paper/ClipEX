@@ -69,6 +69,12 @@ pub(super) fn net(address: SocketAddr, cancel: &CancelToken) -> Net<'_> {
     net
 }
 
+// A direct-file job must succeed without consulting even an unavailable engine.
+pub(super) fn unavailable_engine(data: &Path) -> Arc<MediaEngine> {
+    std::fs::write(data.join("media-engine.json"), b"invalid config").unwrap();
+    Arc::new(MediaEngine::open(data, None))
+}
+
 pub(super) fn uri(address: SocketAddr, path: &str) -> String {
     format!("http://fixture.test:{}{path}", address.port())
 }
@@ -105,7 +111,7 @@ async fn forbidden_and_missing_fall_back_and_use_response_mime() {
     let result = download_with(
         &candidates,
         &file,
-        None,
+        &unavailable_engine(dir.path()),
         &net(address, &cancel),
         Policy::default(),
     )
@@ -149,7 +155,7 @@ async fn manual_redirect_keeps_query_and_reports_terminal_status() {
     let failure = download_with(
         &[uri(address, "/download")],
         &path,
-        None,
+        &unavailable_engine(dir.path()),
         &net(address, &cancel),
         Policy::default(),
     )
@@ -180,10 +186,12 @@ async fn incomplete_body_and_non_media_leave_no_stage_files() {
     let path = dir.path().join("output.part");
     let cancel = CancelToken::new();
     let net = net(address, &cancel);
+    let private = tempfile::tempdir().unwrap();
+    let engine = unavailable_engine(private.path());
     let failed = download_with(
         &[uri(address, "/incomplete")],
         &path,
-        None,
+        &engine,
         &net,
         Policy::default(),
     )
@@ -193,7 +201,7 @@ async fn incomplete_body_and_non_media_leave_no_stage_files() {
     let invalid = download_with(
         &[uri(address, "/fake.mp4"), uri(address, "/do-not-fetch")],
         &path,
-        None,
+        &engine,
         &net,
         Policy::default(),
     )

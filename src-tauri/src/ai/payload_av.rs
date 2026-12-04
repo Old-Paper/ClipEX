@@ -1,5 +1,5 @@
 // 职责：以现有 FFmpeg Job 和统一截止时刻生成有界音视频采样。
-// 输入：已验证本地源、索引时长、可选 Sidecar 目录、阶段根和取消令牌。
+// 输入：已验证本地源、索引时长、共享媒体引擎、阶段根和取消令牌。
 // 输出：视频拼图、已验证音频切片或短音效本地分类信号。
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -13,7 +13,7 @@ mod collage;
 mod duration;
 
 use crate::cancel::CancelToken;
-use crate::media::probe::{input_args, local_file_arg, run_tool, MediaTools};
+use crate::media::probe::{input_args, local_file_arg, run_tool};
 use crate::models::MediaType;
 
 use super::{check, failed, staging, unsupported, Part, Payload, Prepared, Source, MAX_BYTES};
@@ -29,26 +29,25 @@ pub(super) fn prepare(
 ) -> Result<Prepared, Failure> {
     let (_, input_opts) = input_args(source.path).ok_or_else(unsupported)?;
     let file = local_file_arg(source.path).ok_or_else(failed)?;
-    let ffmpeg = MediaTools::discover_ffmpeg(source.sidecar_dir, cancel);
+    let tools = source.media_engine.tools(cancel);
     check(deadline, cancel)?;
     if source.media_type == MediaType::Audio {
-        let tools = || {
+        let missing = || {
             eprintln!("[ai] Audio preflight requires FFmpeg and FFprobe");
             failed()
         };
-        let ffmpeg = ffmpeg.ok_or_else(tools)?;
-        let probe = MediaTools::discover_ffprobe(ffmpeg.parent(), cancel);
-        check(deadline, cancel)?;
+        let ffmpeg = tools.ffmpeg.as_deref().ok_or_else(missing)?;
+        let probe = tools.ffprobe.as_deref().ok_or_else(missing)?;
         return audio::prepare(
             source,
             &input_opts,
             &file,
-            (&ffmpeg, &probe.ok_or_else(tools)?),
+            (ffmpeg, probe),
             deadline,
             cancel,
         );
     }
-    let ffmpeg = ffmpeg.ok_or_else(unsupported)?;
+    let ffmpeg = tools.ffmpeg.as_deref().ok_or_else(unsupported)?;
     let duration = match source
         .duration_ms
         .and_then(|ms| u64::try_from(ms).ok())
@@ -56,10 +55,8 @@ pub(super) fn prepare(
     {
         Some(ms) => ms,
         None => {
-            let probe = MediaTools::discover_ffprobe(ffmpeg.parent(), cancel);
-            check(deadline, cancel)?;
             duration::read(
-                &probe.ok_or_else(unsupported)?,
+                tools.ffprobe.as_deref().ok_or_else(unsupported)?,
                 &file,
                 &input_opts,
                 deadline,
@@ -98,7 +95,7 @@ pub(super) fn prepare(
             "pipe:1",
         ]));
         parts.push(sample(
-            &ffmpeg,
+            ffmpeg,
             &args,
             deadline,
             cancel,

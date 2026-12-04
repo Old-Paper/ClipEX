@@ -37,7 +37,7 @@ impl<'a> Playback<'a> {
             (info.card.media_type == Some(MediaType::Video)).then(|| PathBuf::from(info.abs_path))
         });
         let engine =
-            PreviewEngine::start(Some(library.tools.ffmpeg.clone()), cache.clone(), resolve)
+            PreviewEngine::start(cache.clone(), resolve)
                 .await
                 .unwrap();
         let client = Client::builder()
@@ -59,6 +59,7 @@ impl<'a> Playback<'a> {
         let id = self.library.id(name);
         let request = VideoPreviewRequest {
             asset_id: id.to_string(),
+            force_transcode: false,
             mode,
             start_sec: 0.0,
             epoch,
@@ -75,7 +76,7 @@ impl<'a> Playback<'a> {
         let probe = probe_cached(&self.cache, id, &path, stamp, None, &cancel)
             .expect("FFprobe should identify the generated video");
         self.engine
-            .authorize(request, path, probe, stamp)
+            .authorize(request, path, probe, stamp, Some(self.library.tools.ffmpeg.clone()))
             .await
             .unwrap()
     }
@@ -155,18 +156,4 @@ pub fn assert_faststart(bytes: &[u8]) {
         !boxes.contains(b"moof"),
         "cached faststart MP4 is not fragmented: {boxes:?}"
     );
-}
-
-pub fn assert_fragmented(bytes: &[u8]) {
-    let boxes = mp4_box_types(bytes);
-    let moov = boxes
-        .iter()
-        .position(|kind| kind == b"moov")
-        .expect("no init movie box");
-    let moof = boxes
-        .iter()
-        .position(|kind| kind == b"moof")
-        .expect("no movie fragment");
-    assert!(0 < moov && moov < moof, "{boxes:?}");
-    assert_eq!(boxes.get(moof + 1), Some(b"mdat"), "{boxes:?}");
 }

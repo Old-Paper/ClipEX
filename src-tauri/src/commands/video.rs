@@ -10,14 +10,12 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use uuid::Uuid;
 
 use crate::{
-    cancel::CancelToken,
     media::{
-        probe::MediaTools,
         proxy_cache::ProxyCache,
         stream_server::PreviewEngine,
         video_contract::{VideoPreviewRequest, VideoPreviewSession},
         video_error::{
-            inspect_source, missing, source_io, superseded, transcode_failed, unavailable,
+            engine_unavailable, inspect_with_tool, missing, source_io, superseded, unavailable,
         },
     },
     models::{IpcError, MediaType},
@@ -32,12 +30,11 @@ pub(crate) struct VideoState {
 impl VideoState {
     pub(crate) fn open(state: &AppState) -> std::io::Result<Self> {
         let cache = Arc::new(ProxyCache::new(&state.data_dir)?);
-        let ffmpeg = MediaTools::discover_ffmpeg(state.sidecar_dir.as_deref(), &CancelToken::new());
         let db = state.db.clone();
         let data = state.data_dir.clone();
         let resolve = Arc::new(move |id: Uuid| resolve(&db, &data, id).ok());
         let engine =
-            tauri::async_runtime::block_on(PreviewEngine::start(ffmpeg, cache.clone(), resolve))?;
+            tauri::async_runtime::block_on(PreviewEngine::start(cache.clone(), resolve))?;
         let _ = engine
             .still
             .set(Arc::new(crate::media::still_http::StillHttp::new(
@@ -97,12 +94,13 @@ pub async fn begin_video_preview(
     let epoch = request.epoch;
     let cancel = engine.advance(epoch).ok_or_else(superseded)?;
     let job_engine = engine.clone();
-    let (path, probe, stamp) = super::library::run_blocking(app, move |s| {
+    let (path, probe, stamp, ffmpeg) = super::library::run_blocking(app, move |s| {
         let result = (|| {
             let path = resolve(&s.db, &s.data_dir, id)?;
+            let tools = s.media_engine.tools(&cancel);
             let (probe, stamp) =
-                inspect_source(&cache, id, &path, s.sidecar_dir.as_deref(), &cancel)?;
-            Ok((path, probe, stamp))
+                inspect_with_tool(&cache, id, &path, tools.ffprobe.as_deref(), &cancel)?;
+            Ok((path, probe, stamp, tools.ffmpeg))
         })();
         if !job_engine.is_current(epoch) {
             return Err(superseded());
@@ -110,16 +108,15 @@ pub async fn begin_video_preview(
         result
     })
     .await?;
-    let transcode_error = transcode_failed(&probe);
     engine
-        .authorize(request, path, probe, stamp)
+        .authorize(request, path, probe, stamp, ffmpeg)
         .await
         .map_err(|error| {
             if !engine.is_current(epoch) {
                 superseded()
             } else if error.kind() == std::io::ErrorKind::Unsupported {
                 eprintln!("video preview: {error}");
-                transcode_error
+                engine_unavailable()
             } else {
                 source_io(error)
             }

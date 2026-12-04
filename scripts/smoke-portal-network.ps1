@@ -1,10 +1,12 @@
 ﻿# 职责：在新临时资料与真实 Windows 桌面上验收 Release 手动代理、显式直连、返回和退出。
 # 输入：已批准的 Release SHA-256（或仅验证驱动与代理自检的 -FixtureOnly），已解锁的交互式桌面。
-# 输出：公网响应正文、前后 PID/路由/持久化、窄窗物理点击及进程、目录清理证据。
+# 输出：公网正文、原生几何/像素、真实拖边与面板显隐、PID/路由及目录清理证据。
 [CmdletBinding(DefaultParameterSetName='Release')]
 param(
     [Parameter(Mandatory, ParameterSetName='Release')]
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ReleaseSha256,
+    [Parameter(ParameterSetName='Release')][string]$ReleasePath,
+    [Parameter(ParameterSetName='Release')][switch]$FirstFrameOnly,
     [Parameter(Mandatory, ParameterSetName='Fixture')][switch]$FixtureOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -99,6 +101,7 @@ function Confirm-Route([string]$kind, [int]$port) {
             $_.CommandLine -notmatch '(?:^|\s)--type='
         } | Select-Object -First 1
     }
+    $script:portalBrowserPid = [int]$browser.ProcessId
     $cmdLine = $browser.CommandLine
     $tokens = [PortalNetworkUi]::ParseCommandLine($cmdLine)
     $servers = @($tokens | Where-Object { $_.StartsWith('--proxy-server=', [StringComparison]::OrdinalIgnoreCase) })
@@ -135,9 +138,7 @@ function Open-TestPage([int]$appPid, [string]$route) {
     Click-Ui $appPid 'edit' '新标签页网址'
     [PortalNetworkUi]::NavigateFromEdit($appPid, '新标签页网址', $url)
     Write-Host "navigated $url"
-    Write-Host (Await "remote page body visible in isolated native WebView: $marker" 45 {
-        [PortalNetworkUi]::Page($appPid, $marker, $url)
-    })
+    return $url
 }
 function Describe-Tree([object[]]$tree) {
     ($tree | Sort-Object ProcessId | ForEach-Object { "$($_.Name):$($_.ProcessId)" }) -join ', '
@@ -151,7 +152,8 @@ try {
     $null = New-Item -ItemType Directory -Path $root
     $created = $true
     $null = New-Item -ItemType Directory -Path (@('data', 'webview', 'roaming', 'local') | ForEach-Object { Join-Path $root $_ })
-    Add-Type -Path (Join-Path $PSScriptRoot 'smoke-portal-network-ui.cs') -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase,System.Core
+    $drivers = @('smoke-portal-network-ui.cs', 'smoke-portal-window.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    Add-Type -Path $drivers -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase,System.Core
     $startProxy = New-Start $node ('"' + $proxyScript + '" "' + $root + '"')
     $startProxy.CreateNoWindow = $true
     $proxy = [Diagnostics.Process]::Start($startProxy)
@@ -171,7 +173,9 @@ try {
         return
     }
 
-    $release = Join-Path $repo 'src-tauri\target\x86_64-pc-windows-msvc\release\ClipEX.exe'
+    . (Join-Path $PSScriptRoot 'smoke-portal-scenarios.ps1')
+    Add-Type -Path (Join-Path $PSScriptRoot 'smoke-portal-pixels.cs') -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase,System.Core
+    $release = if ($ReleasePath) { (Get-Item -LiteralPath $ReleasePath).FullName } else { Join-Path $repo 'src-tauri\target\x86_64-pc-windows-msvc\release\ClipEX.exe' }
     Assert-That ((Get-FileHash -LiteralPath $release -Algorithm SHA256).Hash -ieq $ReleaseSha256) 'Release SHA-256 differs from approval'
     Copy-Item -LiteralPath $release -Destination $exe
     Assert-That ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ieq $ReleaseSha256) 'Isolated copy SHA-256 differs from approval'
@@ -200,13 +204,17 @@ try {
     Confirm-AppArgs $original
     Wait-Ui $first.Id 'button' '素材浏览器'
     [PortalNetworkUi]::Activate($first.Id)
+    [PortalNetworkUi]::PlaceWindow($first.Id)
     Confirm-Config 'manual' $endpoint
-    Open-TestPage $first.Id 'manual'
+    $manualUrl = Open-TestPage $first.Id 'manual'
     Confirm-Route 'manual' $port
     $proof = Await 'fixed public CONNECT + bidirectional TLS traffic from manual Portal' 10 {
         Get-Events | Where-Object { $_.kind -eq 'tls_bytes' -and $_.up -gt 0 -and $_.down -ge 1024 } | Select-Object -First 1
     }
     Write-Host "manual proxy proof=$($proof | ConvertTo-Json -Compress)"
+    Confirm-TestDocument $first.Id $manualUrl
+    Confirm-PortalFrame $first.Id $portalBrowserPid 'first-navigation-manual' 'full'
+    if ($FirstFrameOnly) { Write-Host 'PASS: first-frame diagnostic only'; return }
     Click-Ui $first.Id 'edit' '网址'
     [PortalNetworkUi]::NavigateFromEdit($first.Id, '网址', "https://example.com/?clipex-smoke=$name-blocked")
     Wait-Ui $first.Id 'button' '立即重试'
@@ -229,21 +237,15 @@ try {
     Confirm-Config 'direct' ''
     Wait-Ui $lastUiPid 'button' '素材浏览器'
     [PortalNetworkUi]::Activate($lastUiPid)
+    [PortalNetworkUi]::PlaceWindow($lastUiPid)
     $oldConnects = @(Get-Events | Where-Object kind -EQ 'upstream_connected').Count
-    Open-TestPage $lastUiPid 'direct'
+    $directUrl = Open-TestPage $lastUiPid 'direct'
     Confirm-Route 'direct' $port
+    Confirm-TestDocument $lastUiPid $directUrl
+    Confirm-PortalFrame $lastUiPid $portalBrowserPid 'first-navigation-direct' 'full'
     Assert-That (@(Get-Events | Where-Object kind -EQ 'upstream_connected').Count -eq $oldConnects) 'Direct navigation still used manual proxy'
     Write-Host "direct: manual proxy upstream CONNECT count unchanged ($oldConnects)"
-    Write-Host ([PortalNetworkUi]::Narrow($lastUiPid))
-    $null = Await 'remote marker remains visible in narrow window' 12 {
-        [PortalNetworkUi]::Page($lastUiPid, $marker, "${testUrl}?clipex-smoke=$name-direct")
-    }
-    Click-Ui $lastUiPid 'button' '返回素材库' -HostOnly
-    Wait-Ui $lastUiPid 'button' '素材浏览器'
-    Assert-That (![PortalNetworkUi]::Visible($lastUiPid, 'button', '返回素材库')) 'Physical click did not leave native Portal'
-    Click-Ui $lastUiPid 'button' '素材浏览器'
-    Wait-Ui $lastUiPid 'button' '返回素材库'
-    Click-Ui $lastUiPid 'button' '返回素材库' -HostOnly
+    Invoke-PortalScenarios $lastUiPid $portalBrowserPid $directUrl
     Click-Ui $lastUiPid 'button' '设置'
     $active = @(Get-OwnedProcesses)
     Assert-That (@($active | Where-Object Name -EQ 'msedgewebview2.exe').Count -ge 1) 'Exit proof has no owned WebView2 processes'
@@ -257,7 +259,7 @@ try {
         $still = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
         Assert-That ($still -and $still.StartTime -eq $p.StartTime) "Normal ClipEX baseline PID $($p.Id) not unchanged"
     }
-    Write-Host 'PASS: public HTTPS via manual proxy and explicit direct, real UI restart, narrow physical return, normal process-tree exit'
+    Write-Host 'PASS: public HTTPS via manual proxy and explicit direct, real UI restart, verified pixel/HWND lifecycle, physical resize and return, normal process-tree exit'
 } catch {
     if ($lastUiPid -and (Get-Process -Id $lastUiPid -ErrorAction SilentlyContinue)) {
         try { Write-Host ('isolated UI on failure: ' + [PortalNetworkUi]::Dump($lastUiPid)) } catch { }

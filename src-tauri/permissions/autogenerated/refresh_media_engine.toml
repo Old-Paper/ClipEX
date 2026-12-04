@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-refresh-media-engine"
+description = "Enables the refresh_media_engine command without any pre-configured scope."
+commands.allow = ["refresh_media_engine"]
+
+[[permission]]
+identifier = "deny-refresh-media-engine"
+description = "Denies the refresh_media_engine command without any pre-configured scope."
+commands.deny = ["refresh_media_engine"]

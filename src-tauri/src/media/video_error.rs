@@ -9,7 +9,7 @@ use crate::{cancel::CancelToken, models::IpcError};
 
 use super::{
     proxy_cache::ProxyCache,
-    video_probe::{try_probe_cached, SourceStamp, VideoProbe},
+    video_probe::{probe_cached_tool, SourceStamp, VideoProbe},
 };
 
 pub fn inspect_source(
@@ -19,12 +19,23 @@ pub fn inspect_source(
     sidecar_dir: Option<&Path>,
     cancel: &CancelToken,
 ) -> Result<(VideoProbe, SourceStamp), IpcError> {
+    let ffprobe = super::probe::MediaTools::discover_ffprobe(sidecar_dir, cancel);
+    inspect_with_tool(cache, id, path, ffprobe.as_deref(), cancel)
+}
+
+pub(crate) fn inspect_with_tool(
+    cache: &ProxyCache,
+    id: Uuid,
+    path: &Path,
+    ffprobe: Option<&Path>,
+    cancel: &CancelToken,
+) -> Result<(VideoProbe, SourceStamp), IpcError> {
     let stamp = SourceStamp::read(path).map_err(source_io)?;
     if stamp.file_size == 0 {
         eprintln!("video preview: empty source {path:?}");
         return Err(damaged());
     }
-    let probe = try_probe_cached(cache, id, path, stamp, sidecar_dir, cancel);
+    let probe = probe_cached_tool(cache, id, path, stamp, ffprobe, cancel);
     if cancel.is_cancelled() {
         return Err(superseded());
     }
@@ -35,8 +46,12 @@ pub fn inspect_source(
         Ok(Some(probe)) => Ok((probe, stamp)),
         Ok(None) => {
             eprintln!("video preview: no usable streams in {path:?} or FFprobe failed");
-            Err(damaged())
+            Err(IpcError::new(
+                "video_probe_failed",
+                "媒体探测失败：编码不受支持或文件损坏",
+            ))
         }
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Err(engine_unavailable()),
         Err(error) => Err(source_io(error)),
     }
 }
@@ -84,11 +99,15 @@ pub(crate) fn missing() -> IpcError {
     IpcError::new("video_source_missing", "原文件不存在或已被移动")
 }
 
-fn damaged() -> IpcError {
+pub(crate) fn engine_unavailable() -> IpcError {
     IpcError::new(
-        "video_source_damaged",
-        "文件已损坏或为空（0 B），无法预览",
+        "media_engine_unavailable",
+        "媒体引擎不可用，请在设置中检查 FFmpeg 和 FFprobe",
     )
+}
+
+fn damaged() -> IpcError {
+    IpcError::new("video_source_damaged", "文件已损坏或为空（0 B），无法预览")
 }
 
 pub(crate) fn unavailable() -> IpcError {

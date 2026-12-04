@@ -56,7 +56,7 @@ pub(super) fn scan_index(
         .ok_or_else(|| IpcError::new("root_not_found", "Unknown mounted root"))?;
     let root = current_root(&mount.display_path, &mount.path_key)?;
     reject_private_overlap(&root, &state.data_dir)?;
-    let tools = MediaTools::discover(state.sidecar_dir.as_deref(), cancel);
+    let tools = state.media_engine.tools(cancel);
     let ignore_sidecar_files = state.settings.read().unwrap().ignore_sidecar_files;
     let (observations, deferred) = walk(&root, ignore_sidecar_files, cancel)?;
     let mut history = state.db.scan_snapshot()?;

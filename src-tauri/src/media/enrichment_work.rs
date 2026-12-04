@@ -1,11 +1,7 @@
 // 职责：在扫描锁之外读取、探测并按索引代次发布一个素材的补齐结果。
 // 输入：已授权挂载中的 UUID、资源守护及协作式取消令牌。
 // 输出：已提交事件，或区分暂时占用、超时、坏媒体与过期版本的结果。
-use std::{io, sync::Arc};
-
-#[path = "enrichment_tools.rs"]
-mod tools;
-pub(crate) use tools::ToolCache;
+use std::io;
 
 use crate::{
     cancel::CancelToken,
@@ -106,9 +102,9 @@ pub(super) fn run(state: &AppState, id: &str, cancel: &CancelToken) -> Outcome {
         return Outcome::Skipped;
     }
     let tools = if matches!(work.kind, MediaType::Audio | MediaType::Video) {
-        state.enrichment.tools(state.sidecar_dir.as_deref(), cancel)
+        state.media_engine.tools(cancel)
     } else {
-        Arc::new(MediaTools::default())
+        MediaTools::default()
     };
     if cancel.is_cancelled() {
         return Outcome::Busy;

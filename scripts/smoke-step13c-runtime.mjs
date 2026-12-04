@@ -78,7 +78,7 @@ export async function ownedWebView({ launcher, root }, port, app, profile = join
   return pid;
 }
 
-function startJob({ root, launcher, hash, ffmpeg, ffprobe, phase4Port }, port) {
+function startJob({ root, launcher, hash, ffmpeg, ffprobe, phase4Port, systemPathOnly }, port) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(WEBVIEW2_|CLIPEX_|(?:HTTP|HTTPS|ALL|NO)_PROXY$|PATH$|(?:LOCAL)?APPDATA$)/i.test(key)));
   Object.assign(env, {
@@ -88,7 +88,7 @@ function startJob({ root, launcher, hash, ffmpeg, ffprobe, phase4Port }, port) {
     WEBVIEW2_USER_DATA_FOLDER: join(root, 'webview'),
     LOCALAPPDATA: join(root, 'local'),
     APPDATA: join(root, 'roaming'),
-    Path: [dirname(ffprobe), dirname(ffmpeg), system32].join(delimiter),
+    Path: systemPathOnly ? system32 : [dirname(ffprobe), dirname(ffmpeg), system32].join(delimiter),
     HTTP_PROXY: 'http://127.0.0.1:1',
     HTTPS_PROXY: 'http://127.0.0.1:1',
     ALL_PROXY: 'http://127.0.0.1:1',

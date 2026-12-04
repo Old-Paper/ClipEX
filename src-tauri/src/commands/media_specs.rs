@@ -24,13 +24,7 @@ pub(crate) async fn get_asset_media_specs(
         .cache
         .clone();
     super::library::run_blocking(app, move |s| {
-        specs::get_asset_media_specs(
-            &s.db,
-            &s.data_dir,
-            &cache,
-            s.sidecar_dir.as_deref(),
-            &asset_id,
-        )
+        specs::get_asset_media_specs(s, &cache, &asset_id)
     })
     .await
 }

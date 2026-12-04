@@ -2,7 +2,9 @@
 // 输入：单例音频、预览状态和 320×180 WebP URL；不读取音频字节。
 // 输出：不拦截拖拽的悬停波形，以及可点按和键盘定位的快速预览波形与进度条。
 import { Loader2, Music2 } from "lucide-react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { DerivedMediaFault } from "../components/DerivedMediaFault";
+import { hasDerivedFault } from "./mediaFaults";
 import { formatDuration } from "../lib/media";
 import { togglePause } from "./engine";
 import { getPreview, usePreview } from "./store";
@@ -74,11 +76,19 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
   const thumb = usePreview((s) => s.thumb);
   const progress = usePreview((s) => hover ? 0 : s.progress);
   const phase = usePreview((s) => s.phase);
+  const card = usePreview((s) => s.card);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const broken = !!thumb && thumb === failedUrl;
   const seconds = interactive ? nativeDuration() : 0;
   const pct = clampFraction(progress) * 100;
   const fill = hover ? "var(--hover-percent, 0%)" : `${pct}%`;
   const canSeek = interactive && phase === "playing" && seconds > 0;
 
+  if (card && hasDerivedFault(card, broken)) return hover ? null : (
+    <div className="waveform-surface grid aspect-video place-items-center rounded-lg">
+      <DerivedMediaFault card={card} broken={broken} />
+    </div>
+  );
   return (
     <div
       data-waveform={interactive ? "seek" : "hover"}
@@ -98,7 +108,7 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
     >
       {thumb ? (
         <>
-          <img src={thumb} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full opacity-30" />
+          <img src={thumb} alt="" draggable={false} onError={() => setFailedUrl(thumb)} className="pointer-events-none absolute inset-0 size-full opacity-30" />
           <img src={thumb} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full"
             data-waveform-fill style={{ clipPath: `inset(0 calc(100% - ${fill}) 0 0)` }} />
         </>

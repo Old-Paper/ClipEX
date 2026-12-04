@@ -1,9 +1,13 @@
 // 职责：实际转封装离线合成 VOD 并回归子资源拒绝与清理。
 // 输入：只允许测试专用回环路由的 HTTP 夹具和本机 FFmpeg。
 // 输出：最高变体、MP4 结构、预算拒绝和暂存清理断言。
-use crate::{cancel::CancelToken, media::probe::MediaTools, models::MediaType};
+use crate::{cancel::CancelToken, models::MediaType};
 
-use super::super::{download_with, tests::{fixture, net, uri, Reply}, Policy};
+use super::super::{
+    download_with,
+    tests::{fixture, net, unavailable_engine, uri, Reply},
+    Policy,
+};
 use super::*;
 
 const MASTER: &[u8] = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10\n/unused.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=10000\n/high.m3u8\n";
@@ -16,10 +20,11 @@ fn playlist(body: &'static [u8]) -> Reply {
 #[tokio::test]
 async fn offline_hls_selects_highest_and_remuxes_only_local_files() {
     let cancel = CancelToken::new();
-    let Some(ffmpeg) = MediaTools::discover_ffmpeg(None, &cancel) else {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Arc::new(MediaEngine::open(dir.path(), None));
+    let Some(ffmpeg) = engine.tools(&cancel).ffmpeg else {
         panic!("offline HLS success gate requires a working local FFmpeg");
     };
-    let dir = tempfile::tempdir().unwrap();
     let segment = dir.path().join("generated.ts");
     let output = std::process::Command::new(ffmpeg)
         .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=32x32:r=12:d=1",
@@ -31,13 +36,41 @@ async fn offline_hls_selects_highest_and_remuxes_only_local_files() {
         status: "200 OK", headers: "Content-Type: video/mp2t\r\n", body: Box::leak(bytes),
     }]).await;
     let path = dir.path().join("output.part");
-    let got = download_with(&[uri(addr, "/master.m3u8")], &path, None, &net(addr, &cancel), Policy::default())
-        .await.unwrap();
+    let got = download_with(
+        &[uri(addr, "/master.m3u8")],
+        &path,
+        &engine,
+        &net(addr, &cancel),
+        Policy::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!((got.extension, got.media_type), (".mp4", MediaType::Video));
     let requests = requests.await.unwrap();
     assert!(requests[1].starts_with("get /high.m3u8 "));
     assert!(requests[2].starts_with("get /segment.ts "));
     assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn hls_rejects_unavailable_engine_before_requesting_segments() {
+    let (addr, requests) = fixture(vec![playlist(VOD)]).await;
+    let private = tempfile::tempdir().unwrap();
+    let stage = tempfile::tempdir().unwrap();
+    let cancel = CancelToken::new();
+    let failure = download_with(
+        &[uri(addr, "/master.m3u8")],
+        &stage.path().join("output.part"),
+        &unavailable_engine(private.path()),
+        &net(addr, &cancel),
+        Policy::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(failure.code, "sniffer_ffmpeg_missing");
+    assert!(failure.message.contains("媒体引擎"));
+    assert_eq!(requests.await.unwrap().len(), 1);
+    assert_eq!(stage.path().read_dir().unwrap().count(), 0);
 }
 
 #[tokio::test]

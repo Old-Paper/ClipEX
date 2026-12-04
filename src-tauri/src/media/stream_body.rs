@@ -1,6 +1,6 @@
 // 职责：向已授权连接发送有限缓存文件或有背压的实时音视频。
 // 输入：已验证会话、单一 HTTP 字节范围、TCP 连接和取消令牌。
-// 输出：标准单范围 MP4 响应或按未知长度传输的 fMP4 数据。
+// 输出：标准单范围 MP4 响应或按未知长度传输的 WebM 视频或 fMP4 音频。
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,7 +108,11 @@ async fn live_head(
     cors: &str,
     audio_only: bool,
 ) -> io::Result<()> {
-    let content_type = mime(audio_only);
+    let content_type = if audio_only {
+        "audio/mp4"
+    } else {
+        "video/webm"
+    };
     let headers = format!(
         "Content-Type: {content_type}\r\nAccept-Ranges: none\r\nTransfer-Encoding: chunked\r\n{cors}"
     );
@@ -218,7 +222,7 @@ pub(super) struct Session {
 
 pub(super) enum Body {
     Cached(PathBuf),
-    Live(VideoProbe),
+    Live(VideoProbe, PathBuf),
 }
 
 impl Session {
@@ -226,7 +230,6 @@ impl Session {
         &self,
         mut socket: TcpStream,
         request: Request,
-        ffmpeg: Option<PathBuf>,
         generation: CancelToken,
     ) -> io::Result<()> {
         match &self.body {
@@ -234,7 +237,7 @@ impl Session {
                 result = file(&mut socket, request, path, self.audio_only) => result,
                 () = cancellation(&generation) => Ok(()),
             },
-            Body::Live(probe) => {
+            Body::Live(probe, ffmpeg) => {
                 if !live_range(request.range) {
                     return error(&mut socket, "416 Range Not Satisfiable").await;
                 }
@@ -245,13 +248,10 @@ impl Session {
                     return error(&mut socket, "409 Conflict").await;
                 }
                 let _streaming = Streaming(&self.streaming);
-                let Some(ffmpeg) = ffmpeg else {
-                    return error(&mut socket, "503 Service Unavailable").await;
-                };
                 live(
                     socket,
                     LiveInput {
-                        ffmpeg,
+                        ffmpeg: ffmpeg.clone(),
                         path: self.source.clone(),
                         stamp: self.stamp,
                         probe: probe.clone(),

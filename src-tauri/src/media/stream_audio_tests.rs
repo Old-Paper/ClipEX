@@ -3,7 +3,7 @@
 // 输出：试听起点、错误描述、HTTP 媒体类型及可解码 AAC 断言。
 use std::{fs, process::Command, time::Duration};
 
-use crate::media::probe::MediaTools;
+use crate::media::{probe::MediaTools, video_contract::{VideoPreviewRequest, PreviewMode, PlaybackRoute}};
 use crate::media::transcode::select_route;
 use crate::media::video_error::inspect_source;
 
@@ -44,7 +44,6 @@ async fn audio_proxy_over_budget_uses_live_aac_at_requested_time() {
     );
     let resolved = path.clone();
     let engine = PreviewEngine::start(
-        Some(ffmpeg.clone()),
         cache,
         Arc::new(move |id| (id == asset).then(|| resolved.clone())),
     )
@@ -55,6 +54,7 @@ async fn audio_proxy_over_budget_uses_live_aac_at_requested_time() {
         .authorize(
             VideoPreviewRequest {
                 asset_id: asset.to_string(),
+            force_transcode: false,
                 mode: PreviewMode::Quicklook,
                 start_sec: 0.5,
                 epoch: 1,
@@ -62,6 +62,7 @@ async fn audio_proxy_over_budget_uses_live_aac_at_requested_time() {
             path.clone(),
             probe,
             stamp,
+            Some(ffmpeg.clone()),
         )
         .await
         .unwrap();

@@ -29,7 +29,7 @@ use uuid::Uuid;
 static WORKER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
-async fn odd_single_frame_with_sound_is_transcoded_to_playable_even_mp4() {
+async fn odd_single_frame_with_sound_is_transcoded_to_playable_even_webm() {
     let _worker = WORKER.lock().await;
     let (_temp, root) = directory();
     let tools = Tools::find();
@@ -56,9 +56,9 @@ async fn odd_single_frame_with_sound_is_transcoded_to_playable_even_mp4() {
         .iter()
         .any(|arg| arg.contains("scale=trunc(iw/2)*2:trunc(ih/2)*2")));
     for pair in [
-        ["-c:v", "libx264"],
+        ["-c:v", "libvpx"],
         ["-pix_fmt", "yuv420p"],
-        ["-c:a", "aac"],
+        ["-c:a", "libopus"],
     ] {
         assert!(
             args.windows(2).any(|window| window == pair.as_slice()),
@@ -81,31 +81,32 @@ async fn odd_single_frame_with_sound_is_transcoded_to_playable_even_mp4() {
         .expect("missing live error descriptor");
     assert_eq!(error.code, "video_transcode_failed");
     assert_eq!(error.message, "预览转码失败（编码：h264/yuv444p）");
-    let captured = root.join("captured.mp4");
-    playback.download(&session, "video/mp4", &captured).await;
-    assert_eq!(
-        tools.stream_property(&captured, "v:0", "codec_name"),
-        "h264"
-    );
+    let captured = root.join("captured.webm");
+    playback.download(&session, "video/webm", &captured).await;
+    assert_eq!(tools.stream_property(&captured, "v:0", "codec_name"), "vp8");
     assert_eq!(
         tools.stream_property(&captured, "v:0", "pix_fmt"),
         "yuv420p"
     );
     assert_eq!(tools.stream_property(&captured, "v:0", "width"), "320");
     assert_eq!(tools.stream_property(&captured, "v:0", "height"), "240");
-    assert_eq!(tools.stream_property(&captured, "a:0", "codec_name"), "aac");
+    assert_eq!(
+        tools.stream_property(&captured, "a:0", "codec_name"),
+        "opus"
+    );
     assert!(decoded_frames(&tools, &captured, "v:0") > 0);
     assert!(decoded_frames(&tools, &captured, "a:0") > 0);
 
     let seek = playback.begin_at(ODD, 2, 0.9).await;
     assert_eq!(seek.start_sec, 0.0);
-    playback.download(&seek, "video/mp4", &captured).await;
+    playback.download(&seek, "video/webm", &captured).await;
     assert!(decoded_frames(&tools, &captured, "v:0") > 0);
     playback.engine.clear();
 }
 
 #[tokio::test]
-async fn regular_single_frame_mp4_stays_native_video() {
+async fn regular_single_frame_mp4_stays_native_unless_webview_requests_transcode() {
+    let _worker = WORKER.lock().await;
     let (_temp, root) = directory();
     let tools = Tools::find();
     fixtures::direct(&tools, &root);
@@ -124,6 +125,13 @@ async fn regular_single_frame_mp4_stays_native_video() {
     assert!(!session.audio_only);
     assert_eq!(session.duration_ms, 1000.0);
     assert_native(&session, &original);
+    let retry = playback.session(DIRECT, 2, 0.0, true).await;
+    assert_eq!(retry.route, PlaybackRoute::LiveStream);
+    let fallback = root.join("forced.webm");
+    playback.download(&retry, "video/webm", &fallback).await;
+    assert_eq!(tools.stream_property(&fallback, "v:0", "codec_name"), "vp8");
+    assert_eq!(decoded_frames(&tools, &fallback, "v:0"), 1);
+    playback.engine.clear();
 }
 
 #[tokio::test]
@@ -226,7 +234,11 @@ fn unreadable_media_distinguishes_damaged_and_missing_with_localized_errors() {
     let damaged = "文件已损坏或为空（0 B），无法预览";
     for (name, code, message) in [
         ("empty.mp4", "video_source_damaged", damaged),
-        (DIRECT, "video_source_damaged", damaged),
+        (
+            DIRECT,
+            "video_probe_failed",
+            "媒体探测失败：编码不受支持或文件损坏",
+        ),
         (
             "missing.mp4",
             "video_source_missing",

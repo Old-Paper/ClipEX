@@ -106,6 +106,7 @@ pub fn decoded_frames(tools: &Tools, path: &Path, stream: &str) -> u32 {
 
 pub struct Playback {
     pub engine: Arc<PreviewEngine>,
+    ffmpeg: std::path::PathBuf,
     pub cache: Arc<ProxyCache>,
     client: Client,
     assets: HashMap<Uuid, std::path::PathBuf>,
@@ -122,7 +123,6 @@ impl Playback {
             .collect();
         let authorized = assets.clone();
         let engine = PreviewEngine::start(
-            Some(tools.ffmpeg.clone()),
             cache.clone(),
             Arc::new(move |id| authorized.get(&id).cloned()),
         )
@@ -137,6 +137,7 @@ impl Playback {
             .unwrap();
         Self {
             engine,
+            ffmpeg: tools.ffmpeg.clone(),
             cache,
             client,
             assets,
@@ -148,6 +149,16 @@ impl Playback {
     }
 
     pub async fn begin_at(&self, name: &str, epoch: u64, start_sec: f64) -> VideoPreviewSession {
+        self.session(name, epoch, start_sec, false).await
+    }
+
+    pub async fn session(
+        &self,
+        name: &str,
+        epoch: u64,
+        start_sec: f64,
+        force_transcode: bool,
+    ) -> VideoPreviewSession {
         let (&id, path) = self
             .assets
             .iter()
@@ -159,6 +170,7 @@ impl Playback {
             .authorize(
                 VideoPreviewRequest {
                     asset_id: id.to_string(),
+                    force_transcode,
                     mode: PreviewMode::Quicklook,
                     start_sec,
                     epoch,
@@ -166,6 +178,7 @@ impl Playback {
                 path.clone(),
                 probe,
                 stamp,
+                Some(self.ffmpeg.clone()),
             )
             .await
             .unwrap()
@@ -179,13 +192,20 @@ impl Playback {
         assert_eq!(response.status(), reqwest::StatusCode::OK);
         assert_eq!(response.headers()[reqwest::header::CONTENT_TYPE], mime);
         let bytes = response.bytes().await.unwrap();
-        assert_eq!(bytes.get(4..8), Some(b"ftyp".as_slice()));
+        if mime == "video/webm" {
+            assert!(bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]));
+        } else {
+            assert_eq!(bytes.get(4..8), Some(b"ftyp".as_slice()));
+        }
         fs::write(output, bytes).unwrap();
     }
 }
 
 pub fn directory() -> (tempfile::TempDir, std::path::PathBuf) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("clipex-video-")
+        .tempdir()
+        .unwrap();
     let path = temp.path().canonicalize().unwrap();
     (temp, path)
 }

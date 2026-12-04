@@ -72,6 +72,11 @@ export function UpdateSettingsTab() {
       <button type="button" data-update-clear disabled={busy || !settings.ignored_update_version} className={updateSecondary}
         onClick={() => save(clear)}>取消忽略</button>
     </div>
+    <section aria-label="第三方许可" className="space-y-1 border-t border-white/[0.08] pt-3 text-zinc-400">
+      <h3 className="font-medium text-zinc-200">第三方许可</h3>
+      <p>ClipEX 主程序采用 MIT 许可。内置 FFmpeg 8.1.4 由 FFmpeg 开发者享有版权，以独立程序运行，采用 LGPL-2.1-or-later 许可。</p>
+      <p>上游源码：ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz。对应源码、构建说明及第三方许可见安装目录的 sidecar/media-lgpl；可在「媒体引擎」设置中替换工具。</p>
+    </section>
     {error && <p role="alert" className="text-red-300">{error}</p>}
   </div>;
 }

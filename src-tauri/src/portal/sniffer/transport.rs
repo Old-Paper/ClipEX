@@ -1,5 +1,5 @@
 // 职责：执行明确选中的素材传输和受限图片预览。
-// 输入：同组有序候选、页面 Referer、独占暂存路径和取消令牌。
+// 输入：同组有序候选、页面 Referer、独占暂存路径、共享媒体引擎和取消令牌。
 // 输出：落盘素材的可信类型及扩展名，或经验证的小型图像 data URL。
 #[path = "direct_body.rs"]
 mod direct_body;
@@ -14,12 +14,14 @@ mod media;
 mod tests;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{Response, StatusCode};
 
 use crate::cancel::CancelToken;
+use crate::media_engine::MediaEngine;
 use crate::models::{IpcError, MediaType};
 
 use http::{content_type, copy_body, disk, error, media_body, parse_url, Net};
@@ -60,20 +62,20 @@ pub(super) async fn download(
     candidates: &[String],
     referer: &str,
     path: &Path,
-    sidecar: Option<&Path>,
+    media_engine: &Arc<MediaEngine>,
     cancel: &CancelToken,
     policy: Policy,
     offline: Option<&crate::portal::phase4_fixture::Phase4Fixture>,
 ) -> Result<Downloaded, IpcError> {
     let mut net = Net::new(referer, cancel, DOWNLOAD_TIMEOUT).scoped(policy.scope);
     net.offline = offline;
-    download_with(candidates, path, sidecar, &net, policy).await
+    download_with(candidates, path, media_engine, &net, policy).await
 }
 
 async fn download_with(
     candidates: &[String],
     path: &Path,
-    sidecar: Option<&Path>,
+    media_engine: &Arc<MediaEngine>,
     net: &Net<'_>,
     policy: Policy,
 ) -> Result<Downloaded, IpcError> {
@@ -97,7 +99,7 @@ async fn download_with(
             if policy.mp3_only || policy.expected == Some(MediaType::Image) {
                 return Err(not_media());
             }
-            hls::download(response, parent, sidecar, net).await?
+            hls::download(response, parent, media_engine, net).await?
         } else {
             let format = format_for(&mime).ok_or_else(not_media)?;
             let downloaded = Downloaded {

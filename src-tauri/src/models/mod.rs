@@ -16,6 +16,8 @@ mod health;
 mod ipc;
 mod mcp;
 mod media_specs;
+mod media_engine;
+pub use media_engine::*;
 mod metadata;
 mod network_proxy;
 mod browser_tabs;

@@ -1,0 +1,8 @@
+--- a/configure
++++ b/configure
+@@ -8303,3 +8303,5 @@
++# Modified by ClipEX, 2026-12-05: link shared avfilter against avformat for ametadata.
++enabled ametadata_filter    && prepend avfilter_deps "avformat"
+ enabled amovie_filter       && prepend avfilter_deps "avformat avcodec"
+ enabled aresample_filter    && prepend avfilter_deps "swresample"
+ enabled cover_rect_filter   && prepend avfilter_deps "avformat avcodec"

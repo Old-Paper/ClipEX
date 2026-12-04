@@ -35,6 +35,23 @@ pub(crate) struct EnrichmentWork {
 }
 
 impl AppDb {
+    /// Historical failed rows have no cause code. Retry one oldest-first batch per user action.
+    pub(crate) fn retry_failed_av(&self) -> Result<Vec<String>, DbError> {
+        self.writer().try_execute(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "UPDATE media_meta SET thumb_status='pending', indexed_at=max(indexed_at+1,?1)
+                 WHERE asset_id IN (
+                    SELECT m.asset_id FROM media_meta m JOIN locations l USING(asset_id)
+                        JOIN roots r USING(root_id)
+                    WHERE m.media_type IN ('audio','video') AND m.thumb_status='failed' AND l.missing=0
+                    ORDER BY m.indexed_at, m.asset_id LIMIT 64
+                 ) RETURNING asset_id",
+            )?;
+            let rows = stmt.query_map([super::notes::unix_ms()], |r| r.get(0))?;
+            rows.collect()
+        })
+    }
+
     pub(crate) fn pending_enrichment(
         &self,
         after: &str,

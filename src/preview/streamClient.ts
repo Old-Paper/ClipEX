@@ -24,6 +24,7 @@ export async function startStream(
   assetId: string,
   mode: PreviewMode,
   startSec: number,
+  forceTranscode: boolean,
 ): Promise<VideoPreviewSession | null> {
   cancelStream();
   const requestEpoch = ++epoch;
@@ -31,7 +32,7 @@ export async function startStream(
   try { sessionStorage.setItem(EPOCH_KEY, String(requestEpoch)); } catch { /* See above. */ }
   activeEpoch = requestEpoch;
   try {
-    const session = await beginVideoPreview({ asset_id: assetId, mode, start_sec: startSec, epoch: requestEpoch });
+    const session = await beginVideoPreview({ asset_id: assetId, mode, start_sec: startSec, epoch: requestEpoch, force_transcode: forceTranscode });
     return activeEpoch === requestEpoch ? session : null;
   } catch (error) {
     if (activeEpoch === requestEpoch) throw error;

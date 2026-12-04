@@ -4,6 +4,11 @@
 pub(super) fn prepend(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportError> {
     // Keep ts-rs declarations and its notice intact; prepend project headers on export.
     for (name, purpose, source) in [
+        ("MediaEngineHealth", "报告媒体引擎健康状态。", "Rust 工具诊断。"),
+        ("MediaEngineSource", "标记工具解析来源。", "Rust 工具诊断。"),
+        ("MediaToolHealth", "展示单项工具诊断。", "Rust 工具诊断。"),
+        ("MediaToolFailure", "区分工具检查失败原因。", "Rust 工具诊断。"),
+        ("MediaToolKind", "选择固定工具类型。", "Rust 工具选取契约。"),
         ("AppSettings", "定义应用设置。", "Rust 应用配置契约。"),
         (
             "OnboardingPreferences",

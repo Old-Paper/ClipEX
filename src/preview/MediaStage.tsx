@@ -5,7 +5,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { AlertTriangle, ExternalLink, Loader2 } from "lucide-react";
 import { AudioContainerCover } from "./AudioContainerCover";
 import { bindWaveformAudio } from "./AudioWaveform";
-import { needsVideoSession, TRANSCODE_ERROR } from "./videoSession";
+import { MediaEngineLink } from "../components/MediaEngineLink";
+import { needsVideoSession } from "./videoSession";
 import {
   cancelHover,
   controlsLeave,
@@ -145,13 +146,11 @@ function HoverControls() {
   const card = usePreview((s) => s.card);
   const phase = usePreview((s) => s.phase);
   const reason = usePreview((s) => s.reason);
-  const errorCode = usePreview((s) => s.errorCode);
   const audioOnly = usePreview((s) => s.audioOnly);
   const cover = usePreview((s) => s.cover);
   if (!anchor || !card || phase === "charging" || phase === "idle") return null;
   const negotiated = needsVideoSession(card);
   const kind = negotiated ? (audioOnly ? "audio" : "video") : card.media_type;
-  if (kind === "video" && phase === "fallback" && errorCode !== TRANSCODE_ERROR) return null;
   if (kind === "image" && phase !== "fallback") return null;
   const cardId = card.asset_id;
   return (
@@ -174,8 +173,9 @@ function HoverControls() {
         <div className="relative m-1.5 rounded bg-black/85 px-2 py-1.5 text-[11px] leading-snug text-zinc-200 ring-1 ring-white/10">
           <div className="flex items-start gap-1.5">
             <AlertTriangle size={12} className="mt-px shrink-0 text-amber-400" />
-            <span className="line-clamp-2">{reason}</span>
+            <span title={reason ?? undefined}>{reason}</span>
           </div>
+          {negotiated && <MediaEngineLink />}
           {kind !== "image" && (
             <button
               type="button"

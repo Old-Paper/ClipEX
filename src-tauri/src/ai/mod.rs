@@ -29,6 +29,7 @@ use tokio::sync::Semaphore;
 
 use crate::{
     db::AppDb,
+    media_engine::MediaEngine,
     models::{
         AiConfig, AiConfigUpdate, AiConfigView, AiConnectionResult, AiQueueAction, AiQueueView,
         AssetAi, IpcError, NetworkProxyConfig,
@@ -42,7 +43,7 @@ type ProxyConfigReader = dyn Fn() -> NetworkProxyConfig + Send + Sync;
 pub struct AiService {
     db: Arc<AppDb>,
     data_dir: PathBuf,
-    sidecar_dir: Option<PathBuf>,
+    media_engine: Arc<MediaEngine>,
     stage_root: Option<PathBuf>,
     editor_active: Box<dyn Fn() -> bool + Send + Sync>,
     network_proxy_config: Box<ProxyConfigReader>,
@@ -63,10 +64,11 @@ impl AiService {
         editor_active: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
         let settings = settings_store::load(&data_dir);
+        let media_engine = Arc::new(MediaEngine::open(&data_dir, sidecar_dir));
         Self {
             db,
             data_dir,
-            sidecar_dir,
+            media_engine,
             stage_root: None,
             editor_active: Box::new(editor_active),
             network_proxy_config: Box::new(NetworkProxyConfig::default),
@@ -78,6 +80,11 @@ impl AiService {
             expansions: Default::default(),
             search_dispatch: Default::default(),
         }
+    }
+
+    pub(crate) fn with_media_engine(mut self, engine: Arc<MediaEngine>) -> Self {
+        self.media_engine = engine;
+        self
     }
 
     pub(crate) fn with_network_proxy_config(

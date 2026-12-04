@@ -3,6 +3,7 @@
 // 输出：无边框暗色模态；视频/音频复用 MediaStage 的单例元素，本组件不创建媒体标签。
 import { ChevronLeft, ChevronRight, ExternalLink, FileQuestion, Loader2, Pause, Play, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { MediaEngineLink } from "../components/MediaEngineLink";
 import { AudioContainerCover } from "./AudioContainerCover";
 import { AudioWaveform, AudioWaveformProgress, AudioWaveformTime } from "./AudioWaveform";
 import { needsVideoSession } from "./videoSession";
@@ -94,7 +95,7 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
       }`}>
         {phase === "fallback" ? (
           <Fallback thumb={thumb} reason={reason} canOpen={canOpen} assetId={card.asset_id}
-            audioOnly={audioOnly} cover={cover} />
+            audioOnly={audioOnly} cover={cover} showEngineLink={negotiated || kind === "audio"} />
         ) : isImage ? (
           still ? (
             <StillFrame key={card.asset_id} thumb={thumb} full={full} />
@@ -200,6 +201,7 @@ function Fallback(props: {
   assetId: string;
   audioOnly: boolean;
   cover: string | null;
+  showEngineLink: boolean;
 }) {
   return (
     <div data-quicklook-content="fallback"
@@ -212,6 +214,7 @@ function Fallback(props: {
         <FileQuestion size={56} strokeWidth={1.2} className="text-zinc-600" />
       )}
       <p className="text-sm text-zinc-300">{props.reason}</p>
+      {props.showEngineLink && <MediaEngineLink />}
       {props.canOpen && (
         <button
           type="button"

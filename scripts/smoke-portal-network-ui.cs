@@ -11,7 +11,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Automation;
 
-public static class PortalNetworkUi
+public static partial class PortalNetworkUi
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct Point { public int X, Y; }
@@ -268,7 +268,7 @@ public static class PortalNetworkUi
             }
             bool host = false;
             for (var child = hit; child != w && child != IntPtr.Zero; child = GetAncestor(child, 1))
-                if (Owner(child) == app && Class(child) == "WRY_WEBVIEW") host = true;
+                if (GetAncestor(child, 1) == w && Owner(child) == app && Class(child) == "WRY_WEBVIEW") host = true;
             if (hostOnly && !host)
                 throw new InvalidOperationException("Return click intercepted before input; HWND hit " + Class(hit));
             Point saved;

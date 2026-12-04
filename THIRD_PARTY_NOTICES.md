@@ -3,14 +3,14 @@
 <!-- 输出：外部工具获取方法和再分发注意事项。 -->
 # 第三方声明
 
-ClipEX 自有代码采用 [MIT 许可证](LICENSE)。ClipEX 以独立子进程调用下列工具，不把它们链接到主程序。本仓库不提交第三方可执行文件；官方 Windows x64 NSIS 安装包仅附带 Rclone，既不附带 FFmpeg，也不附带 FFprobe。单文件 `ClipEX.exe` 不附带这些工具。
+ClipEX 自有代码采用 [MIT 许可证](LICENSE)。ClipEX 以独立子进程调用下列工具，不把它们链接到主程序。本仓库不提交第三方可执行文件；官方 Windows x64 NSIS 安装包附带 Rclone 和 FFmpeg/FFprobe。单文件 `ClipEX.exe` 不附带这些工具。
 
 ## FFmpeg 与 FFprobe
 
 - **用途**：媒体信息探测、缩略图和部分音视频预览。
-- **获取**：[FFmpeg 上游下载页（Windows 构建）](https://ffmpeg.org/download.html#build-windows)提供构建来源。请从同一构建获取 `ffmpeg.exe` 和 `ffprobe.exe`，并将它们所在的目录加入 `PATH`。
-- **许可**：FFmpeg 上游默认以 [LGPL 2.1 或更高版本](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)许可；若启用 GPL 组件（如 `libx264`），则 FFmpeg 构建整体改按适用的 GPL 条款许可。启用 `--enable-nonfree` 的构建不可再分发。实际条款以所用二进制的构建选项和发行方声明为准。另见 [FFmpeg 官方许可说明](https://ffmpeg.org/legal.html)。
-- **源码**：[FFmpeg 上游源码](https://ffmpeg.org/download.html#get-sources)。若再分发二进制，须按实际许可提供与该构建对应的源码（包括修改及相应构建脚本/配置），并附带适用的版权与许可文本；仅指向上游首页或最新版源码不能替代对应源码。
+- **安装包**：FFmpeg 与 FFprobe 8.1.4 安装到 `sidecar/media-lgpl/`，与它们使用的共享 DLL 一同安装，不依赖系统 `PATH`。应用可以在媒体引擎设置中选用兼容的外部程序；单文件版或开发版可从 [FFmpeg 上游下载页](https://ffmpeg.org/download.html#build-windows)选取同一构建中的两个程序。
+- **许可与替换**：随附的 FFmpeg 使用 [LGPL 2.1 或更高版本](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)，未启用 GPL、version3 或 nonfree 组件，不含 `libx264`。用户可以修改或替换独立程序及其共享 DLL，并可为调试这些修改而进行逆向工程。各 DLL 的许可和专利声明详见[随附声明](src-tauri/licenses/THIRD_PARTY_NOTICES.md)及安装目录中的完整文本。可选外部构建的条款以其实际配置及发行方声明为准；参见 [FFmpeg 官方许可说明](https://ffmpeg.org/legal.html)。
+- **对应源码**：安装目录同处提供 [FFmpeg 8.1.4 原始源码归档](https://www.ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)、六个依赖的对应源码归档、构建补丁、脚本、输入锁和构建配置。完整文件名及 SHA-256 见[发布清单](src-tauri/media-sidecar.lock.json)，复建步骤见 [Windows 发布构建](docs/WINDOWS_RELEASE.md)。再分发时应按适用许可提供该构建对应的源码与完整许可，不得只用上游首页或最新版链接代替。
 
 ## Rclone
 

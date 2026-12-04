@@ -1,5 +1,5 @@
 // 职责：通过公网验证传输将有界 HLS 点播流物化为私有本地文件。
-// 输入：HLS 响应、暂存路径、媒体工具目录及传输预算。
+// 输入：HLS 响应、暂存路径、共享媒体引擎及传输预算。
 // 输出：仅本地转封装的 MP4 或 M4A；失败后不保留临时文件。
 #[path = "hls_mux.rs"]
 mod mux;
@@ -15,10 +15,12 @@ mod offline_tests;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use reqwest::Response;
 use url::Url;
 
+use crate::media_engine::MediaEngine;
 use crate::models::IpcError;
 
 use super::http::{content_type, copy_body, disk, error, join_url, media_body, too_large, Net};
@@ -34,20 +36,20 @@ const MAX_MASTER_DEPTH: usize = 3;
 pub(super) async fn download(
     response: Response,
     parent: &Path,
-    sidecar: Option<&Path>,
+    media_engine: &Arc<MediaEngine>,
     net: &Net<'_>,
 ) -> Result<(tempfile::NamedTempFile, Downloaded), IpcError> {
     let (url, text) = media_playlist(response, net).await?;
     let Playlist::Media(lines) = parse::parse(&text)? else {
         return Err(invalid());
     };
-    let sidecar = sidecar.map(Path::to_path_buf);
+    let media_engine = Arc::clone(media_engine);
     let cancel = net.cancel.clone();
-    let ffmpeg = tokio::task::spawn_blocking(move || mux::discover(sidecar.as_deref(), &cancel))
+    let tool = tokio::task::spawn_blocking(move || media_engine.tools(&cancel).ffmpeg)
         .await
         .map_err(|_| mux::failed())?;
     net.remaining()?;
-    let ffmpeg = ffmpeg?;
+    let ffmpeg = mux::require_tool(tool)?;
     let work = tempfile::Builder::new()
         .prefix("sniffer-hls-")
         .tempdir_in(parent)

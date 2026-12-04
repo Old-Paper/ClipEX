@@ -27,12 +27,13 @@ impl PreviewEngine {
         path: PathBuf,
         stamp: SourceStamp,
         probe: &VideoProbe,
+        ffmpeg: Option<PathBuf>,
         generation: &CancelToken,
     ) -> io::Result<Option<String>> {
         self.validate(asset, path.clone(), stamp).await?;
         let (Some(index), Some(ffmpeg)) = (
             probe.cover_stream_index.filter(|_| probe.audio_only),
-            self.ffmpeg.clone(),
+            ffmpeg,
         ) else {
             return Ok(None);
         };

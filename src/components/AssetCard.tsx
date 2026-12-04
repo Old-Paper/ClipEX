@@ -40,6 +40,8 @@ interface Props {
 
 import { useAssetRenameContext } from "../hooks/useAssetRename";
 import { mayRenameOnClick } from "../lib/assetRename";
+import { DerivedMediaFault } from "./DerivedMediaFault";
+import { hasDerivedFault } from "../preview/mediaFaults";
 import { AssetNameEditor } from "./AssetNameEditor";
 
 const ICONS = { image: FileImage, video: FileVideo, audio: FileAudio, other: File };
@@ -72,6 +74,8 @@ function AssetCardImpl(props: Props) {
   const isAudio = card.media_type === "audio";
   const cachedThumb = thumbUrl(thumbsRoot, card);
   const url = cachedThumb !== brokenUrl ? cachedThumb : null;
+  const broken = !!cachedThumb && cachedThumb === brokenUrl;
+  const fault = hasDerivedFault(card, broken);
   const Icon = ICONS[card.media_type ?? "other"];
   const duration = card.media_type === "video" || card.media_type === "audio" ? formatDuration(card.duration_ms) : "";
   const kind = card.ext?.toUpperCase() || MEDIA_LABEL[card.media_type ?? "other"];
@@ -158,6 +162,8 @@ function AssetCardImpl(props: Props) {
             className={`h-full w-full ${isAudio ? "object-contain" : "object-cover"}`}
             onError={() => setBrokenUrl(url)}
           />
+        ) : fault && !list ? (
+          <div className="grid h-full place-items-center"><DerivedMediaFault card={card} broken={broken} /></div>
         ) : (
           <div className="grid h-full w-full place-items-center text-zinc-600">
             <Icon size={Math.min(40, Math.max(22, thumbHeight / 4))} strokeWidth={1.3} />
@@ -190,7 +196,8 @@ function AssetCardImpl(props: Props) {
         {editing ? <AssetNameEditor id={id} place={props.lane} /> : visibility.name && <span data-asset-name className="truncate text-[12px] text-zinc-200" title={card.file_name ?? ""}>
           {card.file_name ?? "（未命名）"}
         </span>}
-        {!editing && visibility.secondary && secondary && <span className="truncate text-[10.5px] tabular-nums text-zinc-400">
+        {list && fault && !editing && <DerivedMediaFault card={card} broken={broken} />}
+        {!editing && !(list && fault) && visibility.secondary && secondary && <span className="truncate text-[10.5px] tabular-nums text-zinc-400">
           {secondary}
         </span>}
         {!editing && reasonText && (

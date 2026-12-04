@@ -4,6 +4,7 @@
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps } from "react";
 import { listTrash } from "./api/ipc";
 import { ExternalDropHelp, ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { MediaEngineNavigation } from "./components/MediaEngineLink";
 import { IndexProgress } from "./components/IndexProgress";
 import { AssetGrid } from "./components/AssetGrid";
 import { CardMenu, type MenuTarget } from "./components/CardMenu";
@@ -187,6 +188,7 @@ export default function App() {
     rename: () => !!card && idList.length === 1 && rename.start(card, inspectorOpen ? "inspector" : inboxActive ? "inbox" : "browse"),
     menuOpen: folderMenu !== null || opened || trashOpen || menu !== null || settingsTab !== null || onboarding.open,
   });
+  const openEngineSettings = useCallback(() => { stopAllPreview(); setSettingsTab("preview"); }, []);
   const commonGrid = {
     hasRoots: lib.roots.length > 0, rootsLoaded: lib.rootsLoaded, scanning: lib.scanning !== null,
     thumbSize, layout, cardVisibility, thumbsRoot: lib.thumbsRoot, onAddFolder: () => void lib.addFolder(),
@@ -195,6 +197,7 @@ export default function App() {
   const inboxCount = counts?.find(({ root_id }) => root_id === rootId)?.count ?? null;
 
   return (
+    <MediaEngineNavigation.Provider value={openEngineSettings}>
     <UndoContext.Provider value={lib.history}>
     <AssetRenameContext.Provider value={rename}>
     <div ref={root}
@@ -289,5 +292,6 @@ export default function App() {
       onSync={() => { onboarding.dismiss(); setSettingsTab("sync"); }} />}
     </AssetRenameContext.Provider>
     </UndoContext.Provider>
+    </MediaEngineNavigation.Provider>
   );
 }

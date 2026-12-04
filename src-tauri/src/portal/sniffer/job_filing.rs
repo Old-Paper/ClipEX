@@ -121,12 +121,12 @@ pub(super) async fn run(
     })
     .await?;
     let path = stage_dir.path().join("media.part");
-    let sidecar = app.state::<AppState>().sidecar_dir.clone();
+    let media_engine = app.state::<AppState>().media_engine.clone();
     let downloaded = transport::download(
         &item.candidates,
         &referer(&page),
         &path,
-        sidecar.as_deref(),
+        &media_engine,
         &cancel,
         policy,
         offline.as_deref(),

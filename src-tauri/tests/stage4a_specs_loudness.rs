@@ -63,13 +63,13 @@ fn real_specs_loudness_and_read_only_persistent_cache() {
     let cache = ProxyCache::new(&state.data_dir).unwrap();
     let probe = |name: &str| -> Value {
         serde_json::to_value(
-            get_asset_media_specs(&state.db, &state.data_dir, &cache, None, &ids[name])
+            get_asset_media_specs(&state, &cache, &ids[name])
                 .unwrap_or_else(|error| panic!("{name}: {error}")),
         )
         .unwrap()
     };
     let no_tools = |cache: &ProxyCache, name: &str| {
-        get_asset_media_specs_with(&state.db, &state.data_dir, cache, None, &ids[name], false)
+        get_asset_media_specs_with(&state, cache, &ids[name], false)
     };
     assert!(
         no_tools(&cache, LOUD).is_err(),

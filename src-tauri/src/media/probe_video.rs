@@ -29,11 +29,7 @@ pub(super) fn thumbnail(
     retry: &mut Option<BackgroundProbeError>,
 ) -> Option<Vec<u8>> {
     let (format, _) = input_args(path)?;
-    result.thumb_status = if tools.available() {
-        ThumbStatus::Failed
-    } else {
-        ThumbStatus::Pending
-    };
+    result.thumb_status = ThumbStatus::Failed;
     let stream = read_stream(path, source, kind, tools, result, cancel, retry)?;
     result.width = stream.width.filter(|&width| width > 0);
     result.height = stream.height.filter(|&height| height > 0);

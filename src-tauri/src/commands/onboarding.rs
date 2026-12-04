@@ -1,5 +1,5 @@
 // 职责：在主窗口内提供引导状态、工具自检与单层空目录创建。
-// 输入：已验证的冒烟模式、已配置 Sidecar/PATH 或用户提供的绝对目录与名称。
+// 输入：已验证的冒烟模式、共享媒体引擎、Rclone 搜索路径或用户选定的目录与名称。
 // 输出：轻量状态、经校验的显示路径或中文错误；不放行资产域、不扫描。
 use std::{
     ffi::OsStr,
@@ -20,8 +20,8 @@ use crate::{
     media::{
         ignore_rules::is_ignored_path,
         paths::{reject_private_overlap, validate_root},
-        probe::MediaTools,
     },
+    media_engine::MediaEngine,
     models::IpcError,
     sync::rclone::RcloneStorageProvider,
 };
@@ -54,15 +54,23 @@ pub(crate) async fn probe_onboarding_environment(
     main_only(&window)?;
     super::library::run_blocking(app, |state| {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        Ok(probe_environment(state.sidecar_dir.as_deref(), &path))
+        Ok(probe_environment(
+            &state.media_engine,
+            state.sidecar_dir.as_deref(),
+            &path,
+        ))
     })
     .await
 }
 
-fn probe_environment(sidecar: Option<&Path>, path: &OsStr) -> OnboardingEnvironment {
+fn probe_environment(
+    engine: &MediaEngine,
+    sidecar: Option<&Path>,
+    path: &OsStr,
+) -> OnboardingEnvironment {
+    let cancel = CancelToken::new();
     OnboardingEnvironment {
-        ffmpeg_available: MediaTools::discover_with_path(sidecar, path, &CancelToken::new())
-            .available(),
+        ffmpeg_available: engine.tools(&cancel).available(),
         rclone_available: RcloneStorageProvider::find_executable(sidecar, path).is_ok(),
     }
 }
@@ -248,10 +256,15 @@ mod tests {
     }
 
     #[test]
-    fn missing_tools_are_reported_without_a_configuration_or_process_environment_change() {
-        let (_temp, root, _) = fixture();
-        let result = probe_environment(Some(&root), OsStr::new(""));
+    fn onboarding_respects_shared_engine_failure_without_affecting_rclone() {
+        let (_temp, root, data) = fixture();
+        let config = data.join("media-engine.json");
+        fs::write(&config, b"invalid config").unwrap();
+        let engine = MediaEngine::open(&data, None);
+        fs::write(root.join("rclone.exe"), b"presence-only fixture").unwrap();
+        let result = probe_environment(&engine, Some(&root), OsStr::new(""));
         assert!(!result.ffmpeg_available);
-        assert!(!result.rclone_available);
+        assert!(result.rclone_available);
+        assert_eq!(fs::read(config).unwrap(), b"invalid config");
     }
 }

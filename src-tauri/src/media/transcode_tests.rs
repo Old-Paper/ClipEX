@@ -31,7 +31,7 @@ fn direct_and_remux_keep_compatible_single_frame_video() {
 }
 
 #[test]
-fn incompatible_pixels_alpha_and_odd_dimensions_require_x264() {
+fn incompatible_pixels_alpha_and_odd_dimensions_require_software_vp8() {
     for (codec, pixels, depth, width, height) in [
         ("h264", "yuv444p", 8, 320, 240),
         ("h264", "yuvj420p", 8, 320, 240),
@@ -53,7 +53,7 @@ fn incompatible_pixels_alpha_and_odd_dimensions_require_x264() {
         for mode in [PreviewMode::Hover, PreviewMode::Quicklook] {
             let plan = plan(&probe, 4096, mode);
             assert_eq!(plan.route, PlaybackRoute::LiveStream, "{probe:?}");
-            assert!(plan.args.windows(2).any(|args| args == ["-c:v", "libx264"]));
+            assert!(plan.args.windows(2).any(|args| args == ["-c:v", "libvpx"]));
             assert!(plan
                 .args
                 .windows(2)

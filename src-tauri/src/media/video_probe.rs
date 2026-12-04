@@ -136,11 +136,37 @@ pub(super) fn try_probe_cached(
     sidecar_dir: Option<&Path>,
     cancel: &CancelToken,
 ) -> io::Result<Option<VideoProbe>> {
+    probe_with_resolver(cache, asset_id, path, source, cancel, || {
+        MediaTools::discover_ffprobe(sidecar_dir, cancel)
+    })
+}
+
+pub(crate) fn probe_cached_tool(
+    cache: &ProxyCache,
+    asset_id: Uuid,
+    path: &Path,
+    source: SourceStamp,
+    ffprobe: Option<&Path>,
+    cancel: &CancelToken,
+) -> io::Result<Option<VideoProbe>> {
+    probe_with_resolver(cache, asset_id, path, source, cancel, || {
+        ffprobe.map(Path::to_path_buf)
+    })
+}
+
+fn probe_with_resolver(
+    cache: &ProxyCache,
+    asset_id: Uuid,
+    path: &Path,
+    source: SourceStamp,
+    cancel: &CancelToken,
+    resolve: impl FnOnce() -> Option<std::path::PathBuf>,
+) -> io::Result<Option<VideoProbe>> {
     let mut tool_unavailable = false;
     let result = probe_cached_with(cache, asset_id, path, source, cancel, || {
         let (_, input) = input_args(path)?;
         let local = local_file_arg(path)?;
-        let ffprobe = MediaTools::discover_ffprobe(sidecar_dir, cancel).or_else(|| {
+        let ffprobe = resolve().or_else(|| {
             tool_unavailable = true;
             None
         })?;
@@ -162,7 +188,10 @@ pub(super) fn try_probe_cached(
         format::parse(&json, Some(path))
     });
     if tool_unavailable {
-        Err(io::Error::other("FFprobe unavailable"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "FFprobe unavailable",
+        ))
     } else {
         Ok(result)
     }

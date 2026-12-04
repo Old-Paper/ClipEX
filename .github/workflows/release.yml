@@ -43,7 +43,8 @@ jobs:
       - name: Check Rust
         working-directory: src-tauri
         run: cargo check --locked
-      - name: Install media and sync test tools
+      - name: Install media fixture and sync test tools
+        # The full FFmpeg build provides fixture encoders and is never a release input.
         # These third-party executables stay in the runner's temporary directory.
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -106,7 +107,7 @@ jobs:
     name: Build Windows x64 release assets
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     outputs:
       tag: ${{ steps.tag.outputs.name }}
       commit: ${{ steps.source.outputs.commit }}
@@ -141,18 +142,33 @@ jobs:
           rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
           rustup default stable-x86_64-pc-windows-msvc
       - run: npm ci
-      - name: Stage pinned Rclone sidecar
-        run: ./scripts/stage-release-rclone.ps1
-      - name: Build NSIS installer
-        run: npm run tauri -- build --config src-tauri/tauri.release.conf.json --ci --no-sign --bundles nsis -- --locked
-      - name: Verify and collect Windows assets
+      - name: Rebuild and stage pinned release sidecars
         run: |
-          $installer = @(Get-ChildItem -Path 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
-          if ($installer.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
-          & ./scripts/assert-nsis-rclone.ps1 -Installer $installer[0].FullName
+          $PSNativeCommandUseErrorActionPreference = $true
+          & ./scripts/stage-release-rclone.ps1
+          $sevenZip = (Get-Command 7z.exe -CommandType Application | Select-Object -First 1).Source
+          $cache = Join-Path $env:RUNNER_TEMP 'clipex-media-inputs'
+          # Isolate the rebuild because it replaces PATH with its pinned toolchain.
+          # Show output as it arrives and extract only the script's final Result path.
+          $result = @(powershell.exe -NoProfile -File ./scripts/media-build/rebuild-runtime.ps1 -Cache $cache -SevenZip $sevenZip | ForEach-Object {
+            Write-Host $_
+            if ($_ -match '^Result: (.+)$') { $Matches[1] }
+          })
+          if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or !(Test-Path -LiteralPath $result[0] -PathType Container)) {
+            throw 'Expected exactly one rebuilt media runtime directory'
+          }
+          & ./scripts/stage-release-media.ps1 -RuntimeDirectory $result[0] -Cache $cache -SevenZip $sevenZip
+          & ./scripts/assert-release-sidecars.ps1
+      - name: Build and collect verified Windows x64 assets
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'src-tauri/target'
+          & ./scripts/build-windows-release.ps1
+          $release = Join-Path $env:CARGO_TARGET_DIR 'x86_64-pc-windows-msvc/release'
+          $installer = @(Get-ChildItem -Path (Join-Path $release 'bundle/nsis/*-setup.exe') -File)
+          if ($installer.Count -ne 1) { throw 'Expected exactly one verified NSIS installer' }
           New-Item -ItemType Directory -Path 'artifacts' | Out-Null
           Copy-Item -LiteralPath $installer[0].FullName -Destination 'artifacts/'
-          Copy-Item -LiteralPath 'src-tauri/target/release/ClipEX.exe' -Destination 'artifacts/ClipEX.exe'
+          Copy-Item -LiteralPath (Join-Path $release 'ClipEX.exe') -Destination 'artifacts/ClipEX.exe'
           $sums = Get-ChildItem -Path 'artifacts' -File | Sort-Object Name | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name
           }
@@ -205,4 +221,4 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" ./*-setup.exe ./ClipEX.exe ./SHA256SUMS.txt \
             --verify-tag --draft --prerelease --latest=false --title "ClipEX $RELEASE_TAG" \
-            --notes 'Unsigned Windows x64 preview. The NSIS installer bundles Rclone; the standalone EXE does not. Neither bundles FFmpeg or FFprobe. Review before publication.'
+            --notes 'Unsigned Windows x64 preview. The NSIS installer bundles Rclone and LGPL FFmpeg/FFprobe 8.1.4, with corresponding source and license files. The standalone EXE bundles none of these tools. Review before publication.'
