@@ -16,8 +16,9 @@ function pinterestQuick(parser, feedback, route, changed) {
   const selector = '[data-test-id="pin-closeup-image"], [data-test-id="pin-closeup"], [data-test-id="pin"], [data-grid-item], [data-pin-id]';
   const linkId = (raw) => /^\/pin\/(\d{1,32})(?:\/|$)/.exec(raw || '')?.[1];
   let target, host, button, status, removing, scheduled;
-  let states = new WeakMap();
   let displayed, active;
+  const keyOf = (identity) => identity && `pin:${identity.id || ''}:${identity.item.kind}:${identity.item.media_hash || identity.item.key}`;
+  const receipts = pinReceipts(identify, keyOf, feedback);
 
   function identify(card, expected) {
     if (!card?.isConnected) return null;
@@ -72,17 +73,14 @@ function pinterestQuick(parser, feedback, route, changed) {
 
   const same = (a, b) => a && b && a.item.key === b.item.key && a.id === b.id && a.hash === b.hash;
   function render() {
-    const record = target && states.get(target);
-    const { state = 'idle', message } = same(displayed, record?.identity) ? record : {};
-    button.textContent = { idle: '↓ 保存', downloading: '下载中…', saved: '✓ 已保存', failed: '保存失败，重试' }[state];
-    button.disabled = !displayed || !feedback.enabled() || state === 'downloading' || state === 'saved';
-    status.textContent = state === 'failed' ? message || '未能保存素材，请检查素材网与入库目录后重试。' : '';
+    quickPaint(host, button, status, feedback.get(keyOf(displayed)), displayed && feedback.enabled());
   }
 
   function mount() {
     if (host?.isConnected) return;
     if (!host) {
       host = create('span');
+      host.setAttribute('data-clipex-control', 'pin');
       Object.assign(host.style, { position: 'fixed', display: 'none', zIndex: '2147483647', pointerEvents: 'none', top: '0', left: '0' });
       const shadow = shadowOf(host, { mode: 'closed' });
       button = create('button');
@@ -118,6 +116,7 @@ function pinterestQuick(parser, feedback, route, changed) {
   }
 
   function schedule() {
+    receipts.schedule();
     if (target && !scheduled) { scheduled = true; raf(update); }
   }
 
@@ -128,13 +127,7 @@ function pinterestQuick(parser, feedback, route, changed) {
     const card = target;
     const identity = identify(card);
     if (!same(identity, displayed)) { schedule(); return; }
-    const before = states.get(card);
-    if (same(before?.identity, identity) && ['downloading', 'saved'].includes(before.state)) return;
-    feedback.start(identity.item, (state, message) => {
-      if (!same(identify(card), identity)) return;
-      states.set(card, { identity, state, message });
-      if (target === card && same(displayed, identity)) render();
-    });
+    feedback.start(keyOf(identity), identity.item);
   }
 
   function hide() {
@@ -166,5 +159,15 @@ function pinterestQuick(parser, feedback, route, changed) {
   listen(window, 'pointerout', hideLater, true);
   listen(window, 'scroll', schedule, true);
   listen(window, 'resize', schedule);
-  return { primary, reset() { hide(); active = undefined; states = new WeakMap(); }, update: schedule };
+  function refresh(key) {
+    receipts.schedule();
+    if (target?.isConnected && keyOf(displayed) === key) {
+      if (same(identify(target), displayed)) { receipts.redraw(target); render(); }
+      else schedule();
+    }
+  }
+  return { primary, refresh, update: schedule,
+    inspect(node) { if (feedback.hasCards() && node.matches(selector)) receipts.redraw(node); },
+    reset() { hide(); active = undefined; receipts.reset(); },
+  };
 }

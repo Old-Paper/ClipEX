@@ -1,4 +1,4 @@
-// 职责：编排离线双站物理点击验收或无人预检；远程 WebView 不发送输入。
+// 职责：编排离线双站物理验收和预检；仅确定性密封夹具允许子 WebView CDP 输入。
 // 输入：13-C 已校验的同哈希副本、一次性根、隔离 Job、待验证场景。
 // 输出：逐站按钮就绪/真实反馈、唯一落盘与元数据、隔离进程归零证据。
 import assert from 'node:assert/strict';
@@ -13,10 +13,43 @@ import { fileURLToPath } from 'node:url';
 import { samples, verifySave, waitButton } from './phase4-evidence.mjs';
 
 const [root, launcher, hash, ffmpeg, ffprobe, mode] = process.argv.slice(2);
-assert(root && launcher && /^[a-f\d]{64}$/i.test(hash) && ffmpeg && ffprobe && ['Preflight','Witness','Lifecycle'].includes(mode), 'Use smoke-step13c.ps1 -Phase4');
-assert(Number(process.versions.node.split('.')[0]) >= 22);
+assert(root && launcher && /^[a-f\d]{64}$/i.test(hash) && ffmpeg && ffprobe && ['Preflight','Witness','Lifecycle','Deterministic'].includes(mode), 'Use smoke-step13c.ps1 -Phase4');
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+assert(nodeMajor >= 22, 'Phase 4 requires Node.js 22+');
+assert(mode !== 'Deterministic' || nodeMajor > 22 || nodeMinor >= 13, 'Deterministic readback requires Node.js 22.13+ (node:sqlite)');
 const context = { root, launcher, hash, ffmpeg, ffprobe, phase4: true };
 let portalPid, seeded;
+
+function reportDeterministicFaults(faults, sample) {
+  const classified = { tauriParallelIpcParser: 0, fixtureInlineHandlerBlocked: 0, fixtureInlineHandlerIssue: 0 };
+  const unexpected = [];
+  const fixtureInlineFaults = faults.filter(f => sample.id === 'myinstants' && f.source === 'security' && f.url === sample.page &&
+    f.text?.startsWith("Executing inline event handler violates the following Content Security Policy directive 'default-src 'none''"));
+  for (const f of faults) {
+    const parser = f.type === 'error' && f.args?.length === 1 && typeof f.args[0] === 'string' && f.args[0];
+    const ipc = parser && (/^JSON error: (?:expected value at line 1 column 1|expected ident at line 1 column 2|(?:invalid number|number out of range) at line 1 column [2-9])$/.test(parser) ||
+      /^JSON error: invalid type: (?:integer `\d{1,8}`|floating point `\d+(?:\.\d+)?(?:e[+-]?\d+)?`), expected struct Message at line 1 column [1-9]$/.test(parser));
+    const csp = f.details?.contentSecurityPolicyIssueDetails;
+    if (ipc) {
+      // Tauri's generic JSON parser also sees the sniffer's UUID+newline uplink. Never log the token prefix.
+      classified.tauriParallelIpcParser++;
+    } else if (fixtureInlineFaults.includes(f)) {
+      // Disabled controls can retarget the mouse to the fixture card's inline play handler. CSP must still block it.
+      classified.fixtureInlineHandlerBlocked++;
+    } else if (fixtureInlineFaults.length > classified.fixtureInlineHandlerIssue && f.code === 'ContentSecurityPolicyIssue' &&
+      csp?.contentSecurityPolicyViolationType === 'kInlineViolation' &&
+      ['script-src-attr', 'default-src'].includes(csp.violatedDirective) && !csp.isReportOnly) {
+      classified.fixtureInlineHandlerIssue++;
+    } else {
+      unexpected.push({ type: f.source ?? f.type ?? f.code ?? 'runtime',
+        detail: csp?.violatedDirective ?? (f.text ?? f.args?.[0] ?? f.exception?.description ?? '').toString().slice(0, 180)
+          .replace(/`[a-f\d]{1,8}`/gi, '`[redacted]`') });
+    }
+  }
+  console.log(JSON.stringify({ site: sample.id, classifiedRemoteDiagnostics: classified, unexpected: unexpected.length }));
+  assert.deepEqual(unexpected, [], 'unexpected deterministic remote-page diagnostics');
+}
+
 async function exercise(host, { app, webview, port, releaseMcp }) {
   await until('offline handler handshake for this exact PID', async () => (await readFile(join(root, 'phase4-fixture.ready'), 'utf8')) === String(app));
   const rootId = await chooseFolder(host, seeded.rootId);
@@ -24,6 +57,8 @@ async function exercise(host, { app, webview, port, releaseMcp }) {
   await releaseMcp(); // reserved second port is used exclusively by the isolated child WebView, not MCP.
   let names = await readdir(join(root, 'FixtureLibrary', 'Saved'));
   assert.deepEqual(names, []);
+  const requests = [];
+  const deterministic = mode === 'Deterministic' && (await import('./phase4-deterministic.mjs')).deterministicSite;
   for (const [i, sample] of samples.entries()) {
     if (i) {
       await host.click('[data-portal-new-tab]');
@@ -33,7 +68,7 @@ async function exercise(host, { app, webview, port, releaseMcp }) {
     portalPid = await ownedWebView(context, port, app, join(root, 'data', 'portal_webview'));
     assert.notEqual(webview, portalPid);
     const remote = await pageSession(port, t => t.url === sample.page, `isolated ${sample.id}`);
-    // Only read-only protocol methods are exposed to the remote-page checks.
+    // Preflight/Witness/Layout checks receive a restricted observer, never a page input handle.
     const observer = { send: (method, params) => {
       assert(['DOM.getDocument', 'Page.getLayoutMetrics'].includes(method));
       return remote.send(method, params);
@@ -49,7 +84,7 @@ async function exercise(host, { app, webview, port, releaseMcp }) {
           await diagnostics(host, remote, sample.page);
         }
         await panels(host, observer);
-        await waitButton(observer, sample, '↓ 保存');
+        if (!deterministic) await waitButton(observer, sample, '↓ 保存');
         if (mode === 'Preflight') {
           assert.deepEqual(await readdir(join(root, 'FixtureLibrary', 'Saved')), []);
           console.log('preflight=first_real_button_ready human_clicks=0');
@@ -63,6 +98,12 @@ async function exercise(host, { app, webview, port, releaseMcp }) {
           return observed?.page === sample.page && observed.items.some(x => x.kind === 'image');
         });
         assert(view);
+      }
+      if (deterministic) {
+        names = await deterministic(host, { root, rootId, sample, names, requests, remote, context,
+          reload: () => host.click('[data-portal-navigation] [aria-label="刷新"]') });
+        reportDeterministicFaults(remote.faults, sample);
+        continue;
       }
       const { observeWitness } = await import('./phase4-observe.mjs');
       const trace = await observeWitness(remote, sample, root, names.length);
@@ -95,7 +136,7 @@ async function exercise(host, { app, webview, port, releaseMcp }) {
       active.close();
     }
   }
-  if (mode !== 'Preflight') {
+  if (mode === 'Witness' || mode === 'Lifecycle') {
     const settings = await invoke(host, 'get_settings');
     assert.equal((await invoke(host, 'update_settings', { settings: { ...settings, close_to_tray: true } })).close_to_tray, true);
     context.finish = async () => {

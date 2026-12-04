@@ -39,7 +39,11 @@ export async function exerciseMatrix(client, { root, library, rootId, assets, ip
   const [bare, dirty] = assets;
   const ids = assets.map(({ id }) => id);
   const args = { root_id: rootId };
-  await ipc('set_asset_tags', { assetId: bare.id, tags: [] });
+  const receipts = await ipc('edit_assets_recorded', {
+    assetIds: [bare.id], change: { field: 'tags', add: [], remove: [bare.tag] },
+  });
+  assert.deepEqual(receipts, [{ asset_id: bare.id,
+    before: { field: 'tags', value: [bare.tag] }, after: { field: 'tags', value: [] } }]);
   const cert = 'Synthetic certificate for Step 5';
   await ipc('save_asset_rights', { request: { asset_id: dirty.id, license_status: 'royalty_free',
     source_platform: 'Pixabay', author_name: 'Synthetic Author', source_url: '', source_asset_id: '',

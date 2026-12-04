@@ -78,6 +78,7 @@ pub enum PortalJobState {
     Accepted,
     Downloading,
     Saved,
+    Duplicate,
     Failed,
 }
 

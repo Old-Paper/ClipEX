@@ -157,6 +157,31 @@ pub(super) fn apply_notice(
     live_index_insert::insert(state, root_id, obs, &cancel)
 }
 
+pub(crate) fn index_filed(
+    state: &AppState,
+    path: &Path,
+    root_id: &str,
+    cancel: &CancelToken,
+) -> Result<(), crate::models::IpcError> {
+    let error = || {
+        crate::models::IpcError::new(
+            "media_conflict_index_pending",
+            "已保留媒体，但尚未提交素材索引，请重试。",
+        )
+    };
+    loop {
+        crate::db::index::check_cancel(cancel)?;
+        match apply_notice(state, path, None, false) {
+            Ok(Change::Rescan) | Err(Retry::File) => return Err(error()),
+            Err(Retry::Busy) => std::thread::sleep(std::time::Duration::from_millis(25)),
+            Ok(_) => break,
+        }
+    }
+    let key = path_key(path)?;
+    state.db.live_prior(root_id, &key)?.ok_or_else(error)?;
+    Ok(())
+}
+
 fn relative_key(root_key: &str, key: &str) -> bool {
     key.strip_prefix(root_key).is_some_and(|suffix| {
         !suffix.is_empty() && (root_key.ends_with('/') || suffix.starts_with('/'))

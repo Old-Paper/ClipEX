@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-sync-media-conflicts"
+description = "Enables the list_sync_media_conflicts command without any pre-configured scope."
+commands.allow = ["list_sync_media_conflicts"]
+
+[[permission]]
+identifier = "deny-list-sync-media-conflicts"
+description = "Denies the list_sync_media_conflicts command without any pre-configured scope."
+commands.deny = ["list_sync_media_conflicts"]

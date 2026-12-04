@@ -1,7 +1,7 @@
 // 职责：编排 document-start 的 DOM、网络和站点专用观测。
 // 输入：闭包内原生桥、本顶层页面的媒体及实际交互。
 // 输出：当前页有界候选、明确主媒体和可独立校验的直下请求。
-function installSniffer({ observe, primary, quick }) {
+function installSniffer({ observe, primary, quick, status }) {
   const URLCtor = URL;
   const later = window.setTimeout.bind(window);
   const then = Function.prototype.call.bind(Promise.prototype.then);
@@ -74,7 +74,11 @@ function installSniffer({ observe, primary, quick }) {
   const pinHost = /^(?:[a-z\d-]+\.)*pinterest\.(?:com(?:\.(?:au|mx|br))?|co\.(?:uk|kr)|ca|de|fr|es|it|jp|nz|pt|ch|at|se|dk|ie|cl|ph|ru|vn|id)$/i;
   const pin = location.protocol === 'https:' && !location.port && pinHost.test(location.hostname)
     ? pinterestParser(asUrl, store.accept, resourceKey) : null;
-  const actions = quickFeedback((id, item) => !route() && ready && quick(id, item));
+  const actions = quickFeedback((id, item) => !route() && ready && quick(id, item),
+    (id) => !route() && ready && status(id), (key) => { sounds?.refresh(key); pinQuick?.refresh(key); });
+  listen(window, 'visibilitychange', actions.recover, true);
+  listen(window, 'pageshow', actions.recover);
+  listen(window, 'focus', actions.recover);
   const sounds = myinstantsAdapter(asUrl, add, actions, store.audioDetail, route);
   const pinQuick = pin && pinterestQuick(pin, actions, route, schedule);
 
@@ -125,6 +129,7 @@ function installSniffer({ observe, primary, quick }) {
   }
 
   function inspect(node) {
+    pinQuick?.inspect(node);
     if (!matches(node, selector)) return;
     if (node.tagName === 'SCRIPT') { pin?.script(node); return; }
     if (pin) { pin.dom(node); return; }
@@ -187,5 +192,5 @@ function installSniffer({ observe, primary, quick }) {
     attributeFilter: ['src', 'srcset', 'href', 'download', 'data-src', 'data-srcset', 'onclick', 'onmousedown', 'data-url', 'data-pin-id'] });
   route();
   return { ready(allow) { route(); ready = true; actions.ready(allow); sounds?.ready(); pinQuick?.update(); schedule(); },
-    reset, feedback: actions.feedback };
+    reset() { reset(); queue(document.documentElement); }, feedback: actions.feedback };
 }

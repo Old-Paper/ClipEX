@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-prepare-bisync"
+description = "Enables the prepare_bisync command without any pre-configured scope."
+commands.allow = ["prepare_bisync"]
+
+[[permission]]
+identifier = "deny-prepare-bisync"
+description = "Denies the prepare_bisync command without any pre-configured scope."
+commands.deny = ["prepare_bisync"]

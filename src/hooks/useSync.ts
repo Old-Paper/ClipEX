@@ -15,6 +15,7 @@ export function useSync(refreshLibrary: () => Promise<void>) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [progress, setProgress] = useState<SyncProgress | null>(null);
+  const [tabRevision, setTabRevision] = useState(0);
   const refresh = useRef<(() => void) | null>(null);
   const flight = useRef<Promise<SyncStatus> | null>(null);
   const folderOrderRevision = useRef(0);
@@ -95,7 +96,10 @@ export function useSync(refreshLibrary: () => Promise<void>) {
       if (!live) return;
       progressRevision += 1;
       setProgress(payload);
-      if (payload === null) refresh.current?.();
+      if (payload === null) {
+        setTabRevision((next) => next + 1);
+        refresh.current?.();
+      }
     }).then((unlisten) => {
       if (live) unsubscribeProgress = unlisten;
       else unlisten();
@@ -128,13 +132,26 @@ export function useSync(refreshLibrary: () => Promise<void>) {
       return await pending;
     } finally {
       if (refresh.current === refreshNow) refreshNow?.();
+      setTabRevision((next) => next + 1);
     }
   }, []);
+
+  const runSync = useCallback((dispatch: () => Promise<void>) => run(async () => {
+    try {
+      await dispatch();
+      clearTrashWarning();
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error
+        && error.code === REMOTE_ROOT_TRASHED) showTrashWarning();
+      throw error;
+    }
+  }), [run, clearTrashWarning, showTrashWarning]);
 
   return {
     status,
     statusError,
     progress,
+    tabRevision,
     getSyncConfig: ipc.getSyncConfig,
     updateSyncConfig: useCallback((config: Parameters<typeof ipc.updateSyncConfig>[0]) => (
       run(() => ipc.updateSyncConfig(config))
@@ -145,18 +162,16 @@ export function useSync(refreshLibrary: () => Promise<void>) {
     trashWarning,
     trashModalOpen,
     dismissTrashModal: () => setTrashModalOpen(false),
-    triggerSync: (action: Parameters<typeof ipc.triggerSync>[0]) => run(async () => {
-      try {
-        await ipc.triggerSync(action);
-        clearTrashWarning();
-      } catch (error) {
-        if (typeof error === "object" && error !== null && "code" in error
-          && error.code === REMOTE_ROOT_TRASHED) showTrashWarning();
-        throw error;
-      }
-    }),
+    triggerSync: (action: Parameters<typeof ipc.triggerSync>[0]) => runSync(() => ipc.triggerSync(action)),
     cancelSync: () => run(ipc.cancelSync),
+    getBisyncHealth: ipc.getBisyncHealth,
+    prepareBisync: (...args: Parameters<typeof ipc.prepareBisync>) => runSync(() => ipc.prepareBisync(...args)),
     listSyncConflicts: ipc.listSyncConflicts,
+    listSyncMediaConflicts: ipc.listSyncMediaConflicts,
+    resolveSyncMediaConflict: (resolution: Parameters<typeof ipc.resolveSyncMediaConflict>[0]) => runSync(async () => {
+      await ipc.resolveSyncMediaConflict(resolution);
+      void refreshLibrary();
+    }),
   };
 }
 

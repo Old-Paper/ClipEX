@@ -1,6 +1,6 @@
 // 职责：将在线素材安全移往同库目录，保持素材 UUID 和所有元数据。
 // 输入：挂载根 UUID、素材 UUID 列表、目标相对目录与可选来源限制。
-// 输出：移动条数；任何失败均尝试逆序撤销已完成的文件重命名。
+// 输出：已提交的移动回执；任何失败均尝试逆序撤销已完成的文件重命名。
 use std::{collections::HashSet, path::PathBuf};
 
 use super::{
@@ -19,34 +19,6 @@ struct Move {
     location: LocationChange,
     receipt: AssetMoveReplay,
     _parents: (PinnedDir, PinnedDir),
-}
-
-pub fn move_uncategorized_assets(
-    s: &AppState,
-    root_id: &str,
-    asset_ids: &[String],
-    target_rel_dir: &str,
-) -> Result<u32, IpcError> {
-    move_assets(s, root_id, asset_ids, target_rel_dir, true)
-}
-
-pub fn move_assets_to_subfolder(
-    s: &AppState,
-    root_id: &str,
-    asset_ids: &[String],
-    target_rel_dir: &str,
-) -> Result<u32, IpcError> {
-    if target_rel_dir.is_empty() {
-        return Err(invalid());
-    }
-    move_assets(s, root_id, asset_ids, target_rel_dir, false)
-}
-
-fn move_assets(
-    s: &AppState, root_id: &str, asset_ids: &[String], target: &str, inbox_only: bool,
-) -> Result<u32, IpcError> {
-    let receipts = move_assets_recorded(s, root_id, asset_ids, target, inbox_only)?;
-    Ok(receipts.len() as u32)
 }
 
 pub fn move_assets_recorded(

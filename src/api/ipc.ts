@@ -30,6 +30,10 @@ import type { SyncConfigUpdate } from "../types/generated/SyncConfigUpdate";
 import type { SyncConfigView } from "../types/generated/SyncConfigView";
 import type { SyncConflictInfo } from "../types/generated/SyncConflictInfo";
 import type { SyncStatus } from "../types/generated/SyncStatus";
+import type { BisyncHealth } from "../types/generated/BisyncHealth";
+import type { BisyncPreparation } from "../types/generated/BisyncPreparation";
+import type { SyncMediaConflict } from "../types/generated/SyncMediaConflict";
+import type { SyncMediaConflictResolution } from "../types/generated/SyncMediaConflictResolution";
 
 import type { VideoPreviewRequest } from "../types/generated/VideoPreviewRequest";
 import type { VideoPreviewSession } from "../types/generated/VideoPreviewSession";
@@ -92,8 +96,24 @@ export function cancelSync(): Promise<void> {
   return invoke<void>("cancel_sync");
 }
 
+export function getBisyncHealth(): Promise<BisyncHealth> {
+  return invoke("get_bisync_health");
+}
+
+export function prepareBisync(action: BisyncPreparation, confirmation: string): Promise<void> {
+  return invoke("prepare_bisync", { action, confirmation });
+}
+
 export function listSyncConflicts(): Promise<SyncConflictInfo[]> {
   return invoke<SyncConflictInfo[]>("list_sync_conflicts");
+}
+
+export function listSyncMediaConflicts(): Promise<SyncMediaConflict[]> {
+  return invoke("list_sync_media_conflicts");
+}
+
+export function resolveSyncMediaConflict(resolution: SyncMediaConflictResolution): Promise<void> {
+  return invoke("resolve_sync_media_conflict", { resolution });
 }
 
 export function addRoot(path: string): Promise<RootInfo> {
@@ -231,20 +251,6 @@ export function revealAsset(assetId: string): Promise<void> {
 
 export function upsertNote(assetId: string, body: string, expectedUpdatedAt: number | null): Promise<NoteWriteResult> {
   return invoke<NoteWriteResult>("upsert_note", { assetId, body, expectedUpdatedAt });
-}
-
-export function setAssetRating(assetIds: string[], rating: number): Promise<number> {
-  return invoke<number>("set_asset_rating", { assetIds, rating });
-}
-
-export function setAssetTags(assetId: string, tags: string[]): Promise<string[]> {
-  return invoke<string[]>("set_asset_tags", { assetId, tags });
-}
-
-export function batchUpdateTags(
-  assetIds: string[], addTags: string[], removeTags: string[],
-): Promise<number> {
-  return invoke<number>("batch_update_tags", { assetIds, addTags, removeTags });
 }
 
 export function listTags(rootId: string | null = null): Promise<TagSummary[]> {

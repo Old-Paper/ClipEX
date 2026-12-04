@@ -85,11 +85,11 @@ test('首屏 JSON 和瀑布流不串 Pin，浮钮移入不消失且只发送一�
   assert.deepEqual(request.items[0].candidates, [video('.mp4'), video('_480.mp4'), video('.m3u8')]);
   assert.equal(request.items[0].pin_id, '30');
   await b.feedback(request, 'saved', '', false);
-  assert.equal(button.textContent, '下载中…');
+  assert.equal(button.textContent, '保存中…');
   await b.feedback(request, 'accepted');
   b.tick(6000);
   b.drain();
-  assert.equal(button.textContent, '下载中…');
+  assert.equal(button.textContent, '保存中…');
   dispatch(b, 'pointerover', adjacent);
   b.drain();
   assert.equal(button.textContent, '↓ 保存');
@@ -99,7 +99,7 @@ test('首屏 JSON 和瀑布流不串 Pin，浮钮移入不消失且只发送一�
   b.drain();
   assert.equal(button.textContent, '✓ 已保存');
   assert.deepEqual(card.children, before);
-  assert.deepEqual(shadows(b.root), [host]);
+  assert.deepEqual(shadows(b.root).map(node => node.getAttribute('data-clipex-control')), ['pin', 'pin-receipt']);
 });
 
 test('无 JSON 时三候选同路径，复用节点点击前重读且未经握手不提交', async () => {
@@ -143,4 +143,42 @@ test('实际视频身份与 Pin 映射不能互相顶替；禁止误下 poster',
   assert.equal(button.disabled, true);
   dispatch(b, 'click', button);
   assert.equal(b.quicks().length, 0);
+});
+
+test('Pin 换壳、离开浮钮后原卡仍可见，旧回执不覆盖重试，同媒体异 Pin 不串', async () => {
+  const b = await browser(home);
+  const first = appendPanel(b, '30', 0);
+  b.drain();
+  dispatch(b, 'pointerover', first.card);
+  b.drain();
+  const rootButton = () => b.root.querySelector('[data-clipex-control="pin"]').testShadow.children[0];
+  const badges = () => b.root.querySelectorAll('[data-clipex-control="pin-receipt"]');
+  dispatch(b, 'click', rootButton());
+  const [req] = b.quicks();
+  first.card.remove();
+  const next = appendPanel(b, '30', 0);
+  const other = appendPanel(b, '31', 0);
+  b.mutate([{ type: 'childList', target: b.root, addedNodes: [next.card, other.card] }]);
+  b.drain();
+  assert.equal(badges().length, 1);
+  assert.equal(badges()[0].getAttribute('data-clipex-state'), 'saving');
+  assert.ok(!next.card.children.some(n => n.testShadow));
+  await b.feedback(req, 'failed', '目录不可用');
+  b.drain();
+  assert.match(badges()[0].testShadow.children[0].textContent, /目录不可用/);
+  dispatch(b, 'pointerover', next.card);
+  b.drain();
+  assert.equal(rootButton().disabled, false);
+  dispatch(b, 'click', rootButton());
+  const retry = b.quicks()[1];
+  await b.feedback(req, 'saved');
+  assert.equal(rootButton().textContent, '保存中…');
+  await b.feedback(retry, 'duplicate');
+  assert.equal(rootButton().textContent, '✓ 已在库中');
+  assert.equal(rootButton().disabled, true);
+  dispatch(b, 'click', rootButton());
+  assert.equal(b.quicks().length, 2);
+  dispatch(b, 'pointerover', other.card);
+  b.drain();
+  assert.equal(rootButton().textContent, '↓ 保存');
 });

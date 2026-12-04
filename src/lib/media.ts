@@ -94,9 +94,4 @@ export function displayPath(path: string): string {
   return path;
 }
 
-/** True when keyboard focus is in an editable control (Space must type there). */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
+export { isTypingTarget } from "./hotkeyProtection";

@@ -68,6 +68,18 @@ fn quick_requires_exact_item_url_title_single_item_and_epoch() {
 }
 
 #[test]
+fn status_query_is_document_scoped_and_cannot_submit_media() {
+    let mut request = wire("status");
+    request["request_id"] = json!("request-1");
+    assert!(decode(&request, "token", "tab-a", PAGE).is_none());
+    request["epoch"] = json!("epoch-1");
+    assert!(matches!(decode(&request, "token", "tab-a", PAGE), Some(Report::Status(id)) if id == "request-1"));
+    assert!(decode(&request, "token", "tab-b", PAGE).is_none());
+    request["url"] = json!(MEDIA);
+    assert!(decode(&request, "token", "tab-a", PAGE).is_none());
+}
+
+#[test]
 fn document_bucket_bounds_items_never_infers_primary_and_clear_rotates_epoch() {
     let source = Url::parse(PAGE).unwrap();
     let mut first = Bucket::new(1, "doc-1".into(), source.clone());

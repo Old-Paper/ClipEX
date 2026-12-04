@@ -3,7 +3,7 @@
 // 输出：目标定位、恢复指引、脱敏及其他诊断未变的断言。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { REMOTE_ROOT_MISSING, REMOTE_ROOT_TRASHED, syncErrorDetail, syncErrorText } from '../src/lib/syncText.ts';
+import { bisyncReasonText, bisyncStateText, REMOTE_ROOT_MISSING, REMOTE_ROOT_TRASHED, syncErrorDetail, syncErrorText } from '../src/lib/syncText.ts';
 
 const titles = [
   '无法访问云端备份目录（使用了已保存的目录绑定）。',
@@ -41,4 +41,30 @@ test('trash guidance covers ancestor trash and other diagnostics stay fixed', ()
   assert.match(syncErrorText({ code: 'oauth_reauthorize', message: titles[0] }), /重新连接/);
   assert.match(syncErrorText({ code: 'drive_proxy_auth', message: titles[0] }), /407/);
   assert.match(syncErrorText({ code: 'drive_timeout', message: titles[0] }), /超时/);
+});
+
+test('bisync health distinguishes initialization, interrupted work and an unsafe workspace', () => {
+  assert.deepEqual(Object.keys(bisyncStateText), ['ready', 'needs_init', 'needs_recovery']);
+  assert.match(bisyncReasonText.not_initialized, /先核对两端/);
+  assert.match(bisyncReasonText.listings_incomplete, /清单缺失或不完整.*常规双向同步已停用/);
+  assert.match(bisyncReasonText.interrupted, /未完整结束.*常规双向同步已停用/);
+  assert.match(bisyncReasonText.unsafe_workspace, /不能初始化或恢复/);
+});
+
+test('bisync and media errors use only fixed guidance, without echoing sensitive diagnostics', () => {
+  const message = 'opaque-approval-token C:\\fixture-private';
+  for (const [code, guidance] of [
+    ['bisync_review_required', /不会自动运行 --resync/],
+    ['needs_init', /尚未初始化.*再确认初始化/],
+    ['needs_recovery', /清单或工作状态异常.*再决定是否恢复/],
+    ['bisync_confirmation_stale', /确认已失效/],
+    ['bisync_preparation_collision', /先备份并人工核对/],
+    ['media_conflict_stale', /刷新媒体冲突/],
+    ['media_conflict_target_exists', /不同文件，未覆盖/],
+  ]) {
+    const text = syncErrorDetail({ code, message }, 'bisync_media');
+    assert.match(text, guidance);
+    assert.ok(text.includes(`错误码: ${code}`));
+    assert.ok(!text.includes(message));
+  }
 });

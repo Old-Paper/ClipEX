@@ -82,6 +82,37 @@ pub(super) fn prepend(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErro
             "返回已授权播放源。",
             "Rust 视频 IPC 契约。",
         ),
+        (
+            "BisyncState",
+            "定义双向同步就绪状态。",
+            "Rust 同步数据契约。",
+        ),
+        ("BisyncReason", "定义就绪状态原因。", "Rust 同步数据契约。"),
+        (
+            "BisyncHealth",
+            "报告就绪状态与确认凭据。",
+            "Rust 同步 IPC 契约。",
+        ),
+        (
+            "BisyncPreparation",
+            "选择初始化或恢复。",
+            "Rust 同步 IPC 契约。",
+        ),
+        (
+            "SyncMediaConflict",
+            "标识待解决的媒体冲突。",
+            "Rust 同步 IPC 契约。",
+        ),
+        (
+            "SyncMediaConflictChoice",
+            "选择所保留的冲突版本。",
+            "Rust 同步 IPC 契约。",
+        ),
+        (
+            "SyncMediaConflictResolution",
+            "提交冲突和挂载根标识。",
+            "Rust 同步 IPC 契约。",
+        ),
         ("SyncPhase", "定义同步处理阶段。", "Rust 同步数据契约。"),
         ("SyncProgress", "定义脱敏同步进度。", "Rust 同步数据契约。"),
         (

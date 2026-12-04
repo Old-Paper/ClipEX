@@ -58,7 +58,8 @@ async function seedFixture(page) {
   for (const [name, tag] of fixtures) {
     const item = items.find((card) => card.file_name === name);
     assert(item?.media_type === 'audio' && isUuid(item.asset_id), `Missing indexed fixture ${name}`);
-    await invoke(page, 'set_asset_tags', { assetId: item.asset_id, tags: [tag] });
+    const change = { field: 'tags', add: [tag], remove: [] };
+    assert.equal((await invoke(page, 'edit_assets_recorded', { assetIds: [item.asset_id], change })).length, 1);
     assets.push({ id: item.asset_id, name, tag, sha256: digest(await readBytes(inbox, name)) });
   }
   assert.equal(new Set(assets.map(({ sha256 }) => sha256)).size, fixtures.length, 'Fixtures must have different contents');

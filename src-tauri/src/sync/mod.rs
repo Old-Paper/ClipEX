@@ -3,6 +3,7 @@
 // 输出：独立的后端模块与存储适配器契约。
 mod account;
 pub(crate) mod config;
+pub(crate) mod conflict_media;
 mod drive;
 pub mod engine;
 pub(crate) mod folder_order_payload;
@@ -22,6 +23,8 @@ pub mod rclone_relay;
 pub mod rclone_transfer;
 mod remote_guard;
 mod snapshots;
+#[cfg(all(windows, feature = "sync-smoke"))]
+pub(crate) mod stage_b_fixture;
 mod transfer;
 pub mod vault;
 

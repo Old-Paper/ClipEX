@@ -25,7 +25,6 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
   const playSelector = '.small-button, #instant-page-button-element';
   const sourceSelector = `${playSelector}, [onclick], a[href], audio[src], source[src]`;
   const playCall = /(?:^|[;\s])(?:return\s+)?(?:window\.)?play\s*\(\s*(?:'((?:\\['"]|[^'\\]){1,2048})'|"((?:\\['"]|[^"\\]){1,2048})")\s*[,)]/;
-  const captions = { idle: '↓ 保存', downloading: '下载中…', saved: '✓ 已保存', failed: '保存失败，重试' };
   let detailRecord;
 
   function mp3(raw) {
@@ -51,13 +50,12 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
     return mp3(attr(node, node.tagName === 'A' ? 'href' : 'src'));
   }
 
-  function show(record, state, message = '') {
-    record.state = state;
-    record.button.textContent = captions[state];
-    record.button.disabled = !feedback.enabled() || state === 'downloading' || state === 'saved';
-    record.status.textContent = state === 'failed'
-      ? message || '未能保存音效，请检查素材网与入库目录后重试。'
-      : '';
+  const keyOf = (item) => `sound:${item.candidates[0]}`;
+  function show(record, state = feedback.get(keyOf(record.item))) {
+    quickPaint(record.host, record.button, record.status, state, feedback.enabled());
+  }
+  function refresh(key) {
+    for (const record of mounts) if (!key || keyOf(record.item) === key) show(record);
   }
 
   function resolve(node) {
@@ -93,7 +91,14 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
   }
 
   function prune() {
-    for (const record of mounts) if (!record.scope.isConnected || !record.host.isConnected) remove(record);
+    for (const record of [...mounts]) {
+      if (!record.scope.isConnected) { remove(record); continue; }
+      if (!record.host.isConnected) {
+        const source = record.source;
+        remove(record);
+        if (source.isConnected) dom(source);
+      }
+    }
     if (detailRecord && !detailRecord.source.isConnected) {
       const next = detailRecord.scope.querySelector('#instant-page-button-element');
       if (next) dom(next);
@@ -114,6 +119,7 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
     if (mounts.size >= 250) prune();
     if (mounts.size >= 250) return null;
     const host = create('span');
+    host.setAttribute('data-clipex-control', 'sound');
     host.style.marginInlineStart = '0.4em';
     const shadow = shadowOf(host, { mode: 'closed' });
     const button = create('button');
@@ -127,7 +133,7 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
     controls.set(button, record);
     mounts.add(record);
     if (current.detail) { detailRecord = record; primary(current.item); }
-    show(record, 'idle');
+    show(record);
     listen(shadow, 'click', (event) => click(event, button), true);
     shadow.append(button, status);
     current.mount.appendChild(host);
@@ -144,21 +150,18 @@ function myinstantsAdapter(asUrl, add, feedback, primary, route) {
     if (!record || !record.scope.isConnected || !record.host.isConnected || button && source !== button) return;
     prevent(event);
     stop(event);
-    if (record.state === 'downloading' || record.state === 'saved') return;
     const current = record.detail ? record.original : record.source;
     if (record.detail && (!current?.isConnected || !mp3(attr(current, 'href')) || !current.hasAttribute('download'))) {
-      show(record, 'failed', '未找到有效的原站 MP3 下载链接，请刷新页面后重试。');
+      show(record, { state: 'failed', message: '未找到有效的原站 MP3 下载链接，请刷新页面后重试。' });
       return;
     }
     if (!current?.isConnected || !(record = dom(current))) return;
-    feedback.start(record.item, (state, message) => {
-      if (own(record.button) === record && record.host.isConnected) show(record, state, message);
-    });
+    feedback.start(keyOf(record.item), record.item);
   }
 
   listen(window, 'click', (event) => click(event), true);
-  return { dom, mp3, prune,
-    ready() { for (const record of mounts) show(record, record.state); },
+  return { dom, mp3, prune, refresh,
+    ready() { refresh(); },
     reset() { for (const record of mounts) remove(record); },
   };
 }

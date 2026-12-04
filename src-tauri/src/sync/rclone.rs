@@ -18,10 +18,12 @@ use super::{
 use crate::{cancel::CancelToken, media::paths::is_reparse_point};
 
 #[path = "rclone_bisync.rs"]
-mod bisync;
+pub(super) mod bisync;
 #[path = "rclone_command.rs"]
 mod command;
-#[cfg(all(windows, any(test, debug_assertions)))]
+#[path = "conflict_remote.rs"]
+pub(super) mod conflict_remote;
+#[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
 #[path = "rclone_local.rs"]
 mod local;
 #[path = "rclone_mirror.rs"]
@@ -42,6 +44,10 @@ mod session;
 use super::engine::progress::{Reporter, Update};
 use command::Output;
 pub(super) use command::OBSERVED_PREFIX;
+
+pub(super) fn private_workspace(parent: &Path, name: &str) -> io::Result<PathBuf> {
+    private::workspace(parent, name)
+}
 
 pub(super) fn clear_sessions(sync_dir: &Path) -> Result<(), ProviderError> {
     let path = sync_dir.join("rclone");
@@ -83,8 +89,8 @@ pub struct RcloneStorageProvider {
     proxy: ResolvedProxy,
     folder: String,
     reporter: Option<Reporter>,
-    #[cfg(all(windows, any(test, debug_assertions)))]
-    local_remote: Option<PathBuf>,
+    #[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
+    local_remote: Option<local::Remote>,
 }
 
 impl RcloneStorageProvider {
@@ -134,7 +140,7 @@ impl RcloneStorageProvider {
             proxy,
             folder: folder_id.into(),
             reporter: None,
-            #[cfg(all(windows, any(test, debug_assertions)))]
+            #[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
             local_remote: None,
         })
     }
@@ -182,12 +188,12 @@ impl RcloneStorageProvider {
         let dir = tempfile::Builder::new()
             .prefix("run-")
             .tempdir_in(&self.private)?;
-        #[cfg(all(windows, any(test, debug_assertions)))]
+        #[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
         let config = match &self.local_remote {
-            Some(remote) => session::Config::local_alias(dir.path(), remote)?,
+            Some(remote) => remote.config(dir.path())?,
             None => session::Config::write(dir.path(), &self.vault, &self.folder)?,
         };
-        #[cfg(not(all(windows, any(test, debug_assertions))))]
+        #[cfg(not(all(windows, any(test, debug_assertions, feature = "sync-smoke"))))]
         let config = session::Config::write(dir.path(), &self.vault, &self.folder)?;
         let result = command::run(
             &self.exe,

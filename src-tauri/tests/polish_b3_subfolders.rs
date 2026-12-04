@@ -7,7 +7,7 @@ mod stage1;
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use clipex_lib::{
-    folders::{list_subfolder_covers, move_assets_to_subfolder, move_uncategorized_assets},
+    folders::{list_subfolder_covers, move_assets_recorded},
     models::{AssetCardQuery, SubfolderCoverKind},
 };
 use rusqlite::params;
@@ -103,7 +103,7 @@ fn move_categorizes_normal_assets_but_rejects_conflicts_and_other_roots_atomical
     let ids = lib.page(Some(&lib.root_id), None, 0, 20).items.into_iter()
         .filter(|card| card.file_name.as_deref() == Some("same.txt")).map(|card| card.asset_id).collect::<Vec<_>>();
     assert_eq!(ids.len(), 2);
-    let move_to = |ids: &[String]| move_assets_to_subfolder(&lib.state, &lib.root_id, ids, "target");
+    let move_to = |ids: &[String]| move_assets_recorded(&lib.state, &lib.root_id, ids, "target", false);
     assert!(move_to(&ids).is_err());
     assert_eq!(lib.root.join("target").read_dir().unwrap().count(), 0);
     assert_eq!(fs::read(lib.root.join("a/same.txt")).unwrap(), b"a/same.txt");
@@ -115,8 +115,16 @@ fn move_categorizes_normal_assets_but_rejects_conflicts_and_other_roots_atomical
     assert_eq!(move_to(&[distinct.clone(), foreign]).unwrap_err().code, "asset_not_in_root");
     assert_eq!(lib.root.join("target").read_dir().unwrap().count(), 0);
     assert_eq!(fs::read(other.root.join("other.txt")).unwrap(), b"other");
-    assert_eq!(move_uncategorized_assets(&lib.state, &lib.root_id, &[distinct.clone()], "target").unwrap_err().code, "asset_not_in_inbox");
-    assert_eq!(move_to(&[distinct.clone()]).unwrap(), 1);
+    let selected = std::slice::from_ref(&distinct);
+    assert_eq!(
+        move_assets_recorded(&lib.state, &lib.root_id, selected, "target", true).unwrap_err().code,
+        "asset_not_in_inbox"
+    );
+    let receipts = move_to(selected).unwrap();
+    assert_eq!(receipts.len(), 1);
+    let receipt = &receipts[0];
+    assert_eq!((receipt.asset_id.as_str(), receipt.before.as_str(), receipt.after.as_str()),
+        (distinct.as_str(), "b/distinct.txt", "target/distinct.txt"));
     assert_eq!(fs::read(lib.root.join("target/distinct.txt")).unwrap(), b"b/distinct.txt");
     assert!(!lib.root.join("b/distinct.txt").exists());
     assert_eq!(lib.card("distinct.txt").asset_id, distinct);

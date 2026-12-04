@@ -108,7 +108,7 @@ pub(super) fn assert_browser_contracts(out: &Path) {
         ),
         (
             "PortalJobState",
-            &[r#""accepted" | "downloading" | "saved" | "failed""#],
+            &[r#""accepted" | "downloading" | "saved" | "duplicate" | "failed""#],
         ),
     ] {
         let text = std::fs::read_to_string(out.join(format!("{name}.ts"))).unwrap();

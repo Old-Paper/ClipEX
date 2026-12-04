@@ -9,7 +9,7 @@ import { downloadQueue } from "./downloadQueue";
 import { sniffer, snifferError, watchSnifferPage } from "./ipc";
 
 export type SnifferDownloadState =
-  | { phase: "queued" | "downloading" | "saved" }
+  | { phase: "queued" | "downloading" | "saved" | "duplicate" }
   | { phase: "failed"; error: string };
 
 export function canQueueDownload(status?: SnifferDownloadState) {
@@ -130,9 +130,9 @@ export function useSniffer(tabId: string | null, target: PortalDestination | nul
         owner.receipts.set(request.request_id, (status) => {
           if (terminal || status.epoch !== epoch || !matches()) return;
           if (status.state === "downloading") setRow(key, { phase: "downloading" });
-          if (status.state === "saved" || status.state === "failed") {
+          if (status.state === "saved" || status.state === "duplicate" || status.state === "failed") {
             terminal = true;
-            if (status.state === "saved") setRow(key, { phase: "saved" });
+            if (status.state !== "failed") setRow(key, { phase: status.state });
             else setRow(key, { phase: "failed", error: snifferError(status, "保存失败，请重试。") });
           }
         });

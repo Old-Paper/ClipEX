@@ -7,6 +7,8 @@ use std::{
     path::Path,
 };
 
+#[path = "filing_duplicate.rs"]
+mod duplicate;
 #[path = "filing_publish.rs"]
 mod storage;
 use storage::{PublishedFile, WritableTemp};
@@ -80,6 +82,11 @@ impl Publication {
     }
 }
 
+pub(super) enum PublishOutcome {
+    Published(Publication),
+    Duplicate(String),
+}
+
 pub(super) fn publish(
     s: &AppState,
     source: &Path,
@@ -87,8 +94,9 @@ pub(super) fn publish(
     stem: &str,
     extension: &str,
     default_kind: Option<PortalContentKind>,
+    duplicate_source: Option<&str>,
     cancel: &CancelToken,
-) -> Result<Publication, IpcError> {
+) -> Result<PublishOutcome, IpcError> {
     let invalid = || IpcError::new("portal_invalid_target", "请选择已挂载库内的有效归档目录。");
     name(stem).map_err(|_| IpcError::new("portal_bad_name", "归档文件名无效。"))?;
     let root = s.db.get_root(&destination.root_id)?.ok_or_else(invalid)?;
@@ -118,6 +126,16 @@ pub(super) fn publish(
     let size = input.metadata().map_err(io_error)?.len();
     if size == 0 {
         return Err(IpcError::new("portal_empty_download", "下载文件为空。"));
+    }
+    if let Some(source_url) = duplicate_source {
+        let scope = duplicate::Scope {
+            root_id: &root.root_id,
+            dir: &dir.path,
+            source_url,
+        };
+        if let Some(id) = duplicate::find(s, scope, source, &mut input, cancel)? {
+            return Ok(PublishOutcome::Duplicate(id));
+        }
     }
     let mut temp = WritableTemp::new(&dir.path).map_err(io_error)?;
     copy(&mut input, temp.writable(), size, cancel)?;
@@ -151,7 +169,7 @@ pub(super) fn publish(
             .join("/");
         match temp.publish(&path) {
             Ok(file) => {
-                return Ok(Publication {
+                return Ok(PublishOutcome::Published(Publication {
                     file,
                     _dir: dir,
                     rel_path,
@@ -160,7 +178,7 @@ pub(super) fn publish(
                     stamp,
                     file_created,
                     fingerprint,
-                })
+                }));
             }
             Err((err, returned)) if already_exists(&err) => temp = returned,
             Err((err, _)) => return Err(io_error(err)),

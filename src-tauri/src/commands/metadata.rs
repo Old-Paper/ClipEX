@@ -25,43 +25,6 @@ pub async fn upsert_note(
 }
 
 #[tauri::command]
-pub async fn set_asset_rating(
-    app: AppHandle,
-    asset_ids: Vec<String>,
-    rating: u8,
-) -> Result<u32, IpcError> {
-    run_blocking(app, move |s| {
-        s.db.set_asset_rating(asset_ids, rating, &s.device_id)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn set_asset_tags(
-    app: AppHandle,
-    asset_id: String,
-    tags: Vec<String>,
-) -> Result<Vec<String>, IpcError> {
-    run_blocking(app, move |s| {
-        s.db.set_asset_tags(&asset_id, tags, &s.device_id)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn batch_update_tags(
-    app: AppHandle,
-    asset_ids: Vec<String>,
-    add_tags: Vec<String>,
-    remove_tags: Vec<String>,
-) -> Result<u32, IpcError> {
-    run_blocking(app, move |s| {
-        s.db.batch_update_tags(asset_ids, add_tags, remove_tags, &s.device_id)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn edit_assets_recorded(
     app: AppHandle,
     asset_ids: Vec<String>,

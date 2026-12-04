@@ -32,14 +32,14 @@ export function SyncConflictsList({ load, count }: {
 
   return (
     <section aria-label="冲突归档" className="space-y-2 rounded border border-white/[0.08] p-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium text-zinc-100">冲突归档{items?.length ? `（${items.length}）` : ""}</h3>
         <button type="button" onClick={() => setRevision((n) => n + 1)} disabled={loading}
           className="rounded px-2 py-1 text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 disabled:opacity-40">
           刷新
         </button>
       </div>
-      <p className="text-zinc-500">合并时落选的旧版备注、标签或其他记录保留在本地归档，不会静默丢弃。</p>
+      <p className="text-zinc-500">合并时落选的旧版备注、标签或其他元数据保留在本地。此历史归档只读，不能在此处恢复或改写。</p>
       {loading && <p role="status" className="text-zinc-500">正在读取冲突归档…</p>}
       {error && <p role="alert" className="text-red-300">读取冲突归档失败：{error}{items && " 下方为上次读取的结果。"}</p>}
       {!loading && !error && items?.length === 0 && <p className="text-zinc-400">暂无冲突归档。</p>}

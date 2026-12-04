@@ -25,6 +25,8 @@ pub mod rights_rules;
 pub mod serde_ext;
 pub mod settings;
 mod single_instance;
+#[cfg(all(windows, feature = "sync-smoke"))]
+mod stage_b_protocol;
 pub mod state;
 pub mod sync;
 mod system_browser;
@@ -115,9 +117,6 @@ pub fn run() {
             commands::rights::save_asset_rights,
             commands::rights::open_asset_source_url,
             commands::metadata::upsert_note,
-            commands::metadata::set_asset_rating,
-            commands::metadata::set_asset_tags,
-            commands::metadata::batch_update_tags,
             commands::metadata::list_tags,
             commands::metadata::backfill_missing_colors,
             commands::onboarding::onboarding_status,
@@ -143,6 +142,10 @@ pub fn run() {
             commands::sync::trigger_sync,
             commands::sync::cancel_sync,
             commands::sync::list_sync_conflicts,
+            commands::sync::get_bisync_health,
+            commands::sync::prepare_bisync,
+            commands::sync::list_sync_media_conflicts,
+            commands::sync::resolve_sync_media_conflict,
             commands::portal::portal_sites,
             commands::portal::portal_validate_site,
             commands::portal::portal_state,
@@ -169,8 +172,6 @@ pub fn run() {
             commands::portal::portal_directory_memory,
             commands::portal::portal_clear_directory_memory,
             commands::portal::portal_set_default_directory,
-            commands::folders::move_uncategorized_assets,
-            commands::folders::move_assets_to_subfolder,
             commands::metadata::edit_assets_recorded,
             commands::metadata::replay_asset_edits,
             commands::folders::move_assets_recorded,

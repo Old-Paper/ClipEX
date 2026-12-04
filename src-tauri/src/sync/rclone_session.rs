@@ -75,13 +75,24 @@ impl Config {
         Self::seal(dir, &ini, data)
     }
 
-    #[cfg(all(windows, any(test, debug_assertions)))]
+    #[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
     pub(super) fn local_alias(dir: &Path, remote: &Path) -> Result<Self, ProviderError> {
-        let path = remote.to_str().ok_or(ProviderError::InvalidPath)?;
-        if !remote.is_absolute() || path.contains(['\n', '\r']) {
-            return Err(ProviderError::InvalidPath);
-        }
+        let path = local_path(remote)?;
         let ini = format!("[clipex]\ntype = alias\nremote = {path}\n");
+        Self::seal(dir, &ini, VaultData::default())
+    }
+
+    #[cfg(all(windows, any(test, feature = "sync-smoke")))]
+    pub(super) fn local_bisync_alias(dir: &Path, remote: &Path) -> Result<Self, ProviderError> {
+        let path = local_path(remote)?;
+        let meta = super::mirror_roots::META;
+        // Bisync includes both expanded endpoint names in a single filename.
+        // Keep the offline Path2 short while exposing the same remote keys.
+        let ini = format!(
+            "[clipex]\ntype = alias\nremote = offline:\n\
+             [offline]\ntype = combine\nupstreams = {meta}=disk:\n\
+             [disk]\ntype = alias\nremote = {path}\n"
+        );
         Self::seal(dir, &ini, VaultData::default())
     }
 
@@ -138,6 +149,15 @@ impl Config {
             .save(&self.data)
             .map_err(|_| ProviderError::Configuration)
     }
+}
+
+#[cfg(all(windows, any(test, debug_assertions, feature = "sync-smoke")))]
+fn local_path(remote: &Path) -> Result<&str, ProviderError> {
+    let path = remote.to_str().ok_or(ProviderError::InvalidPath)?;
+    if !remote.is_absolute() || path.contains(['\n', '\r']) {
+        return Err(ProviderError::InvalidPath);
+    }
+    Ok(path)
 }
 
 fn encode_token(token: &TokenRecord) -> Result<Zeroizing<String>, ProviderError> {

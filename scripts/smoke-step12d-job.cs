@@ -109,6 +109,16 @@ public static class Step12dJob
 
     public static void Run(string exe, string directory, string stopFile)
     {
+        Run(exe, directory, stopFile, false);
+    }
+
+    public static void RunPublicWitness(string exe, string directory, string stopFile)
+    {
+        Run(exe, directory, stopFile, true);
+    }
+
+    private static void Run(string exe, string directory, string stopFile, bool publicWitness)
+    {
         var job = CreateJobObject(IntPtr.Zero, null);
         Check(job != IntPtr.Zero, "CreateJobObject");
         ProcessInfo process = new ProcessInfo();
@@ -121,7 +131,8 @@ public static class Step12dJob
                 (uint)Marshal.SizeOf(typeof(ExtendedLimits))), "SetInformationJobObject");
             var startup = new StartupInfo();
             startup.size = (uint)Marshal.SizeOf(typeof(StartupInfo));
-            var command = new StringBuilder("\"" + exe + "\" --isolated-media-smoke");
+            var command = new StringBuilder("\"" + exe + "\" --isolated-media-smoke" +
+                (publicWitness ? " --public-portal-witness" : ""));
             Check(CreateProcess(exe, command, IntPtr.Zero, IntPtr.Zero, false, CreateSuspended,
                 IntPtr.Zero, directory, ref startup, out process), "CreateProcess");
             assigned = AssignProcessToJobObject(job, process.process);

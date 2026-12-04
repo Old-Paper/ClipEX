@@ -10,7 +10,7 @@ param(
     [switch]$Organize,
     [switch]$Onboarding,
     [switch]$Update,
-    [ValidateSet('Preflight', 'Witness', 'Lifecycle')][string]$Phase4,
+    [ValidateSet('Preflight', 'Witness', 'Lifecycle', 'Deterministic')][string]$Phase4,
     [switch]$JobChild
 )
 
@@ -103,7 +103,8 @@ try {
         & $ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i 'testsrc2=size=320x240:rate=1' `
             -frames:v 1 -c:v mjpeg -update 1 (Join-Path $root 'phase4-pin.jpg')
         if ($LASTEXITCODE -ne 0) { throw 'Failed to generate Phase 4 JPEG.' }
-        [IO.File]::WriteAllText((Join-Path $root 'phase4-fixture.marker'), 'clipex-phase4-offline-v1')
+        $marker = if ($Phase4 -eq 'Deterministic') { 'clipex-phase4-deterministic-v1' } else { 'clipex-phase4-offline-v1' }
+        [IO.File]::WriteAllText((Join-Path $root 'phase4-fixture.marker'), $marker)
     } else {
         New-Audio $inbox 'scary-tone.mp3' 330
         New-Audio $inbox 'creepy-tone.mp3' 660

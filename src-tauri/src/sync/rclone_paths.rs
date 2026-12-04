@@ -179,7 +179,7 @@ pub(super) fn inspect_exchange(
 pub(super) fn inspect_tree(
     path: &Path,
     cancel: &CancelToken,
-    check_file: impl Fn(&Path) -> Result<(), ProviderError>,
+    mut check_file: impl FnMut(&Path) -> Result<(), ProviderError>,
 ) -> Result<(), ProviderError> {
     // Open iterators, not a vector of entries (especially for large flat directories).
     let mut stack = vec![fs::read_dir(path)?];

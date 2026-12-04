@@ -6,7 +6,8 @@ use tauri::{AppHandle, Manager, State};
 use crate::{
     commands::library::run_blocking,
     models::{
-        IpcError, SyncAction, SyncConfigUpdate, SyncConfigView, SyncConflictInfo, SyncStatus,
+        BisyncHealth, BisyncPreparation, IpcError, SyncAction, SyncConfigUpdate, SyncConfigView,
+        SyncConflictInfo, SyncMediaConflict, SyncMediaConflictResolution, SyncStatus,
     },
     state::AppState,
 };
@@ -58,4 +59,35 @@ pub fn cancel_sync(state: State<'_, AppState>) {
 #[tauri::command]
 pub async fn list_sync_conflicts(app: AppHandle) -> Result<Vec<SyncConflictInfo>, IpcError> {
     run_blocking(app, |s| s.sync.conflicts()).await
+}
+
+#[tauri::command]
+pub async fn get_bisync_health(app: AppHandle) -> Result<BisyncHealth, IpcError> {
+    run_blocking(app, |s| s.sync.bisync_health()).await
+}
+
+#[tauri::command]
+pub async fn prepare_bisync(
+    app: AppHandle,
+    action: BisyncPreparation,
+    confirmation: String,
+) -> Result<(), IpcError> {
+    run_blocking(app, move |s| s.sync.prepare_bisync(action, confirmation)).await
+}
+
+#[tauri::command]
+pub async fn list_sync_media_conflicts(app: AppHandle) -> Result<Vec<SyncMediaConflict>, IpcError> {
+    run_blocking(app, |s| s.sync.media_conflicts()).await
+}
+
+#[tauri::command]
+pub async fn resolve_sync_media_conflict(
+    app: AppHandle,
+    resolution: SyncMediaConflictResolution,
+) -> Result<(), IpcError> {
+    let handle = app.clone();
+    run_blocking(app, move |s| {
+        s.sync.resolve_media_conflict(resolution, &handle)
+    })
+    .await
 }

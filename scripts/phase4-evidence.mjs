@@ -52,12 +52,15 @@ export async function verifySave(host, root, rootId, sample, previous, feedback 
   assert(fresh[0].toLowerCase().endsWith(sample.extension));
   const bytes = await readFile(join(dir, fresh[0]));
   assert.equal(sha(bytes), sha(await readFile(join(root, sample.source))));
-  const card = await until('exact card and completed media enrichment', async () => {
+  let last;
+  const card = await until(`${sample.id}: exact card and completed media enrichment`, async () => {
     const { items, total } = await invoke(host, 'list_asset_cards', { query: { root_id: rootId, media_type: null, offset: 0, limit: 10 } });
     const record = items.find(item => item.file_name === fresh[0] && item.media_type === sample.kind);
+    last = { total, items: items.map(({ file_name, media_type, thumb_status, thumb_rel_path, duration_ms, width, height }) =>
+      ({ file_name, media_type, thumb_status, hasThumb: !!thumb_rel_path, duration_ms, width, height })) };
     if (total !== names.length || !record || record.thumb_status !== 'ready' || !record.thumb_rel_path) return false;
     return (sample.kind === 'audio' ? record.duration_ms > 0 : record.width === 320 && record.height === 240) && record;
-  }, 30000);
+  }, 30000).catch(error => { throw Error(`${error.message}; ${JSON.stringify(last)}`); });
   const { record, rights_rule } = await invoke(host, 'get_asset_rights', { assetId: card.asset_id });
   assert.equal(rights_rule.effective_badge, 'unverified');
   assert.equal(rights_rule.certificate_verified, false);

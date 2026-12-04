@@ -15,6 +15,10 @@ rust-version = "1.90"
 name = "clipex_lib"
 path = "src/lib.rs"
 
+[features]
+# Opt-in offline WebView2 acceptance fixture. Never enabled for shipping builds.
+sync-smoke = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -15,6 +15,8 @@ use url::Url;
 use crate::cancel::CancelToken;
 use crate::models::IpcError;
 
+#[path = "fixture_http.rs"]
+mod fixture_http;
 #[path = "transport_url.rs"]
 mod url_policy;
 use url_policy::blocked;
@@ -94,8 +96,14 @@ impl<'a> Net<'a> {
         if let Some(fixture) = self.offline {
             self.remaining()?;
             pinned_route::check_scope(self.scope, self.referer.as_ref(), &url)?;
+            if matches!(self.scope, Scope::MyInstants | Scope::Pinterest) {
+                if let Some(path) = fixture.automated_quick_path(url.as_str()).map_err(|_| blocked())? {
+                    return fixture_http::get(self, fixture, url.as_str(), path).await;
+                }
+            }
             let (mime, bytes) = fixture.media(url.as_str()).ok_or_else(blocked)?;
             return tauri::http::Response::builder()
+                .status(200)
                 .header(CONTENT_TYPE, mime)
                 .body(bytes.to_vec())
                 .map(Response::from)

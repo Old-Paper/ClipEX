@@ -1,6 +1,6 @@
 // 职责：规范化文件名并用现有归档/索引事务发布嗅探素材。
 // 输入：点击时固定的目标、经验证的私有暂存内容及取消令牌。
-// 输出：同一素材 ID 的落盘及后续元数据刷新通知。
+// 输出：新素材的落盘和刷新通知，或已归档素材 ID。
 use std::path::Path;
 
 use tauri::{AppHandle, Manager};
@@ -84,6 +84,11 @@ pub(super) fn referer(page: &Url) -> String {
     format!("{}/", page.origin().ascii_serialization())
 }
 
+pub(super) enum Outcome {
+    Saved(String),
+    Duplicate(String),
+}
+
 pub(super) async fn run(
     app: AppHandle,
     target: PortalDestination,
@@ -91,7 +96,11 @@ pub(super) async fn run(
     item: super::message::Observation,
     policy: transport::Policy,
     cancel: CancelToken,
-) -> Result<String, IpcError> {
+) -> Result<Outcome, IpcError> {
+    let deduplicate = matches!(
+        policy.scope,
+        transport::Scope::MyInstants | transport::Scope::Pinterest
+    );
     let offline = app.state::<Portal>().config.phase4_fixture.clone();
     let verify = target.clone();
     let stage_dir = runtime::worker(app.clone(), move |app| {
@@ -101,7 +110,9 @@ pub(super) async fn run(
             let root = state.db.get_root(&verify.root_id)?.ok_or_else(no_target)?;
             let mut pinned = PinnedDir::root(&root, &state.data_dir).map_err(|_| no_target())?;
             pinned.descend(&verify.rel_dir).map_err(|_| no_target())?;
-            if !fixture.allows_target(&pinned.path) { return Err(no_target()); }
+            if !fixture.allows_target(&pinned.path) {
+                return Err(no_target());
+            }
         }
         let base = app.state::<Portal>().stage.lock().unwrap().quarantine()?;
         Ok(tempfile::Builder::new()
@@ -124,17 +135,23 @@ pub(super) async fn run(
     runtime::worker(app, move |app| {
         let _stage_dir = stage_dir;
         let root = target.root_id.clone();
-        let (asset, notice, path) = file(
+        let outcome = file(
             &app.state::<AppState>(),
             &path,
             &item.name,
             &page,
             target,
             downloaded,
+            deduplicate,
             &cancel,
         )?;
-        runtime::filed(app, root, asset.clone(), notice, path);
-        Ok(asset)
+        Ok(match outcome {
+            sniffed::FileOutcome::Saved((asset, notice, path)) => {
+                runtime::filed(app, root, asset.clone(), notice, path);
+                Outcome::Saved(asset)
+            }
+            sniffed::FileOutcome::Duplicate(asset) => Outcome::Duplicate(asset),
+        })
     })
     .await
 }
@@ -146,8 +163,9 @@ fn file(
     page: &Url,
     target: PortalDestination,
     downloaded: transport::Downloaded,
+    deduplicate: bool,
     cancel: &CancelToken,
-) -> Result<(String, Option<String>, std::path::PathBuf), IpcError> {
+) -> Result<sniffed::FileOutcome, IpcError> {
     if cancel.is_cancelled() {
         return Err(stale());
     }
@@ -162,6 +180,7 @@ fn file(
             source_url: source_url(page),
         },
         target,
+        deduplicate,
         cancel,
     )
 }

@@ -96,40 +96,6 @@ pub async fn trash_assets(
 }
 
 #[tauri::command]
-pub async fn move_uncategorized_assets(
-    view: Webview,
-    app: AppHandle,
-    root_id: String,
-    asset_ids: Vec<String>,
-    target_rel_dir: String,
-) -> Result<u32, IpcError> {
-    if view.label() != "main" || view.window().label() != "main" {
-        return Err(IpcError::new("inbox_forbidden", "仅主窗口允许整理未分类。"));
-    }
-    run_blocking(app, move |s| {
-        folders::move_uncategorized_assets(s, &root_id, &asset_ids, &target_rel_dir)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn move_assets_to_subfolder(
-    view: Webview,
-    app: AppHandle,
-    root_id: String,
-    asset_ids: Vec<String>,
-    target_rel_dir: String,
-) -> Result<u32, IpcError> {
-    if view.label() != "main" || view.window().label() != "main" {
-        return Err(IpcError::new("forbidden", "仅主窗口允许整理素材。"));
-    }
-    run_blocking(app, move |s| {
-        folders::move_assets_to_subfolder(s, &root_id, &asset_ids, &target_rel_dir)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn move_assets_recorded(
     view: Webview, app: AppHandle, root_id: String, asset_ids: Vec<String>,
     target_rel_dir: String, inbox_only: bool,

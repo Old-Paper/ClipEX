@@ -7,7 +7,7 @@
 
 - `build.rs` 用 `tauri_build::AppManifest::commands` 登记应用命令，tauri-build 自动生成 `allow-<命令>` / `deny-<命令>` 权限。登记后，未写入 capability 的命令一律被拒。
 - `capabilities/default.json` 只授予 `main` 窗口应用命令，且命令清单以 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册表为唯一事实来源：`build.rs` 从同一注册表生成权限，`capabilities/default.json` 逐条授予。三者必须保持一致，本文不维护手写命令总数——增删命令后以三处清单的集合比对为准。最早的 12 个为 `health-check`、`list-roots`、`add-root`、`scan-root`、`list-asset-cards`、`list-folders`、`get-preview-path`、`resolve-asset-path`、`runtime-paths`、`pick-root-folder`、`open-asset-external`、`start-asset-drag`。
-- STEP 06 新增 `allow-get-asset-detail`、`allow-upsert-note`、`allow-set-asset-rating`、`allow-set-asset-tags`、`allow-batch-update-tags`、`allow-list-tags`、`allow-backfill-missing-colors`。不授予任何 `core:*` 或插件权限。新增命令须同步 build 清单、capability、Rust handler 与前端 IPC 封装，并在审核包登记。
+- STEP 06 引入详情、备注、评分、标签与主色回填；阶段 C 已撤销独立的旧评分/标签写命令，界面写入走 `edit_assets_recorded`，重放走 `replay_asset_edits`。STEP 06 当时未授予 `core:*` 或插件权限。新增命令须同步 build 清单、capability、Rust handler 与前端 IPC 封装，并在审核包登记。
 - `get_asset_detail` 返回最后索引路径，仅用于显示，不授予文件访问权；预览、打开和拖拽继续走既有路径校验。元数据写入使用本机 `device_id`，不接受前端传入的身份。`backfill_missing_colors` 只读按素材 UUID 导出的私有 WebP 缓存路径，不接收任意路径，不改变资产协议安全域。
 - `list_folders` 只读枚举已挂载根内的可见目录，合并索引位置计数后仅返回相对路径、计数、时间与排序结果；卡片目录筛选仍用绑定参数查询，不用筛选值直接访问文件系统。`get_preview_path` 只接收 UUID，沿用已挂载根与原文件校验，只返回可尝试内置预览的路径或 `null`，不扩大资产协议安全域。
 - STEP 08 只新增 `allow-get-settings`、`allow-update-settings`、`allow-get-guard-status`。设置更新只接受性能与避让字段；已有同步配置和未知字段由后端保留，不能用该命令写入。`config.json` 继续受静态 deny 保护。没有增加 `core:event`、托盘控制 IPC、shell 权限或前端文件权限。
@@ -109,7 +109,7 @@ window.confirm = async function (e) { return "Ok" === await n("plugin:dialog|mes
 
 ## 素材网归档与未分类整理（STEP 12-E）
 
-- 仅 `main` 获准调用 `portal_inbox_counts`、`portal_directory_memory`、`portal_clear_directory_memory`、`move_uncategorized_assets`；命令层再核对 WebView 和窗口标签。目录记忆以已挂载根 UUID 和五类枚举为键，路径由后端验证；旧版按音频合并的目录值不自动继承到音效和音乐。计数接口仅返回挂载根 ID 和在线数量，不创建目录。
+- 仅 `main` 获准调用 `portal_inbox_counts`、`portal_directory_memory`、`portal_clear_directory_memory`；命令层再核对 WebView 和窗口标签。未分类移动使用 `move_assets_recorded` 的 `inboxOnly` 模式，撤销与重做使用 `replay_asset_moves`。目录记忆以已挂载根 UUID 和五类枚举为键，路径由后端验证；旧版按音频合并的目录值不自动继承到音效和音乐。计数接口仅返回挂载根 ID 和在线数量，不创建目录。
 - 未选有效目标且无该类记忆时，归档在钉住的库根内按需创建固定的真实目录 `未分类`。拖放请求不含源路径，最多接受 200 个素材 UUID，仅移动当前根 `未分类` 直属在线条目。源与目标目录链都拒绝重解析点；使用既有不覆盖同卷重命名，SQLite 事务只更新位置，失败时尽力逆序撤销磁盘更改。对多文件不承诺跨磁盘与数据库的崩溃原子性；不增加文件系统、Shell 或网页 IPC 权限。
 - 守护降载不拦截用户发起的归档；暂存、文件发布、索引、标签和版权仍遵循独立的路径、资源与事务校验。移动与其他磁盘整理操作沿用原守护门闸。缩略图与主色不在必须完成的归档事务内。
 - 自动证书探测仅发生于当前受控 Pixabay 页面和对应媒体下载后。没有公开 URL 的识别按钮最多点击一次，仍走原生下载；若控件声明了可核对的当前素材证书 URL，则在当前文档中同源 GET 一次，禁止重定向，从脚本结果仅取最多 256 KiB 的证书字节；不读取、导出浏览器凭据或增开连续下载权限。原生侧再次验证文档、素材与证书，才提交既有归档队列。网页作者、标签和证书始终视为不可信数据；版权 URL 校验、主窗 CSP、广告规则和子视图零 Tauri IPC 均不变。

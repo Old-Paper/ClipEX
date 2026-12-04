@@ -119,6 +119,16 @@ fn receive(view: &ICoreWebView2, args: &ICoreWebView2WebMessageReceivedEventArgs
         Report::Hello => unreachable!(),
         Report::Media(items) => bucket.observe(items),
         Report::Primary(key) => bucket.primary(key),
+        Report::Status(id) => {
+            // Read-only recovery: same committed top document, no new grant or job.
+            let epoch = bucket.epoch.clone();
+            let status = state.ledger.status(tab, &epoch, &id);
+            drop(state);
+            if let Some(status) = status {
+                job_feedback(view, keys, &status);
+            }
+            return Some(());
+        }
         Report::Quick { id, item } => {
             let (epoch, after) = (bucket.epoch.clone(), bucket.input_after);
             drop(state);
@@ -160,7 +170,9 @@ fn quick(view: &ICoreWebView2, keys: &Keys, ctx: &Context, input: &InputGrant, a
     }
     let target = state.target_revision(&ctx.tab_id);
     drop(state);
-    if !input.consume(after) {
+    let offline_fixture = ctx.config.phase4_fixture.as_ref()
+        .is_some_and(|fixture| fixture.allows_automated_input(page.as_str()));
+    if !offline_fixture && !input.consume(after) {
         return report_error(IpcError::new("sniffer_no_input", "未确认来自当前子视图的真实点击或键盘操作，请重试。"));
     }
     if !super::quick_policy::check(page, &item) {

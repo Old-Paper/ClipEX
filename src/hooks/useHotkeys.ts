@@ -7,7 +7,7 @@ import { getDragOwner } from "../lib/dragLock";
 import { selectionClipboard } from "../lib/selectionClipboard";
 import { folderLocation, folderRow, hasBlockingPanel } from "../lib/folderSidebar";
 import { confirmTrash, gridTarget, hotkey } from "../lib/hotkeyMap";
-import { isTypingTarget } from "../lib/media";
+import { hasTypingFocus, watchHotkeyComposition } from "../lib/hotkeyProtection";
 import { notify } from "../lib/notice";
 import { confirmTrashAction } from "../lib/trashPrompt";
 import { closeQuickLook, openQuickLook } from "../preview/engine";
@@ -55,14 +55,15 @@ export function useHotkeys(options: Options): (delta: number) => void {
 
   useEffect(() => {
     let deleting = false;
+    const composition = watchHotkeyComposition(window);
     const report = (operation: Promise<unknown>, message = "快捷操作失败，请刷新后重试。") => {
       void operation.catch(() => notify(message, "error"));
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || getDragOwner()) return;
+      if (e.defaultPrevented || composition.isComposing(e) || getDragOwner()) return;
       const o = current.current;
       const focused = document.activeElement;
-      const typing = isTypingTarget(focused) || isTypingTarget(e.target);
+      const typing = hasTypingFocus(e.target, focused);
       const action = hotkey(e, typing);
       if (!action || o.menuOpen || hasBlockingPanel() || document.querySelector('[data-testid="color-filter-popup"], [data-browse-popup]')) return;
       const quick = getPreview().mode === "quicklook";
@@ -127,7 +128,10 @@ export function useHotkeys(options: Options): (delta: number) => void {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      composition.dispose();
+      window.removeEventListener("keydown", onKey);
+    };
   }, [navigate]);
   return navigate;
 }

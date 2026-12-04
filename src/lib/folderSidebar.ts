@@ -49,9 +49,7 @@ export function invalidFolderName(name: string): string | null {
   return null;
 }
 
-export function composingKey(event: { isComposing: boolean; keyCode: number }): boolean {
-  return event.isComposing || event.keyCode === 229;
-}
+export { composingKey } from "./hotkeyProtection.ts";
 
 export function hasBlockingPanel(): boolean {
   return !!document.querySelector('[role="dialog"][aria-modal="true"], dialog[open], [data-folder-popup]');

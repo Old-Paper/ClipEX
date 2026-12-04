@@ -1,6 +1,8 @@
 // 职责：集中格式化同步状态、时间、账号与安全错误摘要。
 // 输入：ts-rs 生成枚举及同步 IPC 拒绝值。
 // 输出：中文界面文案；不显示后端原始错误文本或敏感参数。
+import type { BisyncReason } from "../types/generated/BisyncReason";
+import type { BisyncState } from "../types/generated/BisyncState";
 import type { SyncMode } from "../types/generated/SyncMode";
 import type { SyncPhase } from "../types/generated/SyncPhase";
 import type { SyncState } from "../types/generated/SyncState";
@@ -17,6 +19,20 @@ export const syncStateText: Record<SyncState, string> = {
   syncing: "同步中",
   paused_by_guard: "资源守护已暂停",
   error: "同步异常",
+};
+
+export const bisyncStateText: Record<BisyncState, string> = {
+  ready: "已就绪",
+  needs_init: "需要初始化",
+  needs_recovery: "需要恢复",
+};
+
+export const bisyncReasonText: Record<BisyncReason, string> = {
+  ready: "已找到有效的双向同步工作清单，可以执行常规双向同步。",
+  not_initialized: "当前交换对尚未初始化。请先核对两端的文件，再确认初始化。",
+  listings_incomplete: "双向同步清单缺失或不完整，常规双向同步已停用。",
+  interrupted: "上一次双向同步未完整结束，常规双向同步已停用。",
+  unsafe_workspace: "应用无法安全使用当前工作目录。请核对交换对设置与本地目录；在问题解决前不能初始化或恢复。",
 };
 
 export const syncPhaseText: Record<SyncPhase, string> = {
@@ -51,7 +67,15 @@ const errors = new Map<string, string>(Object.entries({
   [REMOTE_ROOT_MISSING]: remoteMissingTitle,
   guard_paused: "资源守护已拦截同步：剪辑软件正在运行，或内存压力触发了降载。请退出避让软件或等待内存压力解除后重试。",
   rclone_missing: "未检测到 rclone.exe。请将它放入应用 sidecar/ 目录，或加入系统 PATH 后重启应用。",
-  bisync_review_required: "双向同步工作状态尚未初始化或需要复核。请先人工核验两端列表并试运行；ClipEX 不会自动执行强制 resync。",
+  bisync_review_required: "当前交换对未就绪，常规双向同步已停止。请在「双向同步健康」重新检查，并按提示核对两端文件。ClipEX 不会自动运行 --resync。",
+  needs_init: "当前交换对尚未初始化。请在「双向同步健康」核对两端文件，再确认初始化。",
+  needs_recovery: "当前交换对的清单或工作状态异常。请在「双向同步健康」查看原因，再决定是否恢复。",
+  bisync_confirmation_stale: "确认已失效，交换对或工作清单可能已变化。请重新检查双向同步状态后再确认。",
+  bisync_preparation_collision: "两端存在不能安全合并的同路径文件。请先备份并人工核对两端的文件，再重试初始化或恢复。",
+  media_conflict_stale: "该媒体冲突或其候选文件已变化。请刷新媒体冲突并核对两端，不要强制覆盖。",
+  media_conflict_pending: "此冲突有未完成的处置。请用先前选择的素材库和版本继续，不要改选。",
+  media_conflict_exchange_changed: "交换对中还有其他未同步的改动。请核对两端并先运行常规双向同步，再继续处置冲突。",
+  media_conflict_target_exists: "目标已有不同文件，未覆盖。请核对目标文件；若处置已经开始，请重试原选择和目标。",
   invalid_proxy: manualProxyError,
   invalid_proxy_url: manualProxyError,
   proxy_invalid: manualProxyError,

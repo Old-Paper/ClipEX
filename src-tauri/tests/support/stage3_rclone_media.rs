@@ -64,7 +64,7 @@ impl Fixture {
             proxy: ResolvedProxy::direct(),
             folder: "fixture-only".into(),
             reporter: None,
-            local_remote: Some(remote.clone()),
+            local_remote: Some(super::local::Remote::Alias(remote.clone())),
         };
         Some(Self {
             _temp: temp,

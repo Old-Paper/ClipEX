@@ -224,16 +224,16 @@ fn app_move_and_trash_already_committed_are_not_reapplied() {
     let id = lib.add("clip.png", 8, 4, 20);
     lib.enrich(&id);
     fs::create_dir(lib.root.join("organized")).unwrap();
-    assert_eq!(
-        folders::move_assets_to_subfolder(
-            &lib.state,
-            &lib.id,
-            std::slice::from_ref(&id),
-            "organized"
-        )
-        .unwrap(),
-        1
-    );
+    let receipts = folders::move_assets_recorded(
+        &lib.state,
+        &lib.id,
+        std::slice::from_ref(&id),
+        "organized",
+        false,
+    )
+    .unwrap();
+    let [receipt] = receipts.as_slice() else { panic!("expected one move receipt") };
+    assert_eq!(receipt.asset_id, id);
     let moved = "organized/clip.png";
     for _ in 0..2 {
         assert!(matches!(lib.notify("clip.png", None), Change::None));

@@ -49,11 +49,24 @@ fn portal_commands_are_only_allowed_locally_for_main() {
     .into_iter()
     .collect();
     assert_eq!(actual, expected);
-    assert!(capability["permissions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|p| p == "allow-move-uncategorized-assets"));
+    let permissions = capability["permissions"].as_array().unwrap();
+    for retained in [
+        "allow-move-assets-recorded",
+        "allow-replay-asset-moves",
+        "allow-edit-assets-recorded",
+        "allow-replay-asset-edits",
+    ] {
+        assert!(permissions.iter().any(|p| p == retained), "missing {retained}");
+    }
+    for retired in [
+        "allow-move-uncategorized-assets",
+        "allow-move-assets-to-subfolder",
+        "allow-set-asset-rating",
+        "allow-set-asset-tags",
+        "allow-batch-update-tags",
+    ] {
+        assert!(!permissions.iter().any(|p| p == retired), "retired {retired}");
+    }
     let config: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
     let security = &config["app"]["security"];
     assert_eq!(

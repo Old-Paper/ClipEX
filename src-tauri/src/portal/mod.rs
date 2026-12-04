@@ -14,8 +14,8 @@ mod pixabay_auto;
 pub mod pixabay_modal;
 pub mod pixabay_tags;
 mod runtime;
-pub(crate) mod sniffer;
 pub mod sites;
+pub(crate) mod sniffer;
 mod stage;
 #[cfg(windows)]
 mod tab_registry;
@@ -77,10 +77,13 @@ impl Portal {
     pub fn new(
         data_dir: PathBuf,
         isolated: bool,
+        public_witness: Option<&crate::bootstrap::public_witness::Witness>,
         proxy: impl FnOnce() -> NetworkProxyConfig,
     ) -> std::io::Result<Self> {
         let config = PortalConfig::new(data_dir.clone(), isolated, proxy)?;
-        let temp = if config.mock.is_some() || config.phase4_fixture.is_some() {
+        let temp = if let Some(w) = public_witness {
+            w.stage.clone()
+        } else if config.mock.is_some() || config.phase4_fixture.is_some() {
             data_dir
                 .parent()
                 .expect("isolated smoke root")

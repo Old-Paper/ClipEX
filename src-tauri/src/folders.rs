@@ -29,7 +29,7 @@ use serde::Serialize;
 use crate::{cancel::CancelToken, db::MediaRoot, models::IpcError, state::AppState};
 
 pub use asset_rename::rename_asset;
-pub use inbox_move::{move_assets_recorded, replay_asset_moves, move_assets_to_subfolder, move_uncategorized_assets};
+pub use inbox_move::{move_assets_recorded, replay_asset_moves};
 pub use mutate::{create_folder, move_folder, rename_folder, reorder_folder, reveal_folder};
 pub(crate) use paths::TRASH as TRASH_DIR;
 pub use remove_root::remove_root;

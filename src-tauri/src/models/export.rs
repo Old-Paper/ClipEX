@@ -33,6 +33,10 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     SyncStatus::export_all_to(out_dir)?;
     SyncAction::export_all_to(out_dir)?;
     SyncConflictInfo::export_all_to(out_dir)?;
+    super::BisyncHealth::export_all_to(out_dir)?;
+    super::BisyncPreparation::export_all_to(out_dir)?;
+    super::SyncMediaConflict::export_all_to(out_dir)?;
+    super::SyncMediaConflictResolution::export_all_to(out_dir)?;
     HealthStatus::export_all_to(out_dir)?;
     IpcError::export_all_to(out_dir)?;
     RootInfo::export_all_to(out_dir)?;

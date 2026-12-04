@@ -227,3 +227,59 @@ pub struct SyncConflictInfo {
     pub entity_type: String,
     pub asset_id: String,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BisyncState {
+    Ready,
+    NeedsInit,
+    NeedsRecovery,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BisyncReason {
+    Ready,
+    NotInitialized,
+    ListingsIncomplete,
+    Interrupted,
+    UnsafeWorkspace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BisyncHealth {
+    pub state: BisyncState,
+    pub reason: BisyncReason,
+    pub confirmation: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BisyncPreparation {
+    Initialize,
+    Recover,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SyncMediaConflict {
+    pub id: String,
+    pub relative_path: String,
+    pub local_name: String,
+    pub remote_name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncMediaConflictChoice {
+    KeepLocal,
+    KeepRemote,
+    KeepBoth,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(default)]
+pub struct SyncMediaConflictResolution {
+    pub id: String,
+    pub root_id: String,
+    pub choice: Option<SyncMediaConflictChoice>,
+}

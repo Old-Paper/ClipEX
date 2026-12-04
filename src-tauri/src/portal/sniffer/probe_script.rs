@@ -14,6 +14,7 @@ pub(in crate::portal) fn script(tab: &str, token: &str, public: &str) -> String 
         include_str!("../../../../src/browser/sniffer/quickFeedback.js"), "\n",
         include_str!("../../../../src/browser/sniffer/myinstantsPlayback.js"), "\n",
         include_str!("../../../../src/browser/sniffer/myinstantsAdapter.js"), "\n",
+        include_str!("../../../../src/browser/sniffer/pinReceipts.js"), "\n",
         include_str!("../../../../src/browser/sniffer/pinterestQuick.js"), "\n",
         include_str!("../../../../src/browser/sniffer/snifferScript.js"), "\n",
     );
@@ -62,6 +63,7 @@ const adapterWire = installSniffer({
     sendWire('media', {items:stripWire(clean, null)});
   },
   primary(key) { sendWire('primary', {primary_key:key ?? null}); },
+  status(id) { return wireQuick && sendWire('status', {request_id:id}); },
   quick(id, item) {
     if (!wireQuick) return false;
     const clean = itemWire(item);

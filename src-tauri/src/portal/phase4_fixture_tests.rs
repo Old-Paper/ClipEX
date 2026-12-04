@@ -30,6 +30,7 @@ fn exact_documents_and_media_only_and_no_reuse() {
         assert!(fixture.media(&format!("{url}?q=private")).is_none());
     }
     assert!(fixture.media("http://127.0.0.1/").is_none());
+    assert!(!fixture.allows_automated_input(SOUND_PAGE));
     assert!(Phase4Fixture::read(root()).is_err());
 }
 
@@ -45,4 +46,33 @@ fn marker_and_payload_size_are_required_before_handshake() {
     drop(file);
     assert!(Phase4Fixture::read(root()).is_err());
     assert!(!temp.path().join("phase4-fixture.ready").exists());
+}
+
+#[tokio::test]
+async fn deterministic_marker_grants_only_fixed_pages_and_finite_downloads() {
+    let temp = prepare();
+    fs::write(temp.path().join("phase4-fixture.marker"), AUTOMATED_MARKER).unwrap();
+    let fixture = Phase4Fixture::read(PinnedDir::existing(temp.path()).unwrap()).unwrap();
+    assert!(fixture.allows_automated_input(SOUND_PAGE));
+    assert!(fixture.allows_automated_input(PIN_PAGE));
+    assert!(!fixture.allows_automated_input(&format!("{PIN_PAGE}?other=1")));
+    assert!(!fixture.allows_automated_input(PIN_ORIGINAL));
+    assert!(fixture.wait_download(PIN_THUMB).await.is_err());
+    let attempts = [(SOUND, SOUND_ATTEMPTS.iter()), (PIN_ORIGINAL, PIN_ATTEMPTS.iter())];
+    let attempts = attempts.into_iter().flat_map(|(url, attempts)| {
+        attempts.zip([503, 200, 200]).map(move |(attempt, expected)| (url, attempt, expected))
+    });
+    for (url, attempt, expected) in attempts {
+        let release = async {
+            let path = temp.path().join(attempt.requested);
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while !path.is_file() { tokio::time::sleep(Duration::from_millis(5)).await; }
+            }).await.unwrap();
+            fs::write(temp.path().join(attempt.release), RELEASE).unwrap();
+        };
+        let (result, ()) = tokio::join!(fixture.wait_download(url), release);
+        assert_eq!(result.unwrap(), expected);
+    }
+    assert!(fixture.wait_download(SOUND).await.is_err());
+    assert!(fixture.wait_download(PIN_ORIGINAL).await.is_err());
 }

@@ -17,6 +17,12 @@ use crate::{
 
 use super::{merge, rclone::RcloneStorageProvider, vault::TokenVault};
 
+#[path = "engine_lease.rs"]
+mod lease;
+pub(super) use lease::Slot;
+
+#[path = "engine_bisync.rs"]
+mod bisync;
 #[path = "engine_idle.rs"]
 mod idle;
 #[path = "engine_progress.rs"]
@@ -24,15 +30,11 @@ pub(super) mod progress;
 pub use idle::SyncIdleHook;
 
 #[cfg(all(test, windows))]
+#[path = "engine_bisync_tests.rs"]
+mod bisync_tests;
+#[cfg(all(test, windows))]
 #[path = "engine_tests.rs"]
 mod tests;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Slot {
-    Authorize,
-    Transfer,
-    Configure,
-}
 
 #[derive(Default)]
 struct Inner {
@@ -51,8 +53,11 @@ pub struct SyncEngine {
     pub(super) device_id: String,
     pub(super) vault: Arc<TokenVault>,
     pub(super) account_lock: Arc<Mutex<()>>,
+    #[cfg(all(windows, feature = "sync-smoke"))]
+    pub(super) fixture_remote: Option<PathBuf>,
     pub(crate) order_slot: Arc<Mutex<()>>,
     inner: Arc<Mutex<Inner>>,
+    bisync_nonce: uuid::Uuid,
 }
 
 impl SyncEngine {
@@ -76,8 +81,11 @@ impl SyncEngine {
             device_id,
             vault,
             account_lock: Default::default(),
+            #[cfg(all(windows, feature = "sync-smoke"))]
+            fixture_remote: None,
             order_slot: Default::default(),
             inner: Default::default(),
+            bisync_nonce: uuid::Uuid::new_v4(),
         };
         engine.reload_status();
         engine.count_conflicts();
@@ -132,55 +140,6 @@ impl SyncEngine {
             self.inner.lock().unwrap().status.conflict_count =
                 u32::try_from(items.len()).unwrap_or(u32::MAX);
         }
-    }
-
-    pub(super) fn reserve(&self, slot: Slot, cancel: CancelToken) -> Result<Lease<'_>, IpcError> {
-        let mut inner = self.inner.lock().unwrap();
-        if inner.active.is_some() {
-            return Err(IpcError::new("sync_busy", "已有同步或账户操作正在进行。"));
-        }
-        inner.active = Some((slot, cancel));
-        inner.status.last_error = None;
-        inner.status.last_error_phase = None;
-        inner.status.state = match slot {
-            Slot::Authorize => SyncState::Authorizing,
-            Slot::Transfer => SyncState::Syncing,
-            Slot::Configure => SyncState::Idle,
-        };
-        inner.status.current_phase = match slot {
-            Slot::Authorize => Some(SyncPhase::Authorize),
-            Slot::Transfer => Some(SyncPhase::Preflight),
-            Slot::Configure => None,
-        };
-        if slot == Slot::Transfer {
-            let Inner {
-                delivery, status, ..
-            } = &mut *inner;
-            delivery.begin(&mut status.progress, SyncProgressPhase::Preflight);
-        }
-        Ok(Lease {
-            engine: self,
-            outcome: None,
-            slot,
-        })
-    }
-
-    fn cancel(&self, slot: Option<Slot>) {
-        if let Some((kind, cancel)) = &self.inner.lock().unwrap().active {
-            if slot.is_none_or(|slot| slot == *kind) {
-                cancel.cancel();
-            }
-        }
-    }
-
-    pub fn cancel_oauth(&self) {
-        self.cancel(Some(Slot::Authorize));
-    }
-    pub fn cancel_sync(&self) {
-        self.cancel(Some(Slot::Transfer));
-    }
-    pub fn stop(&self) {
-        self.cancel(None);
     }
 
     pub(super) fn phase(&self, phase: SyncPhase) {
@@ -242,59 +201,5 @@ pub(super) fn check_cancel(cancel: &CancelToken) -> Result<(), IpcError> {
         Err(IpcError::new("sync_cancelled", "同步已取消。"))
     } else {
         Ok(())
-    }
-}
-
-pub(super) struct Lease<'a> {
-    engine: &'a SyncEngine,
-    slot: Slot,
-    outcome: Option<Result<(), IpcError>>,
-}
-
-impl Lease<'_> {
-    pub(super) fn finish<T>(mut self, result: Result<T, IpcError>) -> Result<T, IpcError> {
-        let result = if self.slot == Slot::Transfer
-            && self.engine.guard.status().background_paused
-            && result
-                .as_ref()
-                .is_err_and(|err| err.code == "sync_cancelled")
-        {
-            Err(guard_paused())
-        } else {
-            result
-        };
-        self.outcome = Some(result.as_ref().map(|_| ()).map_err(Clone::clone));
-        result
-    }
-}
-
-impl Drop for Lease<'_> {
-    fn drop(&mut self) {
-        let mut inner = self.engine.inner.lock().unwrap();
-        inner.active = None;
-        let phase = inner.status.current_phase.take();
-        inner.status.state = SyncState::Idle;
-        match self.outcome.take() {
-            Some(Ok(())) if self.slot == Slot::Transfer => {
-                inner.status.last_sync_at = Some(super::now_ms());
-            }
-            Some(Err(error)) if error.code == "guard_paused" => {
-                inner.status.state = SyncState::PausedByGuard;
-            }
-            Some(Err(error))
-                if !matches!(error.code.as_str(), "sync_cancelled" | "oauth_cancelled") =>
-            {
-                inner.status.last_error = Some(error);
-                inner.status.last_error_phase = phase;
-                inner.status.state = SyncState::Error;
-            }
-            _ => {}
-        }
-        if self.slot == Slot::Transfer {
-            let Inner {
-                delivery, status, ..
-            } = &mut *inner;
-            delivery.clear(&mut status.progress);
-        }
     }
 }

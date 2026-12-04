@@ -12,7 +12,7 @@ use std::{fs, path::Path};
 
 use clipex_lib::{
     cancel::CancelToken,
-    folders::{inbox::UNCATEGORIZED_DIR, move_uncategorized_assets},
+    folders::{inbox::UNCATEGORIZED_DIR, move_assets_recorded},
     models::{MediaType, PortalContentKind, CERTIFICATE_MAX_BYTES},
     portal::filing::{clear_directory_memory, directory_memory, FilingService, Ingest},
 };
@@ -241,15 +241,19 @@ fn audio_kind_memory_and_same_library_move_preserve_complete_metadata() {
     assert_eq!(fs::read(&source).unwrap(), b"music.mp3");
 
     fs::write(&destination, b"occupied").unwrap();
-    assert!(move_uncategorized_assets(&lib.state, &lib.root_id, ids, "Music").is_err());
+    let organize = || move_assets_recorded(&lib.state, &lib.root_id, ids, "Music", true);
+    assert!(organize().is_err());
     assert_eq!(fs::read(&destination).unwrap(), b"occupied");
     assert_eq!(fs::read(&source).unwrap(), b"music.mp3");
     assert_eq!(inbox_count(&lib), 1);
     fs::remove_file(&destination).unwrap();
+    let receipts = organize().unwrap();
+    let [receipt] = receipts.as_slice() else { panic!("expected one move receipt") };
     assert_eq!(
-        move_uncategorized_assets(&lib.state, &lib.root_id, ids, "Music").unwrap(),
-        1
+        (&receipt.asset_id, receipt.after.as_str()),
+        (&music_id, "Music/music.mp3")
     );
+    assert_eq!(receipt.before, format!("{UNCATEGORIZED_DIR}/music.mp3"));
     assert!(!source.exists());
     assert_eq!(fs::read(&destination).unwrap(), b"music.mp3");
     let mut after = db.get_asset_detail(&music_id).unwrap();

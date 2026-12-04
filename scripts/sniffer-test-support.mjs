@@ -111,8 +111,8 @@ async function browser(href, { nested = false, fetch, auto = true, allow = true 
     quicks: () => messages.filter((m) => m.kind === 'quick'),
     items: () => messages.filter((m) => m.kind === 'media').flatMap((m) => m.items),
     primary: () => messages.findLast((m) => m.kind === 'primary')?.primary_key,
-    async feedback(request, state, message, signed = true) {
-      await incoming({ v: 2, tab_id, kind: 'job', status: { tab_id, epoch: request.epoch, request_id: request.request_id, state, message } }, signed);
+    async feedback(request, state, message, signed = true, asset_id = ['saved', 'duplicate'].includes(state) ? 'offline-asset-id' : null) {
+      await incoming({ v: 2, tab_id, kind: 'job', status: { tab_id, epoch: request.epoch, request_id: request.request_id, state, message, asset_id } }, signed);
     },
     tick(ms = 100) { now += ms; },
     drain() {
@@ -125,7 +125,7 @@ async function browser(href, { nested = false, fetch, auto = true, allow = true 
         fn();
       }
     },
-    watchdogs: () => Array.from(timers.values()).filter((timer) => timer.delay >= 5000).length,
+    watchdogs: () => Array.from(timers.values()).filter((timer) => timer.delay >= 2000).length,
     mutate(changes) { mutation(changes); },
     resources(...entries) { resources({ getEntries: () => entries }); },
   };

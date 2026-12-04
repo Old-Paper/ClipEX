@@ -5,6 +5,9 @@ use std::{fs, path::PathBuf};
 
 use super::super::jobs::Limits;
 use super::*;
+
+#[path = "browser_direct_duplicate.rs"]
+mod duplicate;
 use crate::{
     media::probe::{probe, MediaTools},
     models::{LicenseStatus, MediaType, ThumbStatus},
@@ -40,24 +43,41 @@ fn stage(
     target: PortalDestination,
     cancel: &CancelToken,
 ) -> Result<(String, PathBuf), IpcError> {
+    let outcome = stage_content(state, target, SOURCE, &wav(), true, cancel)?;
+    let sniffed::FileOutcome::Saved((id, _, path)) = outcome else {
+        panic!("expected new publication, got {outcome:?}");
+    };
+    Ok((id, path))
+}
+
+const SOURCE: &str = "https://www.myinstants.com/instant/fixture/?private=token#detail";
+
+fn stage_content(
+    state: &AppState,
+    target: PortalDestination,
+    source: &str,
+    bytes: &[u8],
+    deduplicate: bool,
+    cancel: &CancelToken,
+) -> Result<sniffed::FileOutcome, IpcError> {
     // Production closes the writer before the read-only Windows sharing lock is acquired.
-    let staged = tempfile::NamedTempFile::new_in(&state.data_dir).unwrap().into_temp_path();
-    fs::write(&staged, wav()).unwrap();
-    let page =
-        Url::parse("https://www.myinstants.com/instant/fixture/?private=token#detail").unwrap();
-    let (id, _, path) = file(
+    let staged = tempfile::NamedTempFile::new_in(&state.data_dir)
+        .unwrap()
+        .into_temp_path();
+    fs::write(&staged, bytes).unwrap();
+    file(
         state,
         &staged,
         "NUL.wav",
-        &page,
+        &Url::parse(source).unwrap(),
         target,
         transport::Downloaded {
             extension: ".wav",
             media_type: MediaType::Audio,
         },
+        deduplicate,
         cancel,
-    )?;
-    Ok((id, path))
+    )
 }
 
 #[test]
@@ -83,6 +103,59 @@ fn filing_uses_selected_folder_does_not_overwrite_and_records_only_source() {
     assert_eq!(rights.license_status, LicenseStatus::Unverified);
     assert!(rights.author_name.is_empty() && rights.certificate_text.is_empty());
     assert!(state.db.list_tags().unwrap().is_empty());
+}
+
+#[test]
+fn committed_pinterest_jpeg_enters_guarded_enrichment_without_a_watcher() {
+    let (_temp, state, library, mut target) = fixture();
+    fs::create_dir(library.join("Saved")).unwrap();
+    target.rel_dir = "Saved".into();
+    let staged = tempfile::NamedTempFile::new_in(&state.data_dir)
+        .unwrap()
+        .into_temp_path();
+    image::RgbImage::from_pixel(320, 240, image::Rgb([20, 80, 140]))
+        .save_with_format(&staged, image::ImageFormat::Jpeg)
+        .unwrap();
+    let source_bytes = fs::read(&staged).unwrap();
+    let cancel = CancelToken::new();
+    let page = Url::parse("https://www.pinterest.com/").unwrap();
+    let save = || {
+        fs::write(&staged, &source_bytes).unwrap();
+        file(
+            &state,
+            &staged,
+            "1234567890abcdef1234567890abcdef.jpg",
+            &page,
+            target.clone(),
+            transport::Downloaded {
+                extension: ".jpg",
+                media_type: MediaType::Image,
+            },
+            true,
+            &cancel,
+        )
+        .unwrap()
+    };
+    let sniffed::FileOutcome::Saved((id, _, path)) = save() else {
+        panic!("expected a new JPEG publication");
+    };
+    assert_eq!(fs::read(path).unwrap(), source_bytes);
+    assert_eq!(state.enrichment.status().queued, 1);
+    let update = state.enrichment.run_one_for_test(&state).unwrap();
+    assert_eq!(update.asset_id, id);
+    assert_eq!((update.width, update.height), (Some(320), Some(240)));
+    assert_eq!(update.thumb_status, ThumbStatus::Ready);
+    let indexed = state.db.resolve_asset_path(&id, &state.data_dir).unwrap();
+    assert!(indexed.thumb_abs_path.is_some_and(|p| Path::new(&p).is_file()));
+
+    assert!(matches!(save(), sniffed::FileOutcome::Duplicate(existing) if existing == id));
+    assert_eq!(state.enrichment.status().queued, 0);
+    // If a delayed filesystem notice enqueued the same row, the DB pending gate
+    // makes it a no-op before any file read/guard/probe or thumbnail replacement.
+    state.enrichment.enqueue(id.clone());
+    assert!(state.enrichment.run_one_for_test(&state).is_none());
+    let after = state.db.resolve_asset_path(&id, &state.data_dir).unwrap();
+    assert_eq!(after.card.thumb_rel_path, indexed.card.thumb_rel_path);
 }
 
 #[test]

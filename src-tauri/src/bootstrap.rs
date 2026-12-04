@@ -9,6 +9,9 @@ use crate::{
     state::AppState,
 };
 
+#[path = "public_witness.rs"]
+pub(crate) mod public_witness;
+
 pub const DB_FILE_NAME: &str = "library.db";
 
 pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
@@ -17,6 +20,26 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("warning: ClipEX could not lower process priority: {err}");
     }
     let isolation = crate::media_smoke::requested()?;
+    #[cfg(all(windows, feature = "sync-smoke"))]
+    let stage_b = if std::env::var_os("CLIPEX_STAGE_B_SMOKE").is_some_and(|flag| flag == "1") {
+        let paths = isolation
+            .as_ref()
+            .ok_or("Stage B requires an isolated temporary directory")?;
+        Some(crate::sync::stage_b_fixture::Fixture::checked(
+            &paths.data,
+            &paths.webview,
+        )?)
+    } else {
+        None
+    };
+    #[cfg(all(windows, feature = "sync-smoke"))]
+    let sync_smoke = stage_b.is_some();
+    #[cfg(not(all(windows, feature = "sync-smoke")))]
+    let sync_smoke = false;
+    let witness = public_witness::requested(isolation.as_ref())?;
+    if sync_smoke && (witness.is_some() || crate::portal::phase4_fixture::requested()) {
+        return Err("Stage B smoke cannot be combined with other fixtures".into());
+    }
     if crate::portal::phase4_fixture::requested() && isolation.is_none() {
         return Err("Phase 4 requires an isolated temporary directory".into());
     }
@@ -39,9 +62,28 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .map(|dir| dir.join("sidecar"));
     let mut state = AppState::open(data_dir.clone(), sidecar_dir)?;
-    let portal = crate::portal::Portal::new(data_dir, isolation.is_some(), || {
-        state.network_proxy_config()
-    })?;
+    #[cfg(all(windows, feature = "sync-smoke"))]
+    if let Some(fixture) = stage_b {
+        fixture.install(&mut state)?;
+    }
+    if let Some(w) = &witness {
+        // The validated empty DB gets exactly one empty test mount, never a real user library.
+        state.db.add_root(&w.library, &data_dir)?;
+        let mut settings = state.settings.read().unwrap().clone();
+        settings.close_to_tray = false;
+        // Explicit direct mode in the empty profile, not the actual user's Windows proxy configuration.
+        settings.network_proxy = Some(crate::models::NetworkProxyConfig {
+            mode: crate::models::ProxyMode::Direct,
+            ..Default::default()
+        });
+        state.update_settings(settings)?;
+    }
+    let portal = crate::portal::Portal::new(
+        data_dir,
+        isolation.is_some() && witness.is_none(),
+        witness.as_ref(),
+        || state.network_proxy_config(),
+    )?;
     let portal_smoke = portal.config.mock.is_some() || portal.config.phase4_fixture.is_some();
     app.manage(portal);
     if let Some(paths) = &isolation {
@@ -65,9 +107,11 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .subscribe(std::sync::Arc::new(HistoricalImportNotice(
             app.handle().clone(),
         )));
-    state.hooks.subscribe(std::sync::Arc::new(
-        crate::billfish::HistoricalJobs::new(app.handle().clone()),
-    ));
+    state
+        .hooks
+        .subscribe(std::sync::Arc::new(crate::billfish::HistoricalJobs::new(
+            app.handle().clone(),
+        )));
     state.bind_sync_progress(app.handle().clone());
     match crate::commands::video::VideoState::open(&state) {
         Ok(video) => {
@@ -99,16 +143,25 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(paths) = &isolation {
         builder = builder.data_directory(paths.webview.clone());
     }
-    if portal_smoke || ai_smoke || mcp_smoke {
-        // The smoke launch has already checked the temporary override. The two
-        // environments must use their distinct explicit UserDataFolder values.
+    if let Some(witness) = witness {
+        // Keep the validated directories pinned; remove the global override before either WebView exists.
         std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
-        let port = std::env::var("CLIPEX_HOST_SMOKE_CDP")?.parse::<u16>()?;
-        if port < 1024 {
-            return Err("Invalid host smoke CDP port".into());
-        }
+        app.manage(witness);
+    }
+    if portal_smoke || ai_smoke || mcp_smoke || sync_smoke {
+        // Explicit UserDataFolder values must not inherit the process-wide override.
+        std::env::remove_var("WEBVIEW2_USER_DATA_FOLDER");
+        let debug_arg = if sync_smoke {
+            String::new() // The isolated Stage B harness does not listen on a network port.
+        } else {
+            let port = std::env::var("CLIPEX_HOST_SMOKE_CDP")?.parse::<u16>()?;
+            if port < 1024 {
+                return Err("Invalid host smoke CDP port".into());
+            }
+            format!("--remote-debugging-port={port} ")
+        };
         builder = builder.additional_browser_args(&format!(
-            "--remote-debugging-port={port} --disable-background-networking --no-first-run \
+            "{debug_arg}--disable-background-networking --no-first-run \
              --proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>;tauri.localhost;ipc.localhost;asset.localhost;127.0.0.1 \
              --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
         ));
@@ -119,7 +172,17 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(crate::commands::onboarding::OnboardingStatus {
         onboarding_suppressed: isolation.is_some(),
     });
-    builder.build()?;
+    let main_window = builder.build()?;
+    #[cfg(all(windows, feature = "sync-smoke"))]
+    if sync_smoke {
+        let root = isolation
+            .as_ref()
+            .and_then(|paths| paths.data.parent())
+            .ok_or("Missing Stage B protocol root")?;
+        crate::stage_b_protocol::start(main_window, root)?;
+    }
+    #[cfg(not(all(windows, feature = "sync-smoke")))]
+    let _ = main_window;
     crate::tray::init(app.handle())?;
     let state = app.state::<AppState>();
     state.guard.start(state.hooks.clone())?;

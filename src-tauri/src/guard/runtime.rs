@@ -91,14 +91,22 @@ impl Guard {
     }
 
     pub fn begin_work(&self) -> Result<Work<'_>, IpcError> {
-        self.begin_work_with(CancelToken::new(), false)
+        self.begin_sync_work(CancelToken::new())
+    }
+
+    pub(crate) fn begin_sync_work(&self, cancel: CancelToken) -> Result<Work<'_>, IpcError> {
+        self.begin_work_with(cancel, false)
     }
 
     pub(crate) fn begin_enrichment(&self, cancel: CancelToken) -> Result<Work<'_>, IpcError> {
         self.begin_work_with(cancel, true)
     }
 
-    fn begin_work_with(&self, cancel: CancelToken, allow_editor: bool) -> Result<Work<'_>, IpcError> {
+    fn begin_work_with(
+        &self,
+        cancel: CancelToken,
+        allow_editor: bool,
+    ) -> Result<Work<'_>, IpcError> {
         let mut state = self.inner.lock().unwrap();
         let status = state.monitor.status();
         if state.stopped || status.memory_shedding || (status.editor_active && !allow_editor) {

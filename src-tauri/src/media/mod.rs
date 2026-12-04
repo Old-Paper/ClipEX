@@ -10,7 +10,7 @@ pub(crate) use enrichment::EnrichmentQueue;
 pub(crate) mod fingerprint;
 pub(crate) mod ignore_rules;
 pub(crate) mod live_events;
-mod live_index;
+pub(crate) mod live_index;
 pub(crate) mod live_queue;
 mod live_watch;
 pub(crate) mod paths;

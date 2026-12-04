@@ -12,7 +12,7 @@ use crate::{
 use rusqlite::{params, TransactionBehavior};
 use std::{
     collections::BTreeSet,
-    sync::MutexGuard,
+    sync::{Mutex, MutexGuard, TryLockError},
     time::{Duration, Instant},
 };
 
@@ -23,6 +23,26 @@ pub(super) fn file_media(
     options: ArchiveOptions,
     portal_cancel: &CancelToken,
 ) -> Result<super::routes::FiledMedia, IpcError> {
+    match file_or_duplicate(s, pending, request, options, false, portal_cancel)? {
+        FileOutcome::Saved(filed) => Ok(filed),
+        FileOutcome::Duplicate(_) => unreachable!("deduplication is disabled for queued archives"),
+    }
+}
+
+#[derive(Debug)]
+pub(in crate::portal) enum FileOutcome {
+    Saved(super::routes::FiledMedia),
+    Duplicate(String),
+}
+
+pub(super) fn file_or_duplicate(
+    s: &AppState,
+    pending: &Pending,
+    request: PortalArchiveRequest,
+    options: ArchiveOptions,
+    deduplicate: bool,
+    portal_cancel: &CancelToken,
+) -> Result<FileOutcome, IpcError> {
     let tags = archive_tags(request.tags)?;
     let id = uuid::Uuid::new_v4().to_string();
     let now = unix_ms();
@@ -50,19 +70,27 @@ pub(super) fn file_media(
         device_id: s.device_id.clone(),
     };
     draft.validate()?;
-    folders::serialized(s, || {
-        let _scan = wait_for_scan(s, portal_cancel)?;
+    let file = || {
+        let _scan = wait_for_slot(&s.scan_slot, portal_cancel, || {
+            IpcError::new("scan_busy", "正在扫描素材，稍后可重试归档。")
+        })?;
         // Foreground publication and the index transaction do not acquire a guard work token.
         // Media metadata stays pending for guarded enrichment.
-        let publication = disk::publish(
+        let duplicate_source =
+            (deduplicate && !draft.source_url.is_empty()).then_some(draft.source_url.as_str());
+        let publication = match disk::publish(
             s,
             &pending.staged.0,
             &request.destination,
             &request.stem,
             &pending.view.extension,
             options.use_default.then_some(pending.view.content_kind),
+            duplicate_source,
             portal_cancel,
-        )?;
+        )? {
+            disk::PublishOutcome::Published(publication) => publication,
+            disk::PublishOutcome::Duplicate(id) => return Ok(FileOutcome::Duplicate(id)),
+        };
         disk::ready(portal_cancel)?;
         let memory_target = publication
             .rel_path
@@ -96,29 +124,37 @@ pub(super) fn file_media(
                 .certificate
                 .as_ref()
                 .is_some_and(|cert| cert.automatic);
-        Ok((
+        Ok(FileOutcome::Saved((
             id,
             notice.or_else(|| automatic.then(|| super::AUTO_CERTIFICATE_BOUND.into())),
             path,
-        ))
-    })
+        )))
+    };
+    if deduplicate {
+        // Adjacent quick saves should see the first durable commit instead of failing on contention.
+        let _folder = wait_for_slot(&s.import_slot, portal_cancel, || {
+            IpcError::new("folder_busy", "另一项素材或目录操作正在进行。")
+        })?;
+        file()
+    } else {
+        folders::serialized(s, file)
+    }
 }
 
-fn wait_for_scan<'a>(
-    s: &'a AppState,
+fn wait_for_slot<'a>(
+    mutex: &'a Mutex<()>,
     cancel: &CancelToken,
+    busy: impl FnOnce() -> IpcError,
 ) -> Result<MutexGuard<'a, ()>, IpcError> {
     let start = Instant::now();
     loop {
         disk::ready(cancel)?;
-        match s.scan_slot.try_lock() {
+        match mutex.try_lock() {
             Ok(slot) => return Ok(slot),
-            Err(std::sync::TryLockError::WouldBlock)
-                if start.elapsed() < Duration::from_secs(2) =>
-            {
+            Err(TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(2) => {
                 std::thread::sleep(Duration::from_millis(25));
             }
-            Err(_) => return Err(IpcError::new("scan_busy", "正在扫描素材，稍后可重试归档。")),
+            Err(_) => return Err(busy()),
         }
     }
 }

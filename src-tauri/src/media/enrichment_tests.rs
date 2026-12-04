@@ -14,6 +14,22 @@ fn pick(queue: &EnrichmentQueue) -> (String, CancelToken) {
     }
 }
 
+impl EnrichmentQueue {
+    pub(crate) fn run_one_for_test(
+        &self,
+        state: &AppState,
+    ) -> Option<live_events::MediaMetadataUpdate> {
+        let (id, cancel) = pick(self);
+        let outcome = enrichment_work::run(state, &id, &cancel);
+        self.0.pending.lock().unwrap().running.remove(&id);
+        match outcome {
+            Outcome::Published(update) => Some(update),
+            Outcome::Absent => None,
+            _ => panic!("expected publication or an already-finished row for {id}"),
+        }
+    }
+}
+
 #[test]
 fn hover_and_viewport_lead_ready_jobs_without_breaking_backoff() {
     let queue = EnrichmentQueue::default();

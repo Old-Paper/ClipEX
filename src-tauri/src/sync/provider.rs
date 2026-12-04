@@ -34,6 +34,14 @@ pub enum ProviderError {
     Integrity,
     #[error("bisync requires a reviewed initial state or recovery")]
     BisyncReview,
+    #[error("bisync requires explicit initialization")]
+    BisyncNeedsInit,
+    #[error("bisync requires explicit recovery")]
+    BisyncNeedsRecovery,
+    #[error("bisync health or scope changed")]
+    BisyncConfirmationStale,
+    #[error("bisync preparation could not safely unify both sides")]
+    BisyncPreparationBlocked,
     #[error("storage configuration could not be opened")]
     Configuration,
     #[error("io: {0}")]

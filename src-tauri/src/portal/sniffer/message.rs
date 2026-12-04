@@ -27,6 +27,7 @@ pub(super) enum Report {
     Media(Vec<Observation>),
     Primary(Option<String>),
     Quick { id: String, item: Observation },
+    Status(String),
 }
 
 pub(super) struct Message {
@@ -43,6 +44,7 @@ enum Kind {
     Media,
     Primary,
     Quick,
+    Status,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +138,7 @@ pub(super) fn decode(token: &str, tab: &str, text: &str, sender: &Url, page: &Ur
             Report::Media(items.into_iter().filter_map(Observation::normalize).collect())
         }
         (Kind::Primary, (None, key, None, None, None)) => Report::Primary(key),
+        (Kind::Status, (None, None, Some(id), None, None)) if self::id(&id) => Report::Status(id),
         (Kind::Quick, (Some(mut items), None, Some(id), Some(raw), Some(title)))
             if items.len() == 1 && self::id(&id) =>
         {

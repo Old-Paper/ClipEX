@@ -43,7 +43,7 @@ pub(super) fn publish_status(app: &AppHandle, status: MediaEnrichmentStatus) {
     }
 }
 
-pub(super) fn publish_root(app: &AppHandle, root_id: String) {
+pub(crate) fn publish_root(app: &AppHandle, root_id: String) {
     let service = app.state::<super::live_queue::LiveMedia>();
     // Serialize root invalidation against emissions of already-drained updates.
     let _events = service.updates.0.lock().unwrap();

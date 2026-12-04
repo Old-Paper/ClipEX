@@ -203,23 +203,13 @@ mod win {
             id: PAIR.into(),
             directory: pair_path,
         };
+        let previous_call = read_call(&sidecar_dir);
         assert!(matches!(
             provider.bisync(&private, LIB, &pair, &[], &cancel),
-            Err(ProviderError::BisyncReview)
+            Err(ProviderError::BisyncNeedsInit)
         ));
-        use sha2::{Digest, Sha256};
-        let digest = format!("{:x}", Sha256::digest(b"fixture-folder"));
-        let work = private
-            .join("rclone")
-            .join(format!("bisync-{LIB}-{PAIR}-{}", &digest[..16]));
-        fs::write(work.join("example.path1.lst"), b"state").unwrap();
-        fs::write(work.join("example.path2.lst"), b"state").unwrap();
-        provider.bisync(&private, LIB, &pair, &[], &cancel).unwrap();
-        let (args, ..) = read_call(&sidecar_dir);
-        assert!(args.iter().any(|arg| arg == "bisync"));
-        assert!(args.windows(2).any(|a| a == ["--conflict-resolve", "none"]));
-        assert!(args.windows(2).any(|a| a == ["--conflict-loser", "num"]));
-        assert!(!args.iter().any(|arg| arg.starts_with("--resync")));
+        // An uninitialized pair must not start the sidecar at all (including resync).
+        assert_eq!(read_call(&sidecar_dir), previous_call);
         fs::write(sidecar_dir.join("block"), b"").unwrap();
         let worker = {
             let provider = provider.clone();

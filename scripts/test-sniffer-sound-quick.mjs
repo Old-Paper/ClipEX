@@ -59,7 +59,7 @@ test('MyInstants 列表及动态追加保留站点播放，可信快存阻止冒
   const request = quicks(b)[0];
   assert.match(request.request_id, /^[\w-]{1,64}$/);
   assert.deepEqual(request.items[0].candidates, [`${site}/media/sounds/chime.mp3`]);
-  assert.equal(injected.textContent, '下载中…');
+  assert.equal(injected.textContent, '保存中…');
   assert.ok(click(b, injected).prevented);
   assert.equal(quicks(b).length, 1);
   await b.feedback(request, 'saved');
@@ -78,7 +78,7 @@ test('MyInstants 详情快存和原站图标共用带查询参数的下载地址
   assert.ok(saveButton(recommended));
   assert.equal(click(b, icon, false).prevented, undefined);
   assert.ok(click(b, icon).stopped);
-  assert.equal(button.textContent, '下载中…');
+  assert.equal(button.textContent, '保存中…');
   const first = quicks(b)[0];
   assert.deepEqual(first.items[0].candidates, [`${site}${href}`]);
   assert.equal(first.items[0].name, 'Chime_ Bells_.mp3');
@@ -145,21 +145,27 @@ test('MyInstants 快存不受 200 候选上限影响，原生确认超时可重�
   const button = saveButton(card);
   assert.ok(click(b, button).prevented);
   const first = quicks(b)[0];
-  b.tick(4999);
-  b.drain();
-  assert.equal(button.textContent, '下载中…');
-  b.tick(1);
+  for (let i = 0; i < 3; ++i) { b.tick(2000); b.drain(); }
+  assert.equal(button.textContent, '保存中…');
+  const probes = b.messages.filter(m => m.kind === 'status');
+  assert.equal(probes.length, 3);
+  for (const probe of probes) {
+    assert.equal(probe.request_id, first.request_id);
+    assert.deepEqual(Object.keys(probe).sort(), ['doc_id','epoch','kind','nav_nonce','page','request_id','tab_id','v']);
+  }
+  b.tick(2000);
   b.drain();
   assert.match(status(card).textContent, /未收到 ClipEX 的保存确认/);
-  await b.feedback(first, 'saved');
   assert.equal(button.disabled, false);
   click(b, button);
   const second = quicks(b)[1];
+  await b.feedback(first, 'saved');
+  assert.equal(button.textContent, '保存中…');
   await b.feedback(second, 'downloading');
-  assert.equal(b.watchdogs(), 0);
+  assert.equal(b.watchdogs(), 1);
   b.tick(6000);
   b.drain();
-  assert.equal(button.textContent, '下载中…');
+  assert.equal(button.textContent, '保存中…');
   await b.feedback(second, 'failed');
   click(b, button);
   assert.equal(b.watchdogs(), 1);
@@ -167,4 +173,64 @@ test('MyInstants 快存不受 200 候选上限影响，原生确认超时可重�
   assert.equal(b.watchdogs(), 0);
   assert.equal(click(b, button).prevented, undefined);
   assert.equal(quicks(b).length, 3);
+});
+
+test('同 MP3 换壳与双卡同步、恢复可见时仅补领、无 asset_id 不算成功', async () => {
+  const b = await browser(list);
+  const old = listingCard(b.root, 'Chime', '/media/sounds/chime.mp3');
+  b.drain();
+  click(b, saveButton(old.card));
+  const [req] = b.quicks();
+  old.card.remove();
+  const next = listingCard(b.root, 'New title', '/media/sounds/chime.mp3');
+  const copy = listingCard(b.root, 'An alias', '/media/sounds/chime.mp3');
+  b.mutate([{ type: 'childList', target: b.root, addedNodes: [next.card, copy.card] }]);
+  b.drain();
+  assert.equal(saveButton(next.card).textContent, '保存中…');
+  assert.equal(saveButton(copy.card).disabled, true);
+  shadows(next.card)[0].remove();
+  b.mutate([{ type: 'childList', target: next.card, addedNodes: [] }]);
+  b.drain();
+  assert.equal(saveButton(next.card).disabled, true);
+  click(b, saveButton(next.card));
+  await b.feedback(req, 'accepted');
+  b.window.document.visibilityState = 'hidden';
+  dispatch(b, 'visibilitychange', b.root);
+  for (let i = 0; i < 5; ++i) { b.tick(60000); b.drain(); }
+  assert.equal(saveButton(next.card).textContent, '保存中…');
+  assert.equal(b.watchdogs(), 0);
+  assert.equal(b.messages.some(m => m.kind === 'status'), false);
+  b.window.document.visibilityState = 'visible';
+  dispatch(b, 'visibilitychange', b.root);
+  dispatch(b, 'visibilitychange', b.root);
+  assert.equal(b.messages.filter(m => m.kind === 'status' && m.request_id === req.request_id).length, 1);
+  await b.feedback(req, 'saved', '', true, null);
+  assert.equal(saveButton(next.card).textContent, '保存中…');
+  await b.feedback(req, 'saved');
+  for (const c of [next, copy]) {
+    assert.equal(saveButton(c.card).textContent, '✓ 已保存');
+    assert.equal(saveButton(c.card).disabled, true);
+    click(b, saveButton(c.card));
+  }
+  assert.equal(b.quicks().length, 1);
+  await b.ready();
+  b.drain();
+  assert.equal(saveButton(next.card).textContent, '↓ 保存');
+  await b.feedback(req, 'saved');
+  assert.equal(saveButton(next.card).disabled, false);
+});
+
+test('超时后尚未重试可认领迟到终态，不再误报保存失败', async () => {
+  const b = await browser(list);
+  const { card } = listingCard(b.root, 'Late', '/media/sounds/late.mp3');
+  b.drain();
+  const button = saveButton(card);
+  click(b, button);
+  const [req] = b.quicks();
+  for (let i = 0; i < 4; ++i) { b.tick(2000); b.drain(); }
+  assert.equal(button.textContent, '保存失败，重试');
+  await b.feedback(req, 'duplicate');
+  assert.equal(button.textContent, '✓ 已在库中');
+  assert.equal(button.disabled, true);
+  assert.equal(b.quicks().length, 1);
 });

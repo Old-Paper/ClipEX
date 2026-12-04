@@ -11,7 +11,7 @@ import { canQueueDownload, type SnifferDownloadState, type SnifferState } from "
 
 const KINDS = { image: "图片", video: "视频", audio: "音频" } satisfies Record<SnifferKind, string>;
 const FILTERS = ["all", "image", "video", "audio"] as const;
-const STATUS = { queued: "排队中", downloading: "下载中", saved: "已保存", failed: "下载失败" };
+const STATUS = { queued: "排队中", downloading: "下载中", saved: "已保存", duplicate: "已在库中", failed: "下载失败" };
 const BUTTON = "inline-flex items-center justify-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40";
 const FORMATS = new Set("avif bmp gif jpeg jpg png webp m3u8 mp4 m4v mov webm mkv aac flac m4a mp3 ogg opus wav".split(" "));
 

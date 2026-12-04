@@ -51,6 +51,13 @@ const EXPECTED: &[&str] = &[
     "SyncConfigUpdate",
     "SyncConfigView",
     "SyncConflictInfo",
+    "BisyncState",
+    "BisyncReason",
+    "BisyncHealth",
+    "BisyncPreparation",
+    "SyncMediaConflict",
+    "SyncMediaConflictChoice",
+    "SyncMediaConflictResolution",
     "SyncPhase",
     "SyncState",
     "SyncStatus",
@@ -133,6 +140,40 @@ const EXPECTED: &[&str] = &[
     "MediaMetadataUpdate",
     "MediaEnrichmentStatus",
 ];
+
+#[test]
+fn bisync_wire_states_and_choices_are_explicit() {
+    use clipex_lib::models::{
+        BisyncHealth, BisyncPreparation, BisyncReason, BisyncState, SyncMediaConflictChoice,
+        SyncMediaConflictResolution,
+    };
+    use serde_json::{from_value, json, to_value};
+
+    assert_eq!(
+        to_value(BisyncHealth {
+            state: BisyncState::NeedsRecovery,
+            reason: BisyncReason::UnsafeWorkspace,
+            confirmation: None,
+        })
+        .unwrap(),
+        json!({"state": "needs_recovery", "reason": "unsafe_workspace", "confirmation": null}),
+    );
+    assert_eq!(
+        from_value::<BisyncPreparation>(json!("initialize")).unwrap(),
+        BisyncPreparation::Initialize,
+    );
+    assert!(from_value::<BisyncPreparation>(json!(null)).is_err());
+    assert!(from_value::<SyncMediaConflictResolution>(json!({}))
+        .unwrap()
+        .choice
+        .is_none());
+    assert_eq!(
+        from_value::<SyncMediaConflictResolution>(json!({"choice": "keep_both"}))
+            .unwrap()
+            .choice,
+        Some(SyncMediaConflictChoice::KeepBoth),
+    );
+}
 
 #[test]
 fn export_ts_bindings_to_frontend() {

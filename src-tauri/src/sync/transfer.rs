@@ -17,7 +17,6 @@ use super::{
     oauth::{self, OAuthError},
     proxy::{self, ResolvedProxy},
     rclone::{mirror_roots, RcloneStorageProvider},
-    rclone_transfer::ExchangePair,
     remote_guard,
     snapshots::{self, Snapshot},
     ProviderError,
@@ -43,9 +42,18 @@ pub(super) fn provider_error(error: ProviderError) -> IpcError {
             "云端已有同名或重复目录，无法确认镜像归属；请检查备份目录。",
         ),
         ProviderError::Integrity => ("sync_integrity", "同步数据校验失败，未覆盖本地文件。"),
-        ProviderError::BisyncReview => (
-            "bisync_review_required",
-            "双向同步工作状态未就绪，请先审查并初始化或恢复；不会自动重同步。",
+        ProviderError::BisyncReview => ("bisync_review_required", "双向同步工作区无法安全处理。"),
+        ProviderError::BisyncNeedsInit => ("needs_init", "请先确认并初始化双向同步。"),
+        ProviderError::BisyncNeedsRecovery => {
+            ("needs_recovery", "双向同步工作状态需要检查并恢复。")
+        }
+        ProviderError::BisyncConfirmationStale => (
+            "bisync_confirmation_stale",
+            "交换配置或工作状态已变更，请刷新并重新确认。",
+        ),
+        ProviderError::BisyncPreparationBlocked => (
+            "bisync_preparation_collision",
+            "无法安全准备双向同步。请核对两侧同名文件和交换目录后重试。",
         ),
         ProviderError::NotConfigured => ("sync_not_connected", "请先连接 Google 账户。"),
         ProviderError::Configuration => {
@@ -123,21 +131,19 @@ impl SyncEngine {
             .iter()
             .map(|root| PathBuf::from(&root.display_path))
             .collect();
-        let destination = match action {
-            SyncAction::Restore => Some(Path::new(config.restore_dir.as_deref().ok_or_else(
-                || IpcError::new("restore_path_required", "请先选定独立恢复目录。"),
-            )?)),
-            SyncAction::Bisync => Some(Path::new(config.exchange_dir.as_deref().ok_or_else(
-                || IpcError::new("exchange_path_required", "请先选定专用交换目录与 pair ID。"),
-            )?)),
-            SyncAction::Backup => None,
-        };
-        if let Some(destination) = destination {
-            super::rclone_paths::separate_directory(destination, &self.data_dir, &mounted)
-                .map_err(provider_error)?;
-        }
+        let restore = (action == SyncAction::Restore)
+            .then(|| self.restore_destination(config, &mounted))
+            .transpose()?;
+        let pair = (action == SyncAction::Bisync)
+            .then(|| self.exchange_pair(config))
+            .transpose()?;
         let provider = provider()?;
         let provider = provider.borrow();
+        if let Some(pair) = &pair {
+            provider
+                .bisync_workdir(&self.data_dir, library, pair, &mounted)
+                .map_err(provider_error)?;
+        }
         check_cancel(cancel)?;
         let mut bindings = std::collections::BTreeMap::new();
         let has_snapshot = if action == SyncAction::Backup {
@@ -152,13 +158,7 @@ impl SyncEngine {
         if action == SyncAction::Restore {
             self.phase(SyncPhase::RestoreMedia);
             let has_mirror = provider
-                .restore_mirrors(
-                    &self.data_dir,
-                    library,
-                    destination.unwrap(),
-                    &mounted,
-                    cancel,
-                )
+                .restore_mirrors(&self.data_dir, library, restore.unwrap(), &mounted, cancel)
                 .map_err(provider_error)?;
             if !has_snapshot && !has_mirror {
                 return Err(IpcError::new(
@@ -177,16 +177,8 @@ impl SyncEngine {
             }
             SyncAction::Bisync => {
                 self.phase(SyncPhase::BisyncMedia);
-                let id = config
-                    .exchange_pair_id
-                    .clone()
-                    .ok_or_else(|| provider_error(ProviderError::InvalidPath))?;
-                let pair = ExchangePair {
-                    id,
-                    directory: destination.unwrap().to_path_buf(),
-                };
                 provider
-                    .bisync(&self.data_dir, library, &pair, &mounted, cancel)
+                    .bisync(&self.data_dir, library, &pair.unwrap(), &mounted, cancel)
                     .map_err(provider_error)?;
             }
             SyncAction::Restore => unreachable!(),
@@ -202,12 +194,32 @@ impl SyncEngine {
         snapshot.upload(provider, cancel)
     }
 
-    fn provider(
+    fn restore_destination<'a>(
+        &self,
+        config: &'a crate::models::SyncConfig,
+        mounted: &[PathBuf],
+    ) -> Result<&'a Path, IpcError> {
+        let path = Path::new(
+            config
+                .restore_dir
+                .as_deref()
+                .ok_or_else(|| IpcError::new("restore_path_required", "请先选定独立恢复目录。"))?,
+        );
+        super::rclone_paths::separate_directory(path, &self.data_dir, mounted)
+            .map_err(provider_error)?;
+        Ok(path)
+    }
+
+    pub(super) fn provider(
         &self,
         config: &crate::models::SyncConfig,
         proxy: ResolvedProxy,
         cancel: &CancelToken,
     ) -> Result<RcloneStorageProvider, IpcError> {
+        #[cfg(all(windows, feature = "sync-smoke"))]
+        if let Some(provider) = self.fixture_provider() {
+            return provider;
+        }
         self.phase(SyncPhase::Refresh);
         let account = self.account_lock.lock().unwrap();
         let mut data = self.vault.load().map_err(vault_error)?.unwrap_or_default();
