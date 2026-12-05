@@ -3,13 +3,13 @@
 <!-- 输出：试用提示、开发命令和许可入口。 -->
 # ClipEX
 
-**早期测试版（Early Alpha）· `v0.1.0-alpha.4` · Windows 11**
+**正式版 · `v0.2.0` · Windows 11**
 
 桌面端基于 **Rust + Tauri v2**，前端使用 React 和 TypeScript。
 
 ClipEX 是面向剪辑师和个人创作者的免费开源本地素材管理器。把已有素材目录挂载进来，用缩略图、标签、备注、评分、主色或版权信息找素材，再把原文件拖进 Premiere Pro 等剪辑工具。不需要账号或联网即可使用本地功能；建立索引不会复制或移动原文件。
 
-> **请先用素材副本试用。** 这是早期测试版，不建议直接用于唯一一份原件或生产素材库。挂载建立索引与主动整理不同：移动、重命名等操作会改动文件，同步也可能改动本地或远端内容。开启这些功能前，请另做一份独立备份，先在测试目录验证结果。
+> **请先用素材副本验证整理和同步。** 挂载建立索引与主动整理不同：移动、重命名等操作会改动文件，同步也可能改动本地或远端内容。开启这些功能前，请另做一份独立备份，先在测试目录验证结果。
 
 ## 主要功能
 
@@ -48,7 +48,7 @@ Pop-Location
 
 仓库不提交第三方可执行文件。官方 Windows x64 NSIS 安装包内置 Rclone；单文件 `ClipEX.exe` 和开发模式不附带 Rclone，可从 [Rclone 下载页](https://rclone.org/downloads/)获取 Windows 构建，解压后将 `rclone.exe` 放进应用目录下的 `sidecar/`，或将其所在目录加入 `PATH`。
 
-官方 Windows x64 NSIS 安装包在 `sidecar/media-lgpl/` 内置 FFmpeg 与 FFprobe 8.1.4（LGPL），无需配置系统 `PATH`。单文件 `ClipEX.exe` 和开发模式不附带这两个工具；可从 [FFmpeg 下载页](https://ffmpeg.org/download.html#build-windows)获取同一 Windows 构建中的两个程序，在「设置 → 媒体引擎（FFmpeg）」分别指定路径，或将其所在目录加入 `PATH` 后重启终端和 ClipEX。随附构建不包含 `libx264`。许可与对应源码说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
+官方 Windows x64 NSIS 安装包在 `sidecar/media-lgpl/` 内置 FFmpeg 与 FFprobe 8.1.4（LGPL-2.1-or-later），附带完整许可、对应源码与构建配方，无需配置系统 `PATH`。单文件 `ClipEX.exe` 和开发模式不附带这两个工具；可从 [FFmpeg 下载页](https://ffmpeg.org/download.html#build-windows)获取同一 Windows 构建中的两个程序，在「设置 → 媒体引擎（FFmpeg）」分别指定路径，或将其所在目录加入 `PATH` 后重启终端和 ClipEX。随附构建不包含 `libx264`。许可与对应源码说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## 许可
 

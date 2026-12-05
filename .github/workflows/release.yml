@@ -183,6 +183,8 @@ jobs:
   draft:
     name: Create unpublished prerelease draft
     needs: windows-build
+    # Stable tags are published by the maintainer after local upgrade and media gates.
+    if: contains(needs.windows-build.outputs.tag, '-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
