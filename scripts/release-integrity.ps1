@@ -8,13 +8,27 @@ $mediaLock = Get-Content (Join-Path $tauriRoot 'media-sidecar.lock.json') -Raw |
 $rcloneHash = 'ACD80683E23151E93BBE0D6FFA74D26E542EC510332F630BEECB9944F8D1A623'
 $rcloneNoticeHash = '9266EAE9C6A441DE0F6847F19AC8F09B280D55612B079ECA03B3D49B822C1A71'
 
+function Get-Sha256Hex([string]$Path) {
+    # Tauri starts this script through a Windows PowerShell 5.1 grandchild of pwsh, so the
+    # inherited PSModulePath leads with PowerShell 7's module roots. Utility then resolves to the
+    # Core manifest and autoloading fails, which makes Get-FileHash a CommandNotFoundException.
+    # Hashing through Cryptography needs no module, so the gate behaves the same under either shell.
+    $algorithm = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $algorithm.ComputeHash([IO.File]::ReadAllBytes($Path))
+    } finally {
+        $algorithm.Dispose()
+    }
+    ([BitConverter]::ToString($bytes)).Replace('-', '')
+}
+
 function Assert-ReleaseHash([string]$File, [string]$Expected) {
     if ($Expected -notmatch '^[0-9a-f]{64}$') { throw "Invalid SHA-256 pin for $File" }
     $item = Get-Item -LiteralPath $File -Force
     if (($item -isnot [IO.FileInfo]) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Not a regular payload file: $File"
     }
-    $actual = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+    $actual = Get-Sha256Hex $item.FullName
     if ($actual -ne $Expected) { throw "SHA-256 mismatch for $File : $actual (expected $Expected)" }
 }
 
