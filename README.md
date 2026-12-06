@@ -5,13 +5,21 @@
 
 **正式版 · `v0.2.0` · Windows 11**
 
-桌面端基于 **Rust + Tauri v2**，前端使用 React 和 TypeScript。
+ClipEX 是面向剪辑师和个人创作者的免费开源本地素材管理器。  
 
-ClipEX 是面向剪辑师和个人创作者的免费开源本地素材管理器。把已有素材目录挂载进来，用缩略图、标签、备注、评分、主色或版权信息找素材，再把原文件拖进 Premiere Pro 等剪辑工具。不需要账号或联网即可使用本地功能；建立索引不会复制或移动原文件。
+我因为讨厌其他大部分素材管理软件需要登陆或者添加一大堆我根本用不到的功能，所以我使用AI制作了这个软件。  
 
-> **请先用素材副本验证整理和同步。** 挂载建立索引与主动整理不同：移动、重命名等操作会改动文件，同步也可能改动本地或远端内容。开启这些功能前，请另做一份独立备份，先在测试目录验证结果。
+> **请先用素材副本试用。** 挂载建立索引与主动整理不同：移动、重命名等操作会改动文件，同步也可能改动本地或远端内容。开启这些功能前，请另做一份独立备份，先在测试目录验证结果。
 
-## 主要功能
+## 常见的误解：
+
+1、ClipEX**可以识别你本地已经建好的文件夹**并显示里面的分层和对应素材，包括子文件夹也会在软件中分级显示。不会破坏你本地的文件夹！也无需你重新逐个导入一次。
+
+2、导入素材到软件等于导入到对应的文件夹，反之同理。
+
+3、这是一个开源软件，意味着你随时可以审查代码。目前的发布版也是由GITHUB自动构建的。不用害怕，大胆用吧！
+
+## 主要功能：
 
 - **本地索引与预览**：浏览目录和缩略图，筛选素材、记录版权与署名信息。视频和音频的部分预览能力由 FFmpeg/FFprobe 提供，官方 Windows x64 NSIS 安装包已随附这两个工具。
 - **资源守护与托盘**：在剪辑软件运行或资源紧张时为前台应用让出资源。默认关闭主窗口时会销毁窗口并释放关联的 WebView2 控制器，而不是只隐藏窗口；Rust 后台与托盘继续运行。从托盘可以重建窗口，也可以选择「完全退出」停止后台。
@@ -20,7 +28,9 @@ ClipEX 是面向剪辑师和个人创作者的免费开源本地素材管理器�
 
 ## 从源码运行
 
-需要 Windows 11、Rust stable（**1.90 或更新版本**，MSVC 工具链）、Visual Studio C++ Build Tools（含 Windows SDK）、Microsoft Edge WebView2 Runtime，以及支持依赖锁文件的 Node.js LTS（推荐 **24 LTS**，含 npm）。Windows 工具链安装可参考 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/#windows)。
+需要 Windows 11 或者 Windows 10（64 位，1803 及以上版本 / LTSC）、Rust stable（**1.90 或更新版本**，MSVC 工具链）、Visual Studio C++ Build Tools（含 Windows SDK）、Microsoft Edge WebView2 Runtime，以及支持依赖锁文件的 Node.js LTS（推荐 **24 LTS**，含 npm）。
+
+Windows 工具链安装可参考 [Tauri 前置条件](https://v2.tauri.app/start/prerequisites/#windows)。
 
 在仓库根目录打开 PowerShell：
 
@@ -29,9 +39,7 @@ npm ci
 npm run tauri dev
 ```
 
-`tauri dev` 会启动 Vite，并打开桌面窗口。只检查前端类型或构建前端，可分别执行 `npm run typecheck`、`npm run build`。
-
-构建附带 Rclone 与 FFmpeg/FFprobe 的 Windows x64 NSIS 安装包，请按 [Windows 发布构建](docs/WINDOWS_RELEASE.md)复建并暂存固定的 LGPL 媒体侧车，再通过 `./scripts/build-windows-release.ps1` 构建和校验。默认输出至 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`；若设置了 `CARGO_TARGET_DIR`，则到相应目录查找。普通开发与 Rust 检查不需要发布暂存。
+`tauri dev` 会启动 Vite，并打开桌面窗口。只检查前端类型或构建前端，可分别执行 `npm run typecheck`、`npm run build`。在根目录运行 `npm run tauri build` 即可构建 Windows NSIS 安装包，默认输出至 `src-tauri/target/release/bundle/nsis/`；若指定了 Cargo 输出目录，则到相应目录查找。这条命令产出的安装包不含内置媒体引擎与 Rclone，官方发布包按 [Windows 发布构建](docs/WINDOWS_RELEASE.md)复建。
 
 检查和测试 Rust：
 
@@ -42,13 +50,13 @@ cargo test --locked
 Pop-Location
 ```
 
-运行完整的 Windows 集成测试前，请按下节准备外部工具。部分媒体测试生成测试样本时需要带 `libx264` 等编码器的 FFmpeg，请为这些测试使用单独的构建（此依赖不随安装包分发），并把测试工具目录加入当前 PowerShell 的 `PATH`。真实 Rclone 测试请在同一 PowerShell 中设置 `$env:CLIPEX_TEST_RCLONE = (Get-Command rclone.exe -CommandType Application).Source`，再运行测试。不依赖外部工具的编译和本地基本功能可单独检查。
+运行完整的 Windows 集成测试前，请按下节安装外部工具。部分媒体测试需要支持 `libx264` 的 FFmpeg；真实 Rclone 测试请在同一 PowerShell 中设置 `$env:CLIPEX_TEST_RCLONE = (Get-Command rclone.exe -CommandType Application).Source`，再运行测试。不依赖外部工具的编译和本地基本功能可单独检查。
 
 ## 可选外部工具
 
-仓库不提交第三方可执行文件。官方 Windows x64 NSIS 安装包内置 Rclone；单文件 `ClipEX.exe` 和开发模式不附带 Rclone，可从 [Rclone 下载页](https://rclone.org/downloads/)获取 Windows 构建，解压后将 `rclone.exe` 放进应用目录下的 `sidecar/`，或将其所在目录加入 `PATH`。
+官方 Windows x64 NSIS 安装包已内置 **Rclone v1.76.0**（MIT）与 **FFmpeg / FFprobe 8.1.4**（LGPL-2.1-or-later，随包附完整许可、构建配方与对应源码），装完即用，不需要另行配置 `PATH`。
 
-官方 Windows x64 NSIS 安装包在 `sidecar/media-lgpl/` 内置 FFmpeg 与 FFprobe 8.1.4（LGPL-2.1-or-later），附带完整许可、对应源码与构建配方，无需配置系统 `PATH`。单文件 `ClipEX.exe` 和开发模式不附带这两个工具；可从 [FFmpeg 下载页](https://ffmpeg.org/download.html#build-windows)获取同一 Windows 构建中的两个程序，在「设置 → 媒体引擎（FFmpeg）」分别指定路径，或将其所在目录加入 `PATH` 后重启终端和 ClipEX。随附构建不包含 `libx264`。许可与对应源码说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
+单文件 `ClipEX.exe`、开发模式和 `npm run tauri build` 的普通构建不附带这些程序：可从 [FFmpeg 下载页](https://ffmpeg.org/download.html#build-windows)与 [Rclone 下载页](https://rclone.org/downloads/)获取 Windows 构建，解压后把可执行文件放进应用目录下的 `sidecar/`，或将其所在目录加入 `PATH`，再重启终端和 ClipEX；也可在「设置 → 媒体引擎（FFmpeg）」分别指定两个程序。内置构建不含 `libx264`，依赖该编码器的实时转码回退需要自备 FFmpeg。许可与对应源码说明见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## 许可
 
