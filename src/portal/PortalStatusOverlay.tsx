@@ -31,8 +31,14 @@ export function PortalStatusOverlay({ status, diagnostic, guardProcess, retry, o
       </div>
       {status === "error" && diagnostic?.stage === "browser_egress"
         ? <PortalNetworkRestart retry={retry} openNetworkSettings={openNetworkSettings} />
-        : <button type="button" data-portal-retry onClick={retry}
-          className="mt-5 h-8 rounded-ctl bg-sky-500 px-3 text-[12px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97]">立即重试</button>}
+        : <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button type="button" data-portal-retry onClick={retry}
+              className="h-8 rounded-ctl bg-sky-500 px-3 text-[12px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97]">立即重试</button>
+            {status === "error" && (
+              <button type="button" data-portal-open-network-settings onClick={openNetworkSettings}
+                className="h-8 rounded-ctl border border-line-strong bg-white/[0.03] px-3 text-[12px] text-zinc-100 hover:border-line-hover hover:bg-white/[0.06]">打开网络代理设置</button>
+            )}
+          </div>}
     </section>
   );
 }

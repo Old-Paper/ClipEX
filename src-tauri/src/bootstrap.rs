@@ -85,7 +85,7 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         data_dir,
         isolation.is_some() && witness.is_none() && !network_smoke,
         witness.as_ref(),
-        || state.network_proxy_config(),
+        state.proxy_reader(),
     )?;
     let portal_smoke = portal.config.mock.is_some() || portal.config.phase4_fixture.is_some();
     app.manage(portal);

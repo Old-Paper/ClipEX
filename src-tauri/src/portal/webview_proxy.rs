@@ -15,6 +15,7 @@ const OVERRIDES: &[&str] = &[
     "WEBVIEW2_USE_EDGE_VIEW",
 ];
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Switches(Vec<String>);
 
 impl Switches {
@@ -36,6 +37,7 @@ impl Switches {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Route {
     PinnedDirect,
     Explicit(Switches),
@@ -53,7 +55,30 @@ pub(super) fn select(config: &PortalConfig) -> Result<Route, PortalDiagnostic> {
             config.mock.as_ref().and_then(url::Url::port), config.smoke_proxy_port,
         )));
     }
-    configured_route(config.proxy.as_ref())
+    let resolved = config.resolve_proxy();
+    configured_route(resolved.as_ref())
+}
+
+pub(super) fn loopback_proxy_port(config: &PortalConfig) -> Option<u16> {
+    if config.isolated {
+        return config.smoke_proxy_port;
+    }
+    let resolved = config.resolve_proxy().ok()?;
+    let url = url::Url::parse(resolved.https()?).ok()?;
+    let is_loopback = match url.host()? {
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+        url::Host::Domain(name) => name.eq_ignore_ascii_case("localhost"),
+    };
+    if !is_loopback {
+        return None;
+    }
+    url.port().or(match url.scheme() {
+        "http" => Some(80),
+        "https" => Some(443),
+        "socks5" | "socks5h" => Some(1080),
+        _ => None,
+    })
 }
 
 fn configured_route(proxy: Result<&ResolvedProxy, &ProxyError>) -> Result<Route, PortalDiagnostic> {

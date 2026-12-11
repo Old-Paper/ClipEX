@@ -136,7 +136,8 @@ fn admit(
         }
         match quick_policy::site(&page) {
             Some(quick_policy::QuickSite::MyInstants) => {
-                transport::verified_proxy(portal.config.proxy.as_ref().map_err(|_| {
+                let resolved = portal.config.resolve_proxy();
+                transport::verified_proxy(resolved.as_ref().map_err(|_| {
                     IpcError::new(
                         "sniffer_proxy",
                         "MyInstants 网络代理无效，请检查素材网代理设置。",

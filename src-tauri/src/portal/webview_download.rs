@@ -7,7 +7,7 @@ mod admission;
 mod capture;
 #[path = "webview_metadata.rs"]
 mod webpage;
-use admission::{accept, warn_size};
+use admission::{accept, warn_media_size, warn_size};
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -106,17 +106,53 @@ impl Downloads {
         };
         let mut bytes = 0;
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
-        if unsafe {
+        let query_err = unsafe {
             op.BytesReceived(&mut bytes)
                 .and_then(|_| op.State(&mut state))
         }
-        .is_err()
-            || bytes > limit
-            || state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
-        {
+        .is_err();
+        if query_err || bytes > limit || state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+            let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+            if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                let _ = unsafe { op.InterruptReason(&mut reason) };
+            }
             self.abort(app, id);
-            if cert && !automatic && bytes > limit {
-                warn_size(app);
+            if !automatic {
+                if bytes > limit {
+                    if cert {
+                        warn_size(app);
+                    } else {
+                        warn_media_size(app);
+                    }
+                } else if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
+                    && reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED
+                {
+                    let msg = if matches!(
+                        reason,
+                        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN
+                            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED
+                    ) {
+                        "素材下载被站点拒绝，请先完成页面验证或登录站点后重试。"
+                    } else if matches!(
+                        reason,
+                        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED
+                            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT
+                            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED
+                            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN
+                            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED
+                    ) {
+                        "素材下载中途连接中断或代理超时，请重试。"
+                    } else {
+                        "素材下载意外中断，请重试。"
+                    };
+                    portal::notify(
+                        app,
+                        crate::models::PortalChange {
+                            notice: Some(msg.into()),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         } else if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
             if let Some(t) = self.0.borrow_mut().get_mut(&id) {

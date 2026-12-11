@@ -135,13 +135,36 @@ pub(super) fn download(config: &PortalConfig, source: &Url, raw: &str) -> bool {
     page(config, raw).is_some()
 }
 
+const MAX_DATA_URL_BYTES: usize = 2 * 1024 * 1024;
+
+fn local_about(raw: &str) -> bool {
+    let rest = raw
+        .strip_prefix("about:blank")
+        .or_else(|| raw.strip_prefix("about:srcdoc"));
+    rest.is_some_and(|tail| {
+        (tail.is_empty() || tail.starts_with(['?', '#']))
+            && tail.len() <= MAX_URL_BYTES
+            && !tail.chars().any(char::is_control)
+    })
+}
+
+fn safe_data_resource(raw: &str) -> bool {
+    raw.starts_with("data:")
+        && raw.len() <= MAX_DATA_URL_BYTES
+        && raw.contains(',')
+        && !raw.chars().any(|c| c.is_control() && c != '\t')
+}
+
+pub(super) fn subframe(config: &PortalConfig, raw: &str) -> bool {
+    local_about(raw)
+        || (raw.starts_with("blob:") && blob_page(config, raw).is_some())
+        || page(config, raw).is_some()
+}
+
 pub(super) fn resource(config: &PortalConfig, raw: &str) -> bool {
     // These local resources have no network origin. Never allow them as pages or downloads.
-    if matches!(raw, "about:blank" | "about:srcdoc") {
+    if local_about(raw) || safe_data_resource(raw) {
         return true;
-    }
-    if raw.starts_with("data:") {
-        return valid_text(raw) && Url::parse(raw).is_ok_and(|url| url.path().contains(','));
     }
     if raw.starts_with("blob:") {
         return blob_page(config, raw).is_some();
@@ -157,4 +180,7 @@ mod tests;
 #[path = "browser_egress.rs"]
 mod browser_egress;
 #[cfg(windows)]
-pub(super) use browser_egress::{browser_arguments, release_browser_route, verify_browser_route};
+pub(super) use browser_egress::{
+    clear_navigation_note, diagnose_navigation, prepare_browser_route, process_alive,
+    release_browser_route, route_changed, verify_browser_route, wait_process_exit,
+};

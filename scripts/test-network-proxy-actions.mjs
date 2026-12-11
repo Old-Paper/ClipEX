@@ -173,6 +173,10 @@ test("only a browser_egress error shows the in-place network restart action", ()
   for (const [status, stage] of [["error", "navigation"], ["guard_paused"], ["booting"], ["ready"], ["sleeping"]]) {
     assert.equal(find(render(status, stage), (node) => node.type === PortalNetworkRestart), undefined);
   }
+  const navOverlay = render("error", "navigation");
+  const navSettings = byAttr(navOverlay, "data-portal-open-network-settings");
+  assert.equal(navSettings.props.onClick, openNetworkSettings);
+  assert.equal(byAttr(render("guard_paused"), "data-portal-open-network-settings"), undefined);
 });
 
 test("the browser error card triggers the shared restart action without opening settings", async () => {

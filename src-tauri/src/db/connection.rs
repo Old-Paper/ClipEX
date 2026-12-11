@@ -8,6 +8,8 @@ use rusqlite::{Connection, OpenFlags};
 use super::DbError;
 
 pub const BUSY_TIMEOUT_MS: u32 = 3000;
+/// 每条连接的 SQLite 页缓存上限（负数表示 KiB，-16000 ≈ 16 MiB）。
+pub const CACHE_SIZE_KIB: i64 = -16_000;
 
 /// 打开唯一写连接：foreign_keys=ON → busy_timeout=3000 → journal_mode=WAL（核对 wal）→ synchronous=NORMAL。
 /// busy_timeout 先于 journal_mode 设置，使切换 WAL 时遇锁也会等待。
@@ -99,6 +101,12 @@ fn apply_common(conn: &Connection) -> Result<(), DbError> {
         &BUSY_TIMEOUT_MS.to_string(),
         &bt.to_string(),
     )?;
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
+    let ts: i64 = conn.pragma_query_value(None, "temp_store", |r| r.get(0))?;
+    expect_eq("temp_store", "2", &ts.to_string())?;
+    conn.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
+    let cs: i64 = conn.pragma_query_value(None, "cache_size", |r| r.get(0))?;
+    expect_eq("cache_size", &CACHE_SIZE_KIB.to_string(), &cs.to_string())?;
     Ok(())
 }
 

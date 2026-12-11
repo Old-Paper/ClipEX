@@ -1,6 +1,6 @@
-// 职责：绑定素材网独立 Profile、启动时代理快照及隔离验收入口。
-// 输入：应用数据目录、全局代理设置、隔离模式及测试环境变量。
-// 输出：原生视图配置；普通启动不会接受测试 URL。
+// 职责：绑定素材网独立 Profile、按会话动态解析代理及隔离验收入口。
+// 输入：应用数据目录、全局代理读取闭包、隔离模式及测试环境变量。
+// 输出：原生视图配置；普通启动不会接受测试 URL，新会话可读取最新代理。
 use std::{path::PathBuf, sync::Arc};
 
 use url::{Origin, Url};
@@ -9,13 +9,16 @@ use crate::models::NetworkProxyConfig;
 #[cfg(windows)]
 use crate::network_proxy::{resolve, ProxyError, ResolvedProxy};
 
+#[cfg(windows)]
+pub(super) type ProxySource = Arc<dyn Fn() -> NetworkProxyConfig + Send + Sync>;
+
 pub(crate) struct PortalConfig {
     pub profile: PathBuf,
     pub isolated: bool,
     pub mock: Option<Url>,
     pub phase4_fixture: Option<Arc<super::phase4_fixture::Phase4Fixture>>,
     #[cfg(windows)]
-    pub(super) proxy: Result<ResolvedProxy, ProxyError>,
+    pub(super) proxy: ProxySource,
     #[cfg(windows)]
     pub(super) smoke_proxy_port: Option<u16>,
     pub smoke_cdp_port: Option<u16>,
@@ -26,7 +29,7 @@ impl PortalConfig {
     pub fn new(
         data_dir: PathBuf,
         isolated: bool,
-        proxy: impl FnOnce() -> NetworkProxyConfig,
+        proxy: impl Fn() -> NetworkProxyConfig + Send + Sync + 'static,
     ) -> std::io::Result<Arc<Self>> {
         #[cfg(not(windows))]
         let _ = proxy;
@@ -78,7 +81,7 @@ impl PortalConfig {
             mock,
             phase4_fixture,
             #[cfg(windows)]
-            proxy: snapshot_proxy(isolated, proxy),
+            proxy: Arc::new(proxy),
             #[cfg(windows)]
             smoke_proxy_port,
             smoke_cdp_port,
@@ -89,12 +92,17 @@ impl PortalConfig {
     pub fn mock_origin(&self) -> Option<Origin> {
         self.mock.as_ref().map(Url::origin)
     }
+
+    #[cfg(windows)]
+    pub(super) fn resolve_proxy(&self) -> Result<ResolvedProxy, ProxyError> {
+        resolve_current_proxy(self.isolated, &*self.proxy)
+    }
 }
 
 #[cfg(windows)]
-fn snapshot_proxy(
+fn resolve_current_proxy(
     isolated: bool,
-    proxy: impl FnOnce() -> NetworkProxyConfig,
+    proxy: &dyn Fn() -> NetworkProxyConfig,
 ) -> Result<ResolvedProxy, ProxyError> {
     if isolated {
         // The isolated browser uses only its test route; never inspect global settings.
@@ -118,7 +126,7 @@ mod tests {
 
     #[test]
     fn isolated_portal_does_not_read_global_proxy_settings() {
-        let direct = snapshot_proxy(true, || panic!("resolved real settings")).unwrap();
+        let direct = resolve_current_proxy(true, &|| panic!("resolved real settings")).unwrap();
         assert_eq!((direct.http(), direct.https()), (None, None));
     }
 

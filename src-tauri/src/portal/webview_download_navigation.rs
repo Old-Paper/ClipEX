@@ -12,14 +12,15 @@ use crate::portal::{
 };
 
 // NavigationCompleted can arrive before DownloadStarting for an attachment response.
-const DOWNLOAD_HANDOFF: Duration = Duration::from_secs(1);
+const DOWNLOAD_HANDOFF: Duration = Duration::from_secs(2);
+const MAX_REDIRECT_HOPS: usize = 16;
 
 #[derive(Clone, Default)]
 pub(super) struct DownloadNavigation(Rc<RefCell<Option<PendingNavigation>>>);
 
 struct PendingNavigation {
     id: u64,
-    url: url::Url,
+    urls: Vec<url::Url>,
     accepted: bool,
 }
 
@@ -30,14 +31,40 @@ enum Handoff {
     Unrelated,
 }
 
+fn pixabay_cdn_redirect(urls: &[url::Url], target: &url::Url) -> bool {
+    let Some(first) = urls.first() else {
+        return false;
+    };
+    let from_pixabay_download = matches!(first.host_str(), Some("pixabay.com" | "www.pixabay.com"))
+        && (first.path().to_ascii_lowercase().contains("download")
+            || first
+                .query_pairs()
+                .any(|(k, _)| k.eq_ignore_ascii_case("attachment")));
+    let to_pixabay_host = target.scheme() == "https"
+        && target.host_str().is_some_and(|host| {
+            host == "pixabay.com"
+                || host
+                    .strip_suffix(".pixabay.com")
+                    .is_some_and(|sub| !sub.is_empty())
+        });
+    from_pixabay_download && to_pixabay_host
+}
+
 impl DownloadNavigation {
     pub(super) fn started(&self, id: u64, mut url: url::Url) {
         url.set_fragment(None);
-        self.0.replace(Some(PendingNavigation {
+        let mut state = self.0.borrow_mut();
+        if let Some(current) = state.as_mut().filter(|p| p.id == id) {
+            if !current.urls.contains(&url) && current.urls.len() < MAX_REDIRECT_HOPS {
+                current.urls.push(url);
+            }
+            return;
+        }
+        *state = Some(PendingNavigation {
             id,
-            url,
+            urls: vec![url],
             accepted: false,
-        }));
+        });
     }
 
     pub(super) fn is_handoff(&self, source: &url::Url, uri: &str) -> bool {
@@ -47,7 +74,10 @@ impl DownloadNavigation {
         let mut source = source.clone();
         target.set_fragment(None);
         source.set_fragment(None);
-        source == target && self.0.borrow().as_ref().is_some_and(|p| p.url == target)
+        self.0.borrow().as_ref().is_some_and(|p| {
+            p.urls.contains(&source)
+                && (p.urls.contains(&target) || pixabay_cdn_redirect(&p.urls, &target))
+        })
     }
 
     pub(super) fn accepted(&self, uri: &str) {
@@ -55,7 +85,9 @@ impl DownloadNavigation {
             return;
         };
         url.set_fragment(None);
-        if let Some(current) = self.0.borrow_mut().as_mut().filter(|p| p.url == url) {
+        if let Some(current) = self.0.borrow_mut().as_mut().filter(|p| {
+            p.urls.contains(&url) || pixabay_cdn_redirect(&p.urls, &url)
+        }) {
             current.accepted = true;
         }
     }
@@ -84,11 +116,19 @@ impl DownloadNavigation {
         id: u64,
         status: COREWEBVIEW2_WEB_ERROR_STATUS,
     ) -> bool {
-        if !matches!(
-            status,
-            COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
-                | COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
-        ) {
+        let already_accepted = self
+            .0
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| current.id == id && current.accepted);
+        if !already_accepted
+            && !matches!(
+                status,
+                COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED
+            )
+        {
             return false;
         }
         match self.on_interrupt(id) {
@@ -161,5 +201,24 @@ mod tests {
         tracker.accepted(uri);
         assert!(!tracker.finish(4));
         assert!(tracker.finish(5));
+    }
+
+    #[test]
+    fn multi_hop_redirected_download_preserves_intermediate_handoff_urls() {
+        let tracker = DownloadNavigation::default();
+        let hop1 = "https://pixabay.com/videos/download/video-12345_large.mp4?attachment";
+        let hop2 = "https://cdn.pixabay.com/download/video/2025/01/clip-12345.mp4?filename=clip.mp4";
+        tracker.started(7, url::Url::parse(hop1).unwrap());
+        tracker.started(7, url::Url::parse(hop2).unwrap());
+        assert!(tracker.is_handoff(&url::Url::parse(hop1).unwrap(), hop2));
+        assert!(tracker.is_handoff(&url::Url::parse(hop2).unwrap(), hop2));
+        tracker.accepted(hop2);
+        assert_eq!(tracker.on_interrupt(7), Handoff::Download);
+
+        // Even if an internal Pixabay download redirect did not emit a second started() hop:
+        tracker.started(8, url::Url::parse(hop1).unwrap());
+        assert!(tracker.is_handoff(&url::Url::parse(hop1).unwrap(), hop2));
+        tracker.accepted(hop2);
+        assert!(tracker.finish(8));
     }
 }

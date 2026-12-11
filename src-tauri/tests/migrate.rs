@@ -206,8 +206,24 @@ fn connection_pragmas_are_applied_and_reader_is_query_only() {
     let fk: i64 = w
         .pragma_query_value(None, "foreign_keys", |r| r.get(0))
         .unwrap();
-    assert_eq!((mode.as_str(), sync, bt, fk), ("wal", 1, 3000, 1));
+    let ts: i64 = w
+        .pragma_query_value(None, "temp_store", |r| r.get(0))
+        .unwrap();
+    let cs: i64 = w
+        .pragma_query_value(None, "cache_size", |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        (mode.as_str(), sync, bt, fk, ts, cs),
+        ("wal", 1, 3000, 1, 2, -16_000)
+    );
     let r = open_reader(&path).unwrap();
+    let r_ts: i64 = r
+        .pragma_query_value(None, "temp_store", |r| r.get(0))
+        .unwrap();
+    let r_cs: i64 = r
+        .pragma_query_value(None, "cache_size", |r| r.get(0))
+        .unwrap();
+    assert_eq!((r_ts, r_cs), (2, -16_000));
     assert!(r
         .execute("INSERT INTO roots VALUES ('r','k','d')", [])
         .is_err());
@@ -241,4 +257,25 @@ fn app_db_open_reports_health() {
     assert_eq!(h.journal_mode, "wal");
     assert!(h.foreign_keys);
     assert_eq!(db.migration().applied, vec![1, 2, 3, 4, 5, 6, 7]);
+}
+
+#[test]
+fn app_db_read_pool_handles_concurrent_readers() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = std::sync::Arc::new(AppDb::open(&dir.path().join("pool.db")).unwrap());
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let db = std::sync::Arc::clone(&db);
+            std::thread::spawn(move || {
+                for _ in 0..8 {
+                    let health = db.health().unwrap();
+                    assert_eq!(health.journal_mode, "wal");
+                    assert!(health.foreign_keys);
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
 }

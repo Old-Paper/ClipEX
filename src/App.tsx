@@ -19,7 +19,7 @@ import { useCoverDrop } from "./hooks/useCoverDrop";
 import { useSubfolderCovers } from "./hooks/useSubfolderCovers";
 import { useSubfolderPreference } from "./hooks/useSubfolderPreference";
 import { SUBFOLDERS_EXPANDED_KEY } from "./lib/subfolderPreferences";
-import { TrashView } from "./components/TrashView";
+import { LazyOnboardingDialog, LazyPortalWorkspacePane, LazyQuickLook, LazyTrashView } from "./components/AppLazy";
 import { TrashConfirm } from "./components/TrashConfirm";
 import { WorkspaceTabBar } from "./components/WorkspaceTabBar";
 import { AssetRenameContext, useAssetRename } from "./hooks/useAssetRename";
@@ -39,13 +39,10 @@ import { INBOX_PATH, useInboxCounts, useInboxOrganizer } from "./hooks/useInboxO
 import { useLibrary } from "./hooks/useLibrary";
 import { baseName, isTypingTarget } from "./lib/media";
 import { McpUndoBar } from "./mcp/McpUndoBar";
-import { PortalWorkspacePane } from "./portal/PortalWorkspacePane";
 import { usePortalWorkspace } from "./portal/usePortalWorkspace";
 import { cancelHover, openQuickLook, stopAllPreview } from "./preview/engine";
 import { useSelectedPreview } from "./hooks/useSelectedPreview";
 import { MediaStage } from "./preview/MediaStage";
-import { QuickLook } from "./preview/QuickLook";
-import { OnboardingDialog } from "./onboarding/OnboardingDialog";
 import { useOnboarding } from "./onboarding/useOnboarding";
 
 
@@ -209,7 +206,7 @@ export default function App() {
       }}
     >
       <WorkspaceTabBar {...lib} opened={opened} onEnter={openPortal} onLeave={leave} />
-      {opened && <PortalWorkspacePane workspace={portal} lib={lib}
+      {opened && <LazyPortalWorkspacePane workspace={portal} lib={lib}
         openNetworkSettings={() => { leave(); setSettingsTab("network"); }} />}
       <div className={opened ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <GuardedToolbar
@@ -237,7 +234,7 @@ export default function App() {
           {...mainDrop} data-inbox-main-drop-target={mainDrop ? "" : undefined}
           data-import-workspace={trashOpen ? undefined : ""}>
           {trashOpen ? (
-            <TrashView load={listTrash} onRestore={actions.restore} onPurge={actions.purge} onClear={actions.clear} />
+            <LazyTrashView load={listTrash} onRestore={actions.restore} onPurge={actions.purge} onClear={actions.clear} />
           ) : (
             <>
               <FilterBar lib={lib} aiSearch={aiSearch} />
@@ -274,7 +271,7 @@ export default function App() {
         )}
       </div>
       <MediaStage />
-      <QuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} />
+      <LazyQuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} />
       <TrashConfirm />
       {menu && <CardMenu target={menu} ids={idList} lib={lib} onClose={closeMenu} onQuickLook={selectedPreview}
         copyrightIds={copyrightIds} onSetCopyright={onSetCopyright} savingCopyright={savingCopyright}
@@ -290,7 +287,7 @@ export default function App() {
       <NoticeBar inline={opened} />
       {!opened && drop.hint && <ExternalDropNotice hint={drop.hint} />}
     </div>
-    {onboarding.open && <OnboardingDialog settings={onboarding.settings} readError={onboarding.readError}
+    {onboarding.open && <LazyOnboardingDialog settings={onboarding.settings} readError={onboarding.readError}
       onReload={onboarding.reload} mount={lib.mountForOnboarding} onDismiss={onboarding.dismiss}
       onSync={() => { onboarding.dismiss(); setSettingsTab("sync"); }} />}
     </AssetRenameContext.Provider>

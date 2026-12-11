@@ -18,6 +18,7 @@ pub(super) struct Attempt {
     pub(super) media: Arc<PixabayDownload>,
     pub(super) deadline: Instant,
     pub(super) intent: Option<Intent>,
+    pub(super) clicked_at: Option<Instant>,
 }
 
 #[derive(Clone)]

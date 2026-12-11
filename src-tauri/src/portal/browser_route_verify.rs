@@ -7,18 +7,76 @@ use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use windows_sys::Win32::System::Registry::*;
 use crate::{models::PortalDiagnostic, portal::diagnostics::issue};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::portal) struct BrowserPid {
+    pub pid: u32,
+    pub started: u64,
+}
+
 fn blocked() -> PortalDiagnostic {
     issue("browser_egress", "browser_route_unverified", "无法确认 WebView2 实际使用受限出口。请检查浏览器路由和托管策略。")
 }
 
-pub(super) fn browser_command(view: &ICoreWebView2) -> Result<Vec<OsString>, PortalDiagnostic> {
-    let mut pid = 0;
-    unsafe { view.BrowserProcessId(&mut pid) }.map_err(|_| blocked())?;
-    let pid = Pid::from_u32(pid);
+pub(super) fn browser_command(view: &ICoreWebView2) -> Result<(Option<BrowserPid>, Vec<OsString>), PortalDiagnostic> {
+    let mut raw_pid = 0;
+    unsafe { view.BrowserProcessId(&mut raw_pid) }.map_err(|_| blocked())?;
+    let identity = process_start_time(raw_pid).map(|started| BrowserPid { pid: raw_pid, started });
+    let pid = Pid::from_u32(raw_pid);
     let mut system = System::new();
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true,
         ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always));
-    system.process(pid).map(|p| p.cmd().to_vec()).filter(|a| !a.is_empty()).ok_or_else(blocked)
+    let cmd = system.process(pid).map(|p| p.cmd().to_vec()).filter(|a| !a.is_empty()).ok_or_else(blocked)?;
+    Ok((identity, cmd))
+}
+
+pub(in crate::portal) fn process_alive(target: BrowserPid) -> bool {
+    wait_process(target, 0) == Some(false)
+}
+
+pub(in crate::portal) fn wait_process_exit(target: BrowserPid, limit: std::time::Duration) {
+    let ms = limit.as_millis().min(u32::MAX as u128) as u32;
+    let _ = wait_process(target, ms);
+}
+
+fn process_start_time(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, FILETIME},
+        System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    if pid == 0 { return None; }
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() { return None; }
+    let mut created = FILETIME::default();
+    let mut unused = FILETIME::default();
+    let ok = unsafe { GetProcessTimes(handle, &mut created, &mut unused, &mut unused, &mut unused) };
+    unsafe { CloseHandle(handle) };
+    (ok != 0).then_some(((created.dwHighDateTime as u64) << 32) | (created.dwLowDateTime as u64))
+}
+
+fn wait_process(target: BrowserPid, timeout_ms: u32) -> Option<bool> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, FILETIME, WAIT_OBJECT_0},
+        System::Threading::{
+            GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE,
+        },
+    };
+    if target.pid == 0 { return None; }
+    let handle = unsafe {
+        OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, target.pid)
+    };
+    if handle.is_null() { return None; }
+    let mut created = FILETIME::default();
+    let mut unused = FILETIME::default();
+    let same = unsafe { GetProcessTimes(handle, &mut created, &mut unused, &mut unused, &mut unused) } != 0
+        && (((created.dwHighDateTime as u64) << 32) | (created.dwLowDateTime as u64)) == target.started;
+    let exited = if same {
+        Some(unsafe { WaitForSingleObject(handle, timeout_ms) } == WAIT_OBJECT_0)
+    } else {
+        Some(true)
+    };
+    unsafe { CloseHandle(handle) };
+    exited
 }
 
 pub(super) fn switches(args: &[OsString], expected: &[&str]) -> Result<(), PortalDiagnostic> {

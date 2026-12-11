@@ -90,6 +90,8 @@ pub(in crate::portal) fn commit(
                 .expect("document sequence exhausted");
         }
         slot.committed = Some(url.clone());
+        slot.opener = None;
+        s.openers.remove(&ctx.tab_id);
         let native = slot.native.clone();
         let active = s.tabs.active.as_deref() == Some(&ctx.tab_id);
         let tab = s.tabs.tab_mut(&ctx.tab_id)?;
@@ -129,9 +131,65 @@ pub(in crate::portal) fn commit(
     }
 }
 
+pub(in crate::portal) fn has_committed(ctx: &Context) -> bool {
+    current(ctx)
+        && STORE.with_borrow(|s| {
+            s.slots
+                .get(&ctx.tab_id)
+                .is_some_and(|slot| slot.committed.is_some())
+        })
+}
+
+pub(in crate::portal) fn cancel_pending_navigation(
+    ctx: &Context,
+    id: u64,
+    notice: Option<String>,
+) {
+    let app = ctx.app.clone();
+    let tab_id = ctx.tab_id.clone();
+    let restored = current(ctx)
+        && STORE.with_borrow_mut(|s| {
+            let Some(slot) = s.slots.get_mut(&tab_id) else {
+                return false;
+            };
+            if slot.committed.is_none() {
+                return false;
+            }
+            if slot.pending == Some(id) {
+                slot.pending = None;
+            }
+            let active = s.tabs.active.as_deref() == Some(tab_id.as_str());
+            if let Some(tab) = s.tabs.tab_mut(&tab_id) {
+                tab.status = if active {
+                    Status::Ready
+                } else {
+                    Status::Sleeping
+                };
+            }
+            true
+        });
+    if restored {
+        let _ = show_active(&app, &tab_id);
+        if notice.is_some() {
+            crate::portal::notify(
+                &app,
+                crate::models::PortalChange {
+                    notice,
+                    ..Default::default()
+                },
+            );
+        }
+        changed(&app);
+    }
+}
+
 pub(in crate::portal) fn navigation_completed(ctx: &Context, id: u64) {
     if !current(ctx) {
         return;
+    }
+    enum Outcome {
+        Committed(Rc<Native>),
+        PopupFallback(Rc<Native>, String),
     }
     let completed = STORE.with_borrow_mut(|s| {
         let slot = s
@@ -139,23 +197,37 @@ pub(in crate::portal) fn navigation_completed(ctx: &Context, id: u64) {
             .get_mut(&ctx.tab_id)
             .filter(|a| a.pending == Some(id))?;
         slot.pending = None;
-        let committed = slot.committed.clone()?;
         let native = slot.native.clone()?;
-        let active = s.tabs.active.as_deref() == Some(&ctx.tab_id);
-        let tab = s.tabs.tab_mut(&ctx.tab_id)?;
-        tab.url = Some(committed);
-        tab.status = if active {
-            Status::Ready
+        if let Some(committed) = slot.committed.clone() {
+            let active = s.tabs.active.as_deref() == Some(&ctx.tab_id);
+            let tab = s.tabs.tab_mut(&ctx.tab_id)?;
+            tab.url = Some(committed);
+            tab.status = if active {
+                Status::Ready
+            } else {
+                Status::Sleeping
+            };
+            Some(Outcome::Committed(native))
         } else {
-            Status::Sleeping
-        };
-        Some(native)
+            let opener = slot.opener.clone()?;
+            if let Some(tab) = s.tabs.tab_mut(&ctx.tab_id) {
+                tab.url = Some(opener.clone());
+            }
+            Some(Outcome::PopupFallback(native, opener))
+        }
     });
-    if let Some(view) = completed {
-        view.revoke_input();
-        sniffer::native::committed(ctx);
-        let _ = show_active(&ctx.app, &ctx.tab_id);
-        changed(&ctx.app);
+    match completed {
+        Some(Outcome::Committed(view)) => {
+            view.revoke_input();
+            sniffer::native::committed(ctx);
+            let _ = show_active(&ctx.app, &ctx.tab_id);
+            changed(&ctx.app);
+        }
+        Some(Outcome::PopupFallback(view, opener)) => {
+            navigate_to(&ctx.app, &ctx.tab_id, &view, &opener);
+            changed(&ctx.app);
+        }
+        None => {}
     }
 }
 

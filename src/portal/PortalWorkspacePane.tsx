@@ -25,7 +25,10 @@ export function PortalWorkspacePane({ workspace, lib, openNetworkSettings }: {
   const drawer = workspace.drawerOpen ? "archive" : snifferOpen ? "sniffer" : null;
   const viewport = useNativeViewport(workspace, drawer, settingsRequested !== null);
   useLayoutEffect(() => {
-    if (settingsRequested === "network" && viewport.settingsReady) openNetworkSettings();
+    if (settingsRequested === "network" && viewport.settingsReady) {
+      setSettingsRequested(null);
+      openNetworkSettings();
+    }
   }, [settingsRequested, viewport.settingsReady, openNetworkSettings]);
   const active = workspace.activeTab;
   const webId = active?.kind === "web" ? active.tab_id : null;

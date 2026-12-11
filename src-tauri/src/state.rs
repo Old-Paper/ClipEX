@@ -109,8 +109,11 @@ impl AppState {
         })
     }
 
-    pub(crate) fn network_proxy_config(&self) -> crate::models::NetworkProxyConfig {
-        crate::network_proxy::effective(&self.settings.read().unwrap())
+    pub(crate) fn proxy_reader(
+        &self,
+    ) -> impl Fn() -> crate::models::NetworkProxyConfig + Send + Sync + 'static {
+        let settings = Arc::clone(&self.settings);
+        move || crate::network_proxy::effective(&settings.read().unwrap())
     }
 
     pub fn update_settings(&self, requested: AppSettings) -> Result<AppSettings, IpcError> {

@@ -48,28 +48,34 @@ pub(super) fn source_changed(generation: u64, raw: &str, new_document: bool) {
     }
 }
 
-pub(super) fn navigation_start(generation: u64, target: &Url) {
-    let token = tab_state::get(generation, |state| {
+pub(super) fn cancel_unexpected_auto_navigation(generation: u64, target: &Url) -> bool {
+    let outcome = tab_state::get(generation, |state| {
         let attempt = state
             .pending
             .as_ref()
             .filter(|a| a.generation == generation)?;
-        let expected = match &attempt.intent {
-            Some(Intent::Link(..) | Intent::Done) => false, // A fetch never starts top-level navigation.
-            Some(Intent::Button(dialog)) => pixabay_auto::cert_url(
-                &attempt.source,
-                target.as_str(),
-                attempt.media.source_id(),
-                *dialog,
-            )
-            .is_some(),
-            None => false,
+        let (expected, auto_window) = match &attempt.intent {
+            Some(Intent::Link(..) | Intent::Done) | None => (false, false),
+            Some(Intent::Button(dialog)) => (
+                pixabay_auto::cert_url(
+                    &attempt.source,
+                    target.as_str(),
+                    attempt.media.source_id(),
+                    *dialog,
+                )
+                .is_some(),
+                attempt
+                    .clicked_at
+                    .is_some_and(|t| t.elapsed() < Duration::from_millis(1500)),
+            ),
         };
-        (!expected).then_some(attempt.token)
+        (!expected).then_some((attempt.token, auto_window))
     });
-    if let Some(token) = token {
+    if let Some((token, cancel)) = outcome {
         clear(token);
+        return cancel;
     }
+    false
 }
 
 pub(super) fn suppress_popup(generation: u64) -> bool {
@@ -116,6 +122,7 @@ pub(super) fn begin(ctx: &Context, view: &ICoreWebView2, source: Url, media: Arc
         media,
         deadline: Instant::now() + WINDOW,
         intent: None,
+        clicked_at: None,
     };
     tag_tasks::remember(ctx, view, &attempt);
     tab_state::edit(ctx.generation, |state| {
@@ -184,6 +191,9 @@ fn click(view: &ICoreWebView2, a: &Attempt, intent: Intent) {
         state.pending.as_mut().is_some_and(|attempt| {
             if attempt.token != a.token || attempt.intent.is_some() {
                 return false;
+            }
+            if matches!(intent, Intent::Button(_)) {
+                attempt.clicked_at = Some(Instant::now());
             }
             attempt.intent = Some(intent.clone());
             true

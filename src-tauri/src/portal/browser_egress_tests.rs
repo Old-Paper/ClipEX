@@ -31,7 +31,7 @@ fn startup_routes_respect_explicit_choice_and_public_host_policy() {
         webview_proxy::{select, Route},
     };
     for mode in [ProxyMode::Direct, ProxyMode::Manual] {
-        let cfg = PortalConfig::new(Default::default(), false, || NetworkProxyConfig {
+        let cfg = PortalConfig::new(Default::default(), false, move || NetworkProxyConfig {
             mode,
             manual_url: Some("http://127.0.0.1:18765".into()),
             ..Default::default()
@@ -107,4 +107,48 @@ fn proxy_switches_must_be_unique_and_complete() {
         altered.push(extra.into());
         assert!(verify::switches(&altered, &expected).is_err());
     }
+}
+
+#[test]
+fn happy_eyeballs_interleaves_address_families_and_detects_fake_ip() {
+    let v6_a: SocketAddr = "[2606:4700:4700::1111]:443".parse().unwrap();
+    let v6_b: SocketAddr = "[2606:4700:4700::1001]:443".parse().unwrap();
+    let v4_a: SocketAddr = "1.1.1.1:443".parse().unwrap();
+    let v4_b: SocketAddr = "1.0.0.1:443".parse().unwrap();
+    assert_eq!(
+        tunnel::interleave_families(vec![v6_a, v6_b, v4_a, v4_b]),
+        vec![v6_a, v4_a, v6_b, v4_b]
+    );
+    assert!(tunnel::is_fake_ip("198.18.0.1".parse().unwrap()));
+    assert!(tunnel::is_fake_ip("198.19.255.254".parse().unwrap()));
+    assert!(!tunnel::is_fake_ip("198.20.0.1".parse().unwrap()));
+    assert!(!tunnel::is_fake_ip("1.1.1.1".parse().unwrap()));
+}
+
+#[test]
+fn dynamic_proxy_config_updates_new_sessions_after_lease_release() {
+    use std::sync::{Arc, Mutex};
+    use crate::models::{NetworkProxyConfig, ProxyMode};
+    use crate::portal::{config::PortalConfig, webview_proxy::{loopback_proxy_port, select, Route}};
+
+    let live = Arc::new(Mutex::new(NetworkProxyConfig {
+        mode: ProxyMode::Direct,
+        manual_url: None,
+        ..Default::default()
+    }));
+    let reader = live.clone();
+    let cfg = PortalConfig::new(Default::default(), false, move || reader.lock().unwrap().clone()).unwrap();
+    assert_eq!(select(&cfg).unwrap(), Route::PinnedDirect);
+    assert_eq!(loopback_proxy_port(&cfg), None);
+
+    *live.lock().unwrap() = NetworkProxyConfig {
+        mode: ProxyMode::Manual,
+        manual_url: Some("http://127.0.0.1:10809".into()),
+        ..Default::default()
+    };
+    match select(&cfg).unwrap() {
+        Route::Explicit(sw) => assert!(sw.command_line().contains("https=http://127.0.0.1:10809")),
+        Route::PinnedDirect => panic!("expected live switch to manual proxy"),
+    }
+    assert_eq!(loopback_proxy_port(&cfg), Some(10809));
 }

@@ -9,7 +9,10 @@ fn config(isolated: bool, mock: Option<&str>) -> PortalConfig {
         phase4_fixture: None,
         mock: mock.map(|url| Url::parse(url).unwrap()),
         #[cfg(windows)]
-        proxy: Ok(crate::network_proxy::ResolvedProxy::direct()),
+        proxy: std::sync::Arc::new(|| crate::models::NetworkProxyConfig {
+            mode: crate::models::ProxyMode::Direct,
+            ..Default::default()
+        }),
         #[cfg(windows)]
         smoke_proxy_port: None,
         smoke_cdp_port: None,
@@ -98,4 +101,13 @@ fn local_resource_exceptions_do_not_widen_navigation_or_downloads() {
     }
     assert!(!resource(&config, "blob:null/id"));
     assert!(!resource(&config, "about:config"));
+
+    let large_font = format!("data:font/woff2;base64,{}", "A".repeat(16_384));
+    let inline_svg = "data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+    assert!(resource(&config, &large_font));
+    assert!(resource(&config, inline_svg));
+    assert!(!subframe(&config, inline_svg));
+    assert!(subframe(&config, "about:blank#turnstile"));
+    assert!(subframe(&config, "about:srcdoc?challenge=1"));
+    assert!(subframe(&config, blob));
 }

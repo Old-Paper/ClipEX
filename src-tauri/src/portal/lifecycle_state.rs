@@ -22,6 +22,7 @@ pub(super) struct Slot {
     pub blank_seen: bool,
     pub visible: bool,
     pub committed: Option<String>,
+    pub opener: Option<String>,
     pub pending: Option<u64>,
     pub document_seq: u64,
     pub requested: Option<String>,
@@ -30,6 +31,7 @@ pub(super) struct Slot {
 pub(super) struct State {
     pub tabs: Registry,
     pub slots: BTreeMap<String, Slot>,
+    pub openers: BTreeMap<String, String>,
     pub viewport: PortalViewport,
     pub layout_seq: Option<u32>,
     pub occluded: bool,
@@ -39,7 +41,7 @@ pub(super) struct State {
 
 thread_local! {
     pub(super) static STORE: RefCell<State> = RefCell::new(State {
-        tabs: Registry::default(), slots: BTreeMap::new(),
+        tabs: Registry::default(), slots: BTreeMap::new(), openers: BTreeMap::new(),
         viewport: PortalViewport { x: 0., y: 0., width: 0., height: 0. },
         layout_seq: None, occluded: false, guard: None, errors: BTreeMap::new(),
     });
@@ -53,6 +55,9 @@ pub(super) fn changed(app: &AppHandle) {
 pub(super) fn close_slot(app: &AppHandle, tab: &str, status: Status, forget: bool) {
     let slot = STORE.with_borrow_mut(|state| {
         state.tabs.begin_close(tab, status);
+        if forget {
+            state.openers.remove(tab);
+        }
         if status != Status::Error {
             state.errors.remove(tab);
         }
@@ -62,6 +67,7 @@ pub(super) fn close_slot(app: &AppHandle, tab: &str, status: Status, forget: boo
         sniffer::invalidate(app, tab, slot.ctx.generation, forget);
         if let Some(native) = slot.native {
             native.shutdown(&slot.ctx);
+            crate::portal::url_policy::release_browser_route(slot.ctx.generation);
         }
         // An outstanding builder owns its reservation until its STA completion cleans up.
     } else if forget {
@@ -94,6 +100,7 @@ pub(super) fn release(app: &AppHandle, guard: Option<String>) {
         state.tabs.release();
         state.guard = guard;
         state.errors.clear();
+        state.openers.clear();
         state.layout_seq = None;
         state.occluded = false;
         Some(state.slots.keys().cloned().collect::<Vec<_>>())
@@ -162,6 +169,7 @@ pub(super) fn ensure(app: &AppHandle) {
             };
             STORE.with_borrow_mut(|state| {
                 state.errors.remove(&ctx.tab_id);
+                let opener = state.openers.get(&ctx.tab_id).cloned();
                 let tab = state.tabs.tab_mut(&ctx.tab_id).unwrap();
                 tab.status = Status::Booting;
                 tab.suspended = false;
@@ -170,11 +178,12 @@ pub(super) fn ensure(app: &AppHandle) {
                     Slot {
                         ctx: ctx.clone(),
                         native: None,
-                        deadline: Instant::now() + Duration::from_secs(15),
+                        deadline: Instant::now() + Duration::from_secs(30),
                         verified: false,
                         blank_seen: false,
                         visible: false,
                         committed: None,
+                        opener,
                         pending: None,
                         document_seq: 0,
                         requested: None,

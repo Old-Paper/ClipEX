@@ -108,7 +108,7 @@ pub(crate) fn tick(app: &AppHandle) {
         state
             .slots
             .values()
-            .filter(|slot| slot.committed.is_none() && Instant::now() >= slot.deadline)
+            .filter(|slot| !slot.verified && Instant::now() >= slot.deadline)
             .map(|slot| slot.ctx.tab_id.clone())
             .collect::<Vec<_>>()
     });
@@ -119,7 +119,7 @@ pub(crate) fn tick(app: &AppHandle) {
             diagnostics::issue(
                 "controller_create",
                 "webview2_boot_timeout",
-                "WebView2 启动超过 15 秒。请重试或检查 WebView2 Runtime。",
+                "WebView2 启动超过 30 秒。请重试或检查 WebView2 Runtime。",
             ),
         );
     }

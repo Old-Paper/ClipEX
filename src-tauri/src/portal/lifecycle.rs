@@ -130,6 +130,19 @@ pub(crate) fn activate(
                 .is_some_and(|t| t.status == Status::Error)
         });
         if retry || !errored {
+            if retry && super::url_policy::route_changed(&app.state::<Portal>().config) {
+                let others = STORE.with_borrow(|state| {
+                    state
+                        .slots
+                        .keys()
+                        .filter(|id| id.as_str() != tab)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                });
+                for id in others {
+                    close_slot(app, &id, Status::Sleeping, false);
+                }
+            }
             ensure(app);
             show_active(app, tab)?;
         }

@@ -5,16 +5,22 @@ use super::*;
 use crate::models::{PortalChange, PortalSite, PortalWorkspaceView};
 use crate::portal::webview_win::Context;
 pub(in crate::portal) fn follow_popup(ctx: &Context, url: String) {
-    if !sniffer_active(ctx) || !STORE.with_borrow_mut(|state| state.tabs.popup()) {
+    let Some(parent) = sniffer_document(ctx) else {
+        return;
+    };
+    if !STORE.with_borrow_mut(|state| state.tabs.popup()) {
         return;
     }
     defer(ctx, move |ctx| {
-        if !sniffer_active(ctx) {
+        if !current(ctx) {
             return;
         }
         let viewport = HIDDEN_VIEWPORT;
         match new_tab(&ctx.app, &ctx.workspace_epoch) {
             Ok(tab) => {
+                STORE.with_borrow_mut(|state| {
+                    state.openers.insert(tab.tab_id.clone(), parent);
+                });
                 let _ = open(&ctx.app, &tab.tab_id, url, None, viewport);
             }
             Err(error) => crate::portal::notify(
@@ -69,19 +75,24 @@ pub(in crate::portal) fn document_seq(generation: u64) -> Option<u64> {
     STORE.with_borrow(|s| {
         s.slots
             .values()
-            .find(|slot| slot.ctx.generation == generation && slot.committed.is_some())
-            .map(|slot| slot.document_seq)
+            .find(|slot| {
+                slot.ctx.generation == generation
+                    && (slot.committed.is_some() || slot.opener.is_some())
+            })
+            .map(|slot| slot.document_seq.max(1))
     })
 }
 
 pub(in crate::portal) fn download_source(generation: u64) -> Option<(PortalSite, String)> {
     STORE.with_borrow(|s| {
-        let id = s.tabs.active.as_ref()?;
-        let slot = s.slots.get(id)?;
-        if slot.ctx.generation != generation || !slot.visible {
+        if s.guard.is_some() {
             return None;
         }
-        let source = slot.committed.as_ref()?;
+        let (id, slot) = s
+            .slots
+            .iter()
+            .find(|(_, slot)| slot.ctx.generation == generation && slot.verified)?;
+        let source = slot.committed.as_ref().or(slot.opener.as_ref())?;
         let tab = s.tabs.tab(id)?;
         let actual = url::Url::parse(source).ok()?;
         let site = if slot.ctx.config.mock.is_some() {

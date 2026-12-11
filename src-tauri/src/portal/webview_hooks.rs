@@ -18,12 +18,29 @@ use super::{
 use crate::{
     models::PortalDiagnostic,
     portal::{
-        diagnostics::{hresult, issue, navigation, warning},
-        lifecycle,
+        diagnostics::{hresult, issue, warning},
+        lifecycle, url_policy,
     },
 };
+use windows::core::Interface;
 
 type DiagnosticResult = Result<(), PortalDiagnostic>;
+
+fn should_commit_http_response(web_error_status: i32, http_status: i32) -> bool {
+    web_error_status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN.0 && (400..=599).contains(&http_status)
+}
+
+fn http_status_code(args: &ICoreWebView2NavigationCompletedEventArgs) -> i32 {
+    let Ok(args2) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>() else {
+        return 0;
+    };
+    let mut code = 0;
+    if unsafe { args2.HttpStatusCode(&mut code) }.is_ok() {
+        code
+    } else {
+        0
+    }
+}
 
 fn snapshot(ctx: &Context, view: Option<ICoreWebView2>, id: Option<u64>) -> DiagnosticResult {
     let view = view.ok_or_else(|| {
@@ -80,30 +97,55 @@ fn start_navigation(
             lifecycle::browser_failed(&ctx, hresult("navigation_redirect", error));
             return Ok(());
         }
-        let diagnostic = match read_text(|raw| args.Uri(raw)) {
+        match read_text(|raw| args.Uri(raw)) {
             Ok(uri) => match allowed_page(&ctx.config, &uri) {
-                Some(url)
+                Some(url) => {
+                    if webview_pixabay::cancel_unexpected_auto_navigation(ctx.generation, &url) {
+                        let _ = args.SetCancel(true);
+                        tracker.finish(id);
+                        lifecycle::cancel_pending_navigation(&ctx, id, None);
+                        return Ok(());
+                    }
                     if lifecycle::navigation_starting(
                         &ctx,
                         id,
                         url.as_str(),
                         redirected.as_bool(),
-                    ) =>
-                {
-                    webview_pixabay::navigation_start(ctx.generation, &url);
-                    tracker.started(id, url);
-                    return Ok(());
+                    ) {
+                        if !redirected.as_bool() {
+                            url_policy::clear_navigation_note();
+                        }
+                        tracker.started(id, url);
+                        return Ok(());
+                    }
+                    let _ = args.SetCancel(true);
                 }
-                Some(_) => None, // Intentional stale/unowned cancellation.
-                None => Some(blocked_navigation()),
+                None if lifecycle::has_committed(&ctx) => {
+                    let _ = args.SetCancel(true);
+                    tracker.finish(id);
+                    lifecycle::cancel_pending_navigation(
+                        &ctx,
+                        id,
+                        Some("已拦截外部推广或不受支持的跳转链接。".into()),
+                    );
+                }
+                None => {
+                    if let Err(error) = args.SetCancel(true) {
+                        lifecycle::browser_failed(&ctx, hresult("cancel_navigation", error));
+                    } else {
+                        tracker.finish(id);
+                        lifecycle::navigation_failed(&ctx, id, blocked_navigation());
+                    }
+                }
             },
-            Err(error) => Some(hresult("navigation_uri", error)),
-        };
-        if let Err(error) = args.SetCancel(true) {
-            lifecycle::browser_failed(&ctx, hresult("cancel_navigation", error));
-        } else if let Some(diagnostic) = diagnostic {
-            tracker.finish(id);
-            lifecycle::navigation_failed(&ctx, id, diagnostic);
+            Err(error) => {
+                if let Err(cancel_err) = args.SetCancel(true) {
+                    lifecycle::browser_failed(&ctx, hresult("cancel_navigation", cancel_err));
+                } else {
+                    tracker.finish(id);
+                    lifecycle::navigation_failed(&ctx, id, hresult("navigation_uri", error));
+                }
+            }
         }
         Ok(())
     }))
@@ -135,7 +177,14 @@ fn complete_navigation(
             if tracker.resolve_interrupt(&ctx, id, status) {
                 return Ok(());
             }
-            Err(navigation(status.0))
+            let http_status = http_status_code(&args);
+            if should_commit_http_response(status.0, http_status) {
+                // Keep real HTTP 4xx/5xx documents (e.g. Cloudflare 403/503 challenge, 429, 404)
+                // live so Turnstile/JS challenges can finish and browser history stays usable.
+                tracker.finish(id);
+                return snapshot(&ctx, view, Some(id));
+            }
+            Err(url_policy::diagnose_navigation(ctx.generation, status.0))
         })();
         if let Err(diagnostic) = outcome {
             tracker.finish(id);
@@ -201,4 +250,19 @@ pub(super) fn install(
         super::webview_boot::monitor_process(view, ctx, hooks)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_commit_http_response;
+
+    #[test]
+    fn commits_real_http_error_documents_but_fails_transport_errors() {
+        for status in [401, 403, 404, 429, 500, 502, 503] {
+            assert!(should_commit_http_response(0, status), "HTTP {status}");
+        }
+        assert!(!should_commit_http_response(0, 0));
+        assert!(!should_commit_http_response(12, 0));
+        assert!(!should_commit_http_response(13, 403));
+    }
 }

@@ -1,16 +1,18 @@
 // 职责：承载工具栏的独立轮询和全局短消息。
 // 输入：工具栏属性、设置状态、守护与同步服务。
 // 输出：工具栏、对应对话框及通知。
-import type { ComponentProps } from "react";
+import { lazy, Suspense, type ComponentProps } from "react";
 import { X } from "lucide-react";
 import { Toolbar } from "./Toolbar";
-import { SettingsModal, type SettingsTab } from "./SettingsModal";
-import { SyncTrashGuardModal } from "./SyncTrashGuardModal";
+import type { SettingsTab } from "./SettingsModal";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { useGuard } from "../hooks/useGuard";
 import { useSync } from "../hooks/useSync";
 import { dismissNotice, useNotice } from "../lib/notice";
 import { UpdateProvider } from "../update/UpdateProvider";
+
+const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
+const SyncTrashGuardModal = lazy(() => import("./SyncTrashGuardModal").then((m) => ({ default: m.SyncTrashGuardModal })));
 
 export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, onReopenOnboarding, ...props }: Omit<ComponentProps<typeof Toolbar>, "guard" | "sync" | "syncError" | "syncProgress" | "onOpenSettings" | "onOpenAiSettings" | "onOpenSync"> & {
   settingsTab: SettingsTab | null;
@@ -26,9 +28,9 @@ export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, o
       <Toolbar {...props} guard={guard} sync={sync.status} syncError={sync.statusError} syncProgress={sync.progress}
         onOpenSettings={() => onOpenSettings("performance")} onOpenAiSettings={() => onOpenSettings("ai")}
         onOpenSync={() => onOpenSettings("sync")} />
-      {settingsTab && <SettingsModal status={guard} sync={sync} roots={props.lib.roots} mcpBatches={props.lib.mcpBatches}
-        initialTab={settingsTab} onClose={onCloseSettings} onReopenOnboarding={onReopenOnboarding} />}
-      {sync.trashModalOpen && <SyncTrashGuardModal onClose={sync.dismissTrashModal} />}
+      {settingsTab && <Suspense fallback={null}><SettingsModal status={guard} sync={sync} roots={props.lib.roots} mcpBatches={props.lib.mcpBatches}
+        initialTab={settingsTab} onClose={onCloseSettings} onReopenOnboarding={onReopenOnboarding} /></Suspense>}
+      {sync.trashModalOpen && <Suspense fallback={null}><SyncTrashGuardModal onClose={sync.dismissTrashModal} /></Suspense>}
     </UpdateProvider>
   );
 }

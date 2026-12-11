@@ -88,8 +88,35 @@ fn verify_profile(
 }
 
 pub(in crate::portal) fn create(ctx: Context) -> Result<(), PortalDiagnostic> {
-    let proxy = url_policy::browser_arguments(&ctx.config, ctx.generation)?;
+    let (proxy, wait_pid) = url_policy::prepare_browser_route(&ctx.config, ctx.generation)?;
     let expected_profile = prepare_profile(&ctx.config.profile)?;
+    if let Some(old_pid) = wait_pid.filter(|pid| url_policy::process_alive(*pid)) {
+        tauri::async_runtime::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                url_policy::wait_process_exit(old_pid, std::time::Duration::from_millis(2500));
+            })
+            .await;
+            let app = ctx.app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if !lifecycle::current(&ctx) {
+                    lifecycle::closed(&ctx);
+                    return;
+                }
+                if let Err(diagnostic) = start_environment(ctx.clone(), expected_profile, proxy) {
+                    child_builder::failed(ctx, diagnostic);
+                }
+            });
+        });
+        return Ok(());
+    }
+    start_environment(ctx, expected_profile, proxy)
+}
+
+fn start_environment(
+    ctx: Context,
+    expected_profile: PathBuf,
+    proxy: String,
+) -> Result<(), PortalDiagnostic> {
     let path = wide(&ctx.config.profile);
     let options = CoreWebView2EnvironmentOptions::default();
     let mut args = format!(

@@ -44,10 +44,7 @@ pub(super) fn show_active(app: &AppHandle, tab: &str) -> Result<bool, IpcError> 
         Some((
             slot.native.clone()?,
             state.viewport,
-            state.occluded
-                || slot.pending.is_some()
-                || slot.requested.is_some()
-                || slot.committed.is_none(),
+            state.occluded || slot.committed.is_none(),
         ))
     });
     let Some((view, rect, hidden)) = job else {

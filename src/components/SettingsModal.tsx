@@ -4,7 +4,6 @@
 import { Plus, Settings, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, getSettings, updateSettings } from "../api/ipc";
-import { AiSettingsTab } from "../ai/AiSettingsTab";
 import type { McpBatches } from "../mcp/useMcpBatches";
 import type { AppSettings } from "../types/generated/AppSettings";
 import type { GuardStatus } from "../types/generated/GuardStatus";
@@ -13,15 +12,16 @@ import type { NetworkProxyConfig } from "../types/generated/NetworkProxyConfig";
 import type { SyncControls } from "../hooks/useSync";
 import type { RootInfo } from "../types/generated/RootInfo";
 import { GuardStatusDetails } from "./GuardStatusView";
-import { NetworkProxySettingsTab } from "./NetworkProxySettingsTab";
 import { restartAfterSave, RestartAfterSaveError, type ProxyAction } from "./networkProxyAction";
 import { runProxyAction, runSettingsAction } from "./settingsActions";
 import { restartClipEx } from "../api/lifecycle";
-import { PreviewSettingsTab } from "./PreviewSettingsTab";
-import { SyncSettingsTab } from "./SyncSettingsTab";
-import { UpdateSettingsTab } from "../update/UpdateSettingsTab";
 
-const McpSettingsTab = lazy(() => import("../mcp/McpSettingsTab").then((module) => ({ default: module.McpSettingsTab })));
+const AiSettingsTab = lazy(() => import("../ai/AiSettingsTab").then((m) => ({ default: m.AiSettingsTab })));
+const NetworkProxySettingsTab = lazy(() => import("./NetworkProxySettingsTab").then((m) => ({ default: m.NetworkProxySettingsTab })));
+const PreviewSettingsTab = lazy(() => import("./PreviewSettingsTab").then((m) => ({ default: m.PreviewSettingsTab })));
+const SyncSettingsTab = lazy(() => import("./SyncSettingsTab").then((m) => ({ default: m.SyncSettingsTab })));
+const McpSettingsTab = lazy(() => import("../mcp/McpSettingsTab").then((m) => ({ default: m.McpSettingsTab })));
+const UpdateSettingsTab = lazy(() => import("../update/UpdateSettingsTab").then((m) => ({ default: m.UpdateSettingsTab })));
 
 const tabs = [
   ["performance", "性能与避让"], ["network", "网络代理"], ["sync", "谷歌云盘同步"],
@@ -282,18 +282,15 @@ export function SettingsModal({ status, sync, roots, mcpBatches, initialTab = "p
         </form>
       </TabPanel>
       <TabPanel id="network" tab={tab}>
-        {settings ? <NetworkProxySettingsTab saved={settings.network_proxy} saving={saving} onSave={saveProxy} />
-          : <div className="px-5 py-4">{loadingSettings}</div>}
+        {tab === "network" && (settings
+          ? <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载设置…</p>}><NetworkProxySettingsTab saved={settings.network_proxy} saving={saving} onSave={saveProxy} /></Suspense>
+          : <div className="px-5 py-4">{loadingSettings}</div>)}
       </TabPanel>
-      <TabPanel id="sync" tab={tab}>{tab === "sync" && <SyncSettingsTab sync={sync} roots={roots} />}</TabPanel>
-      <TabPanel id="preview" tab={tab}>{tab === "preview" && <PreviewSettingsTab />}</TabPanel>
-      <TabPanel id="ai" tab={tab}>{tab === "ai" && <AiSettingsTab />}</TabPanel>
-      <TabPanel id="mcp" tab={tab}>
-        {tab === "mcp" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载 MCP 设置…</p>}>
-          <McpSettingsTab batches={mcpBatches} />
-        </Suspense>}
-      </TabPanel>
-      <TabPanel id="update" tab={tab}>{tab === "update" && <UpdateSettingsTab />}</TabPanel>
+      <TabPanel id="sync" tab={tab}>{tab === "sync" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载设置…</p>}><SyncSettingsTab sync={sync} roots={roots} /></Suspense>}</TabPanel>
+      <TabPanel id="preview" tab={tab}>{tab === "preview" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载设置…</p>}><PreviewSettingsTab /></Suspense>}</TabPanel>
+      <TabPanel id="ai" tab={tab}>{tab === "ai" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载设置…</p>}><AiSettingsTab /></Suspense>}</TabPanel>
+      <TabPanel id="mcp" tab={tab}>{tab === "mcp" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载 MCP 设置…</p>}><McpSettingsTab batches={mcpBatches} /></Suspense>}</TabPanel>
+      <TabPanel id="update" tab={tab}>{tab === "update" && <Suspense fallback={<p role="status" className="p-5 text-fg-faint">正在加载设置…</p>}><UpdateSettingsTab /></Suspense>}</TabPanel>
     </dialog>
   );
 }

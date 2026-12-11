@@ -78,7 +78,7 @@ impl Portal {
         data_dir: PathBuf,
         isolated: bool,
         public_witness: Option<&crate::bootstrap::public_witness::Witness>,
-        proxy: impl FnOnce() -> NetworkProxyConfig,
+        proxy: impl Fn() -> NetworkProxyConfig + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let config = PortalConfig::new(data_dir.clone(), isolated, proxy)?;
         let temp = if let Some(w) = public_witness {

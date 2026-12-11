@@ -90,7 +90,7 @@ export function NetworkProxySettingsTab({ saved, saving, onSave }: {
         </fieldset>
         <p className="text-[11px] leading-relaxed text-fg-muted">回环地址（localhost、127.0.0.1、::1）不经过代理。代理无法使用时不会自动改为直连。</p>
         <p className="rounded-ctl border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 leading-relaxed text-amber-200/90">
-          AI 请求和云盘新任务使用已保存的设置。内置浏览器在重启后应用代理变更，包括 Windows 系统代理的变更。彻底退出不会保留托盘；请先保存需要保留的更改。
+          AI 请求和云盘新任务使用已保存的设置。内置浏览器在重新进入素材网或点击重试时自动应用最新代理（包括 Windows 系统代理变更），也可点击「保存并立即重启」立即刷新全进程。彻底退出不会保留托盘；请先保存需要保留的更改。
         </p>
         {failure && <p role="alert" className="text-red-300">{failure}</p>}
         {feedback && <p role="status" className="text-emerald-300">{feedback}</p>}
