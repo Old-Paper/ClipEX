@@ -10,6 +10,7 @@ mod job_args;
 pub mod monitor;
 mod runtime;
 mod sample;
+pub mod webview_memory;
 
 pub use budget::{
     budget_bytes, v8_old_space_mib, BUILTIN_EDITOR_PROCESSES, PRESSURE_ENTER_PERCENT,

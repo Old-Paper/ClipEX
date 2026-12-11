@@ -77,8 +77,17 @@ export function useHotkeys(options: Options): (delta: number) => void {
       }
       if (quick) {
         if (action === "preview") { e.preventDefault(); if (!e.repeat) closeQuickLook(); }
-        if (action === "navigate" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        else if (action === "navigate" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
           e.preventDefault(); navigate(e.key === "ArrowLeft" ? -1 : 1);
+        } else if (action === "rate") {
+          e.preventDefault();
+          if (!e.repeat) {
+            const rating = Number(e.key);
+            if (o.rate(rating)) notify(rating > 0 ? `已评为 ★${rating}` : "已清除星级", "info", 1200);
+          }
+        } else if (action === "tag") {
+          e.preventDefault();
+          if (!e.repeat) window.dispatchEvent(new CustomEvent("clipex:quicklook-tag"));
         }
         return;
       }

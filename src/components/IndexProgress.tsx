@@ -39,7 +39,8 @@ export function IndexProgress({ foreground }: { foreground: string | null }) {
     return () => clearTimeout(hide);
   }, [active, status, show]);
 
-  if (!foreground && !status) return null;
+  const visible = !!foreground || show;
+  if (!visible) return null;
   const background = status && [
     status.paused ? "媒体补齐已暂停" : active ? "后台补齐缩略图、时长和颜色" : "本轮后台补齐已结束",
     `待处理 ${status.queued}`, `已补齐 ${status.completed}`,
@@ -48,9 +49,8 @@ export function IndexProgress({ foreground }: { foreground: string | null }) {
     status.timed_out > 0 && `超时 ${status.timed_out}`,
     (status.inaccessible ?? 0) > 0 && `暂不可读 ${status.inaccessible}`,
   ].filter(Boolean).join(" · ");
-  const visible = !!foreground || show;
-  return <div role="status" aria-hidden={!foreground && !show} data-index-progress
-    className={`pointer-events-none fixed bottom-12 right-3 z-[85] flex max-w-[min(36rem,90vw)] items-start gap-2.5 rounded-[10px] bg-ink-3/95 px-3 py-2 text-[12px] text-zinc-200 shadow-float backdrop-blur-md transition-[opacity,translate] duration-300 ease-out-quint motion-reduce:transition-none ${visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"}`}>
+  return <div role="status" data-index-progress
+    className="pointer-events-none fixed bottom-12 right-3 z-[85] flex max-w-[min(36rem,90vw)] animate-rise-in items-start gap-2.5 rounded-[10px] border border-line-strong bg-ink-3 px-3 py-2 text-[12px] text-zinc-200 shadow-float">
     <span aria-hidden="true" className={`mt-[5px] size-1.5 shrink-0 rounded-full ${active || foreground ? "bg-sky-400 motion-safe:animate-pulse" : "bg-emerald-400"}`} />
     <div className="min-w-0 space-y-0.5">
       {foreground && <div data-foreground-index>{foreground} · 浏览、搜索和拖出仍可用</div>}

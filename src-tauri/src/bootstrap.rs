@@ -168,6 +168,10 @@ pub fn init(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
              --proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>;tauri.localhost;ipc.localhost;asset.localhost;127.0.0.1 \
              --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
         ));
+    } else {
+        let tier = app.state::<AppState>().settings.read().unwrap().memory_tier;
+        builder =
+            builder.additional_browser_args(&crate::guard::webview_memory::main_browser_args(tier));
     }
     let mcp =
         crate::mcp::McpService::for_app(&app.state::<AppState>(), app.handle().clone(), mcp_smoke);

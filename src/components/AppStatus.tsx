@@ -1,14 +1,19 @@
 // 职责：承载工具栏的独立轮询和全局短消息。
 // 输入：工具栏属性、设置状态、守护与同步服务。
 // 输出：工具栏、对应对话框及通知。
-import { lazy, Suspense, type ComponentProps } from "react";
-import { X } from "lucide-react";
+import { lazy, Suspense, useEffect, useState, type ComponentProps } from "react";
+import { Command, X } from "lucide-react";
 import { Toolbar } from "./Toolbar";
 import type { SettingsTab } from "./SettingsModal";
 import { ShortcutSheet } from "./ShortcutSheet";
+import { LazyCommandPalette } from "./AppLazy";
+import type { CommandPaletteProps } from "./CommandPalette";
 import { useGuard } from "../hooks/useGuard";
 import { useSync } from "../hooks/useSync";
+import { hasBlockingPanel } from "../lib/folderSidebar";
+import { hasTypingFocus } from "../lib/hotkeyProtection";
 import { dismissNotice, useNotice } from "../lib/notice";
+import { getPreview } from "../preview/store";
 import { UpdateProvider } from "../update/UpdateProvider";
 
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
@@ -37,7 +42,7 @@ export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, o
 
 export function ExternalDropNotice({ hint }: { hint: string }) {
   return <div className="pointer-events-none fixed inset-1.5 z-[95] animate-fade-in rounded-[10px] border-2 border-dashed border-sky-400/60 bg-sky-400/[0.04] shadow-[inset_0_0_0_1px_rgb(0_0_0/.4),inset_0_0_60px_-10px_oklch(0.74_0.135_252/.25)]" data-external-drop>
-    <p role="status" className="absolute inset-x-0 bottom-4 mx-auto w-fit max-w-[90vw] animate-toast-in rounded-[10px] bg-ink-3/95 px-3.5 py-2 text-center text-[12px] text-sky-100 shadow-float backdrop-blur-md">
+    <p role="status" className="absolute inset-x-0 bottom-4 mx-auto w-fit max-w-[90vw] animate-toast-in rounded-[10px] border border-line-strong bg-ink-3 px-3.5 py-2 text-center text-[12px] text-sky-100 shadow-float">
       {hint}
     </p>
   </div>;
@@ -48,8 +53,38 @@ export function ExternalDropHelp() {
     <p className="min-w-0 flex-1 truncate text-[11px] text-fg-faint" data-external-drop-help>
       仅接收本机文件或文件夹；网页和聊天附件请先保存到本机。
     </p>
+    <button
+      type="button"
+      title="快速跳转与命令面板（Ctrl+K）"
+      onClick={() => window.dispatchEvent(new CustomEvent("clipex:open-command-palette"))}
+      className="flex h-5 shrink-0 items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-fg-faint hover:bg-white/[0.06] hover:text-zinc-200"
+    >
+      <Command size={11} aria-hidden="true" />Ctrl+K
+    </button>
     <ShortcutSheet />
   </div>;
+}
+
+export function CommandPaletteHost(props: Omit<CommandPaletteProps, "onClose"> & { disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => { if (!props.disabled) setOpen(true); };
+    const onKey = (e: KeyboardEvent) => {
+      if (props.disabled || e.defaultPrevented || e.isComposing || e.repeat) return;
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.code !== "KeyK") return;
+      if (hasTypingFocus(e.target, document.activeElement) || hasBlockingPanel() || getPreview().mode === "quicklook") return;
+      e.preventDefault();
+      setOpen((v) => !v);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("clipex:open-command-palette", onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("clipex:open-command-palette", onOpen);
+    };
+  }, [props.disabled]);
+  if (!open) return null;
+  return <LazyCommandPalette {...props} onClose={() => setOpen(false)} />;
 }
 
 const NOTICE_TONE = {
@@ -65,7 +100,7 @@ export function NoticeBar({ inline }: { inline: boolean }) {
     <div
       key={notice.id}
       role="status"
-      className={`${inline ? "relative mx-auto my-1.5 w-fit shrink-0 justify-center" : "fixed inset-x-0 bottom-4 z-[90] mx-auto w-fit max-w-[70vw]"} flex animate-toast-in items-center gap-2.5 rounded-[10px] bg-ink-3/95 py-2 pl-3 pr-2 text-[12px] shadow-float backdrop-blur-md ${NOTICE_TONE[notice.tone]}`}
+      className={`${inline ? "relative mx-auto my-1.5 w-fit shrink-0 justify-center" : "fixed inset-x-0 bottom-4 z-[90] mx-auto w-fit max-w-[70vw]"} flex animate-toast-in items-center gap-2.5 rounded-[10px] border border-line-strong bg-ink-3 py-2 pl-3 pr-2 text-[12px] shadow-float ${NOTICE_TONE[notice.tone]}`}
     >
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--notice-dot)] shadow-[0_0_0_3px_color-mix(in_oklab,var(--notice-dot)_22%,transparent)]" />
       <span className="break-all">{notice.text}</span>

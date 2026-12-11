@@ -6,6 +6,7 @@ import type { PortalWorkspacePane as PortalWorkspacePaneType } from "../portal/P
 import type { TrashView as TrashViewType } from "./TrashView";
 import type { QuickLook as QuickLookType } from "../preview/QuickLook";
 import type { OnboardingDialog as OnboardingDialogType } from "../onboarding/OnboardingDialog";
+import type { CommandPaletteProps } from "./CommandPalette";
 
 const PortalWorkspacePane = lazy(() =>
   import("../portal/PortalWorkspacePane").then((m) => ({ default: m.PortalWorkspacePane })),
@@ -18,6 +19,9 @@ const QuickLook = lazy(() =>
 );
 const OnboardingDialog = lazy(() =>
   import("../onboarding/OnboardingDialog").then((m) => ({ default: m.OnboardingDialog })),
+);
+const CommandPalette = lazy(() =>
+  import("./CommandPalette").then((m) => ({ default: m.CommandPalette })),
 );
 
 const paneFallback = (
@@ -40,4 +44,8 @@ export function LazyQuickLook(props: ComponentProps<typeof QuickLookType>) {
 
 export function LazyOnboardingDialog(props: ComponentProps<typeof OnboardingDialogType>) {
   return <Suspense fallback={null}><OnboardingDialog {...props} /></Suspense>;
+}
+
+export function LazyCommandPalette(props: CommandPaletteProps) {
+  return <Suspense fallback={null}><CommandPalette {...props} /></Suspense>;
 }

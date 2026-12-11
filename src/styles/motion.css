@@ -50,7 +50,7 @@
   /* 控件状态切换统一走短促的 quint 曲线；:where 归零优先级，任何工具类都可覆盖。 */
   :where(button, a, summary, input, select, textarea,
     [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="switch"]) {
-    transition-property: color, background-color, border-color, outline-color, box-shadow, opacity, scale;
+    transition-property: color, background-color, border-color, outline-color, opacity;
     transition-duration: var(--dur-fast);
     transition-timing-function: var(--ease-out-quint);
   }
@@ -82,7 +82,6 @@
     transition-property: opacity, overlay, display;
     transition-duration: 140ms;
     transition-behavior: allow-discrete;
-    backdrop-filter: blur(2px);
   }
   :where(dialog[open])::backdrop { opacity: 1; transition-duration: 220ms; }
   :where(dialog:not([open]))::backdrop { pointer-events: none; }

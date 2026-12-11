@@ -24,12 +24,14 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     { label: "缩略图放大 / 缩小", keys: [["Shift", "]"], ["Shift", "["]] },
     { label: "网格缩放", keys: [["Ctrl", "滚轮"], ["Ctrl", "+ / −"]] },
     { label: "最大化素材区", keys: [["`"]] },
+    { label: "快速跳转 / 命令面板", keys: [["Ctrl", "K"]] },
     { label: "快捷键速查", keys: [["Ctrl", "Alt", "K"]] },
   ] },
   { title: "快速查看", rows: [
     { label: "打开", keys: [["空格"], ["Enter"]] },
     { label: "关闭", keys: [["空格"], ["Esc"]] },
     { label: "上一个 / 下一个", keys: [["←"], ["→"]] },
+    { label: "评分 / 打标签", keys: [["0–5"], ["T"]] },
     { label: "播放 / 加速（同 Pr）", keys: [["L"]] },
     { label: "暂停", keys: [["K"]] },
     { label: "后退 5 秒", keys: [["J"]] },
@@ -128,7 +130,7 @@ export function ShortcutSheet() {
       <Keyboard size={12} aria-hidden="true" />快捷键
     </button>
     {open && <section ref={panel} id={id} tabIndex={-1} aria-label="键盘与鼠标快捷操作" data-shortcut-sheet
-      className="fixed bottom-8 right-3 z-50 max-h-[calc(100vh-7rem)] w-[min(600px,calc(100vw-24px))] animate-pop-up overflow-y-auto rounded-dialog border border-line bg-ink-2/95 p-4 shadow-dialog outline-none backdrop-blur-md">
+      className="fixed bottom-8 right-3 z-50 max-h-[calc(100vh-7rem)] w-[min(600px,calc(100vw-24px))] animate-pop-up overflow-y-auto rounded-dialog border border-line-strong bg-ink-2 p-4 shadow-dialog outline-none">
       <header className="mb-3 flex items-center justify-between">
         <h2 className="text-[13px] font-semibold text-zinc-100">快捷操作</h2>
         <button type="button" aria-label="关闭快捷操作" onClick={() => { setOpen(false); button.current?.focus(); }}

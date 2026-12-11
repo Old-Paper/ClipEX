@@ -68,6 +68,16 @@ export function formatResolution(card: AssetCardView): string {
   return card.width && card.height ? `${card.width} × ${card.height}` : "—";
 }
 
+export function formatResolutionTier(card: AssetCardView): string {
+  if (card.media_type !== "video" || !card.width || !card.height) return "";
+  const longest = Math.max(card.width, card.height);
+  if (longest >= 3840) return "4K";
+  if (longest >= 2560) return "2K";
+  if (longest >= 1920) return "1080p";
+  if (longest >= 1280) return "720p";
+  return "";
+}
+
 export const MEDIA_LABEL: Record<MediaType, string> = {
   image: "图片",
   video: "视频",

@@ -9,9 +9,11 @@ import { AudioWaveform, AudioWaveformProgress, AudioWaveformTime } from "./Audio
 import { needsVideoSession } from "./videoSession";
 import { canShowOriginalImage, formatDuration, formatResolution, isProfessionalStill } from "../lib/media";
 import type { AssetCardView } from "../types/generated/AssetCardView";
+import type { TagSummary } from "../types/generated/TagSummary";
 import { closeQuickLook, togglePause } from "./engine";
 import { openExternal, useDecodedImage } from "./helpers";
 import { LiveVideoControls } from "./LiveVideoControls";
+import { QuickLookTagPopover } from "./QuickLookTagPopover";
 import { usePreview } from "./store";
 import { VolumeSpeakerControl } from "./VolumeSpeakerControl";
 import { useTransportKeys } from "./useTransportKeys";
@@ -20,9 +22,11 @@ interface Props {
   items: AssetCardView[];
   selectedIds?: readonly string[];
   onNavigate: (delta: number) => void;
+  tags?: TagSummary[];
+  onTagsChanged?: () => void;
 }
 
-export function QuickLook({ items, selectedIds, onNavigate }: Props) {
+export function QuickLook({ items, selectedIds, onNavigate, tags = [], onTagsChanged }: Props) {
   const mode = usePreview((s) => s.mode);
   const card = usePreview((s) => s.card);
   const phase = usePreview((s) => s.phase);
@@ -43,6 +47,7 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
   if (!active || !card) return null;
 
   const count = selectedIds?.length ?? items.length;
+  const liveCard = items.find((c) => c.asset_id === card.asset_id) ?? card;
   const index = selectedIds?.indexOf(card.asset_id) ?? items.findIndex((c) => c.asset_id === card.asset_id);
   const kind = card.media_type ?? "other";
   const negotiated = needsVideoSession(card);
@@ -57,7 +62,7 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
       role="dialog"
       aria-modal="true"
       aria-label="快速预览"
-      className="fixed inset-0 z-40 animate-fade-in bg-ink-0/95 backdrop-blur-sm"
+      className="fixed inset-0 z-40 animate-fade-in bg-ink-0/[0.97]"
       onPointerDown={(e) => { backdropPressed.current = e.button === 0 && e.target === e.currentTarget; }}
       onPointerCancel={() => { backdropPressed.current = false; }}
       onClick={(e) => {
@@ -66,12 +71,18 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
         if (close) closeQuickLook();
       }}
     >
-      <header className="absolute inset-x-0 top-0 z-[70] flex h-12 items-center gap-3 border-b border-line bg-ink-1/80 px-4 text-[13px] backdrop-blur-md">
+      <header className="absolute inset-x-0 top-0 z-[70] flex h-12 items-center gap-3 border-b border-line bg-ink-1/95 px-4 text-[13px]">
         <span className="truncate font-medium text-zinc-100">{card.file_name}</span>
         <span className="shrink-0 text-[11px] tracking-wide text-fg-faint">{meta}</span>
+        {liveCard.rating > 0 && (
+          <span className="shrink-0 rounded-[4px] bg-amber-400/15 px-1.5 py-px text-[11px] font-medium tabular-nums text-amber-300">
+            ★{liveCard.rating}
+          </span>
+        )}
         <span className="ml-auto shrink-0 text-[11px] tabular-nums text-fg-muted">
           {index >= 0 ? `${index + 1} / ${count}` : ""}
         </span>
+        {onTagsChanged && <QuickLookTagPopover assetId={card.asset_id} tags={tags} onChanged={onTagsChanged} />}
         {canOpen && (kind !== "audio" || negotiated) && (
           <button
             type="button"
@@ -124,7 +135,7 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
           <Loader2 className="animate-spin text-fg-faint" />
         )}
         {isImage && !still && !full && phase === "playing" && (
-          <span className="absolute bottom-1 right-1 rounded-full bg-ink-2/85 px-2 py-0.5 text-[11px] text-fg-muted shadow-float backdrop-blur-md">
+          <span className="absolute bottom-1 right-1 rounded-full border border-line-strong bg-ink-2/95 px-2 py-0.5 text-[11px] text-fg-muted shadow-float">
             {canShowOriginalImage(card.ext) ? "载入原图…" : "此格式仅显示 320px 预览"}
           </span>
         )}
@@ -134,7 +145,7 @@ export function QuickLook({ items, selectedIds, onNavigate }: Props) {
       <NavButton side="left" disabled={index <= 0} onClick={() => onNavigate(-1)} />
       <NavButton side="right" disabled={index < 0 || index >= count - 1} onClick={() => onNavigate(1)} />
       <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-[70] flex h-9 items-center justify-center text-[11px] tracking-wide text-fg-faint/80">
-        ← → 切换 · Ctrl + 滚轮 缩放 · 双击复位 · Esc / 空格 关闭
+        ← → 切换 · 0–5 评分 · T 打标 · Ctrl + 滚轮 缩放 · Esc / 空格 关闭
       </footer>
     </div>
   );
@@ -162,7 +173,7 @@ function StillFrame({ thumb, full }: { thumb: string | null; full: string | null
           onError={() => setFailed(full)} />
       )}
       {broken && (
-        <p data-quicklook-content="fallback" className="absolute bottom-0 rounded-full bg-ink-2/85 px-3 py-1 text-[12px] text-zinc-300 shadow-float backdrop-blur-md">
+        <p data-quicklook-content="fallback" className="absolute bottom-0 rounded-full border border-line-strong bg-ink-2/95 px-3 py-1 text-[12px] text-zinc-300 shadow-float">
           高清代理暂不可用，请关闭预览后重试
         </p>
       )}
@@ -241,7 +252,7 @@ function NavButton(props: { side: "left" | "right"; disabled: boolean; onClick: 
       disabled={props.disabled}
       onClick={props.onClick}
       aria-label={props.side === "left" ? "上一项" : "下一项"}
-      className={`absolute top-1/2 z-[70] grid size-10 -translate-y-1/2 place-items-center rounded-full bg-ink-2/70 text-zinc-300 shadow-float backdrop-blur-md hover:bg-ink-3/90 hover:text-zinc-100 active:scale-[.94] disabled:opacity-20 disabled:shadow-none ${
+      className={`absolute top-1/2 z-[70] grid size-10 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-2/90 text-zinc-300 shadow-float hover:bg-ink-3 hover:text-zinc-100 active:scale-[.94] disabled:opacity-20 disabled:shadow-none ${
         props.side === "left" ? "left-4" : "right-4"
       }`}
     >

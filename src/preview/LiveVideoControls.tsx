@@ -45,7 +45,7 @@ export function LiveVideoControls() {
       data-audio-container-controls={audioOnly ? "" : undefined}
       data-live-controls={timeline ? "" : undefined}
       data-quicklook-content={audioOnly ? "audio" : "video"}
-      className="absolute inset-x-[72px] bottom-8 z-[61] mx-auto flex max-w-[750px] animate-rise-in items-center gap-2.5 rounded-[10px] bg-ink-2/85 px-2 py-1.5 text-[12px] text-zinc-300 shadow-float backdrop-blur-md"
+      className="absolute inset-x-[72px] bottom-8 z-[61] mx-auto flex max-w-[750px] animate-rise-in items-center gap-2.5 rounded-[10px] border border-line-strong bg-ink-2/95 px-2 py-1.5 text-[12px] text-zinc-300 shadow-float"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault();

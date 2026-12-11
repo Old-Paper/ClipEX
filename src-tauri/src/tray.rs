@@ -121,9 +121,13 @@ fn restore_window(app: &AppHandle) -> tauri::Result<()> {
         if let Some(directory) = &app.state::<Lifecycle>().webview_dir {
             builder = builder.data_directory(directory.clone());
         }
+        let tier = app.state::<AppState>().settings.read().unwrap().memory_tier;
+        builder =
+            builder.additional_browser_args(&crate::guard::webview_memory::main_browser_args(tier));
         builder.build()?
     };
     window.show()?;
+    crate::guard::webview_memory::reset_normal(&window);
     app.state::<AppState>().enrichment.set_tray_paused(false);
     window.unminimize()?;
     window.set_focus()

@@ -98,6 +98,19 @@ export function usePortalWorkspace(lib: PortalLibrary, counts: PortalInboxCount[
   }, []);
   const tabs = useBrowserTabs(view, currentSnapshot, refresh, applySettings);
   const { sequence, opened } = tabs;
+  const hasAwakeTabs = view.tabs.some((tab) => !tab.suspended);
+  useEffect(() => {
+    if (opened || !hasAwakeTabs || view.queue.length > 0) return;
+    const timer = window.setTimeout(() => {
+      const snap = currentSnapshot();
+      if (!snap.workspace_epoch || snap.queue.length > 0 || !snap.tabs.some((tab) => !tab.suspended)) return;
+      void sequence(async () => {
+        await portal.suspendBackground(snap.workspace_epoch);
+        await refresh();
+      }).catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [opened, hasAwakeTabs, view.queue.length, currentSnapshot, sequence, refresh]);
   const settingsReady = useRef(false);
   useEffect(() => {
     if (!rootsLoaded || (!opened && !settingsReady.current)) return;

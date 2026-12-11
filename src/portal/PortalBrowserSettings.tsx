@@ -39,7 +39,7 @@ export function PortalBrowserSettings({ workspace, lib, close, openQueue, clearP
     <dialog ref={dialog} data-portal-browser-settings aria-labelledby="portal-settings-title"
       onCancel={(event) => { event.preventDefault(); dismiss(); }}
       className="fixed inset-0 m-auto max-h-[86vh] w-[min(40rem,94vw)] overflow-y-auto rounded-dialog bg-ink-2 p-0 text-[12px] text-zinc-200 shadow-dialog backdrop:bg-black/60">
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-ink-2/90 px-5 py-3 backdrop-blur-md">
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-ink-2 px-5 py-3">
         <h2 id="portal-settings-title" className="text-[15px] font-semibold text-zinc-100">浏览器设置</h2>
         <button type="button" autoFocus aria-label="关闭浏览器设置" title="关闭（Esc）" onClick={dismiss}
           className="grid size-7 place-items-center rounded-ctl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-[.94]"><X size={14} /></button>

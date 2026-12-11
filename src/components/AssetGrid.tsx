@@ -93,7 +93,7 @@ export function AssetGrid(props: Props) {
     getItemKey,
     lanes,
     gap: GRID_GAP_PX,
-    overscan: 4,
+    overscan: 2,
     scrollMargin: headHeight,
     paddingStart: PAD,
     paddingEnd: PAD,
@@ -199,7 +199,7 @@ export function AssetGrid(props: Props) {
           height: Math.max(1, marquee.box.bottom - marquee.box.top) }} />}
       {pages.loading && items.length > 0 && (
         <div className="pointer-events-none sticky bottom-3 flex justify-center">
-          <span className="flex animate-rise-in items-center gap-1.5 rounded-full bg-ink-3/95 px-3 py-1 text-[11px] text-fg-muted shadow-float backdrop-blur-md">
+          <span className="flex animate-rise-in items-center gap-1.5 rounded-full border border-line-strong bg-ink-3 px-3 py-1 text-[11px] text-fg-muted shadow-float">
             <Loader2 size={12} className="animate-spin text-sky-300" /> 加载更多…
           </span>
         </div>

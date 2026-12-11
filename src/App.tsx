@@ -3,7 +3,8 @@
 // 输出：三栏暗色界面；唯一的媒体元素由 MediaStage 持有。
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps } from "react";
 import { listTrash } from "./api/ipc";
-import { ExternalDropHelp, ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { CommandPaletteHost, ExternalDropHelp, ExternalDropNotice, GuardedToolbar, NoticeBar } from "./components/AppStatus";
+import { SelectionActionBar } from "./components/SelectionActionBar";
 import { MediaEngineNavigation } from "./components/MediaEngineLink";
 import { IndexProgress } from "./components/IndexProgress";
 import { AssetGrid } from "./components/AssetGrid";
@@ -44,7 +45,6 @@ import { cancelHover, openQuickLook, stopAllPreview } from "./preview/engine";
 import { useSelectedPreview } from "./hooks/useSelectedPreview";
 import { MediaStage } from "./preview/MediaStage";
 import { useOnboarding } from "./onboarding/useOnboarding";
-
 
 export default function App() {
   const lib = useLibrary();
@@ -246,9 +246,10 @@ export default function App() {
               </div>
             </>
           )}
+          {!trashOpen && <SelectionActionBar ids={idList} copyrightIds={copyrightIds} savingCopyright={savingCopyright} onRate={edits.onRate} onFocusTag={focusTag} onSetCopyright={onSetCopyright} onTrash={actions.trashAssets} onCancel={cancelMulti} />}
           {!trashOpen && <ExternalDropHelp />}
           {mainDrop?.["data-inbox-drop-active"] && <div className="pointer-events-none absolute inset-1 z-10 flex animate-fade-in items-start justify-center rounded-[10px] bg-sky-400/[0.05] pt-12 ring-2 ring-inset ring-sky-400/70">
-            <span data-inbox-drop-indicator className="animate-pop-up rounded-full bg-ink-3/95 px-3.5 py-1.5 text-[12px] text-sky-100 shadow-float backdrop-blur-md">
+            <span data-inbox-drop-indicator className="animate-pop-up rounded-full border border-line-strong bg-ink-3 px-3.5 py-1.5 text-[12px] text-sky-100 shadow-float">
               移动到 {folderRelPath ? baseName(folderRelPath) : "库根目录"}
             </span>
           </div>}
@@ -271,7 +272,8 @@ export default function App() {
         )}
       </div>
       <MediaStage />
-      <LazyQuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} />
+      <LazyQuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} tags={lib.tags} onTagsChanged={edits.onTagsChanged} />
+      <CommandPaletteHost disabled={onboarding.open || settingsTab !== null} lib={lib} portalOpened={opened} portalHasAwakeTabs={portal.view.tabs.some((t) => !t.suspended)} layout={layout} inspectorOpen={inspectorOpen} onOpenPortal={openPortal} onLeavePortal={leave} onSuspendPortal={portal.suspendBackground} onToggleLayout={() => setPreferences((p) => ({ ...p, layout: p.layout === "grid" ? "list" : "grid" }))} onToggleInspector={() => setInspectorOpen((v) => !v)} onToggleTrash={toggleTrash} onOpenSettings={(tab) => { closeMenu(); leave(); setSettingsTab(tab); }} />
       <TrashConfirm />
       {menu && <CardMenu target={menu} ids={idList} lib={lib} onClose={closeMenu} onQuickLook={selectedPreview}
         copyrightIds={copyrightIds} onSetCopyright={onSetCopyright} savingCopyright={savingCopyright}

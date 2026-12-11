@@ -46,8 +46,8 @@ export function AssetBrowseHeader({ lib, onFolderMenu, folders, total, thumbSize
                     <li key={folder.rel_dir} className="min-w-0">
                       <button type="button" {...drop} data-cover-root={rootId} data-subfolder-path={folder.rel_dir}
                         data-cover-drop-active={active || undefined} title={folder.rel_dir}
-                        className={`group w-full overflow-hidden rounded-card bg-ink-2 text-left transition-[translate,box-shadow,background-color] duration-200 ease-out-quint ${
-                          active ? "-translate-y-px shadow-glow ring-2 ring-sky-400" : "ring-1 ring-white/[0.06] hover:-translate-y-px hover:bg-ink-3 hover:ring-white/[0.18]"}`}
+                        className={`group w-full overflow-hidden rounded-card bg-ink-2 text-left transition-colors duration-150 ${
+                          active ? "shadow-glow ring-2 ring-sky-400" : "ring-1 ring-white/[0.06] hover:bg-ink-3 hover:ring-white/[0.18]"}`}
                         onContextMenu={(event) => {
                           event.preventDefault();
                           const rect = event.currentTarget.getBoundingClientRect();
@@ -90,7 +90,7 @@ function CoverImage({ folder, thumbsRoot }: { folder: SubfolderCover; thumbsRoot
     <div className={`grid aspect-[16/9] place-items-center overflow-hidden ${audio ? "waveform-surface" : "bg-ink-1"}`}>
       {url && url !== broken ? (
         <img alt="" draggable={false} loading="lazy" decoding="async" src={url} onError={() => setBroken(url)}
-          className={`h-full w-full transition-[scale] duration-[400ms] ease-out-quint group-hover:scale-[1.04] ${audio ? "object-contain" : "object-cover"}`} />
+          className={`h-full w-full ${audio ? "object-contain" : "object-cover"}`} />
       ) : <Folder className="text-sky-300/45" size={26} strokeWidth={1.4} aria-hidden="true" />}
     </div>
   );

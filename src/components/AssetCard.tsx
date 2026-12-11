@@ -10,7 +10,7 @@ import { DRAG_THRESHOLD_PX, useAssetDrag } from "../hooks/useAssetDrag";
 import type { BrowseLayout, CardVisibility } from "../lib/browsePreferences";
 import { getDragOwner } from "../lib/dragLock";
 import { formatFileSize } from "../lib/fileSize";
-import { formatDuration, MEDIA_LABEL, thumbUrl } from "../lib/media";
+import { formatDuration, formatResolutionTier, MEDIA_LABEL, thumbUrl } from "../lib/media";
 import { seekHoverAudio } from "../preview/AudioWaveform";
 import { cancelHover, HOVER_DELAY_MS, hoverEnter, hoverLeave } from "../preview/engine";
 import { endScrub, moveScrub, trackScrubOrigin } from "../preview/scrub";
@@ -83,15 +83,19 @@ function AssetCardImpl(props: Props) {
   const fault = hasDerivedFault(card, broken);
   const Icon = ICONS[card.media_type ?? "other"];
   const duration = card.media_type === "video" || card.media_type === "audio" ? formatDuration(card.duration_ms) : "";
+  const resTier = formatResolutionTier(card);
+  const thumbBadge = [resTier, duration].filter(Boolean).join(" · ");
   const kind = card.ext?.toUpperCase() || MEDIA_LABEL[card.media_type ?? "other"];
-  const secondary = [duration, formatFileSize(card.size_bytes)].filter(Boolean).join(" · ");
   const list = props.layout === "list";
+  const secondary = list
+    ? [duration, formatFileSize(card.size_bytes)].filter(Boolean).join(" · ")
+    : formatFileSize(card.size_bytes);
   const { visibility } = props;
   const reasonText = searchReasonText(props.reasons);
   const style: CSSProperties = {
     width: props.width,
     height: props.height,
-    transform: `translate3d(${props.x}px, ${props.y}px, 0)`,
+    transform: `translate(${props.x}px, ${props.y}px)`,
   };
 
   return (
@@ -165,7 +169,7 @@ function AssetCardImpl(props: Props) {
             alt=""
             draggable={false}
             decoding="async"
-            className={`h-full w-full ${isAudio ? "object-contain" : "object-cover"} ${list ? "" : "transition-[scale] duration-[400ms] ease-out-quint group-hover:scale-[1.04]"}`}
+            className={`h-full w-full ${isAudio ? "object-contain" : "object-cover"}`}
             onError={() => setBrokenUrl(url)}
           />
         ) : fault && !list ? (
@@ -198,6 +202,11 @@ function AssetCardImpl(props: Props) {
         {visibility.kind && kindAtBottom && (
           <span className="absolute bottom-1.5 left-1.5 rounded-[4px] bg-black/60 px-1 py-px text-[10px] font-semibold leading-[14px] tracking-wide text-zinc-100">
             {kind}
+          </span>
+        )}
+        {!list && visibility.secondary && thumbBadge && (
+          <span className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-black/70 px-1.5 py-px text-[10px] font-medium leading-[14px] tabular-nums text-zinc-100">
+            {thumbBadge}
           </span>
         )}
         {phase === "charging" && (

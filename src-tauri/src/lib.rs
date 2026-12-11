@@ -55,6 +55,9 @@ pub fn run() {
                     video.clear();
                 }
             }
+            if let tauri::WindowEvent::Focused(focused) = event {
+                guard::webview_memory::on_main_focus(window, *focused);
+            }
             commands::import::on_window_event(window, event);
             tray::on_window_event(window, event);
         })

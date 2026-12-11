@@ -171,7 +171,7 @@ function HoverControls() {
         <HoverProgress key={`${cardId}-${kind}`} kind={kind} />
       )}
       {phase === "fallback" ? (
-        <div className="relative m-1.5 animate-fade-in rounded-ctl bg-ink-1/90 px-2 py-1.5 text-[11px] leading-snug text-zinc-200 shadow-float backdrop-blur-md">
+        <div className="relative m-1.5 animate-fade-in rounded-ctl border border-line-strong bg-ink-1/95 px-2 py-1.5 text-[11px] leading-snug text-zinc-200 shadow-float">
           <div className="flex items-start gap-1.5">
             <AlertTriangle size={12} className="mt-px shrink-0 text-amber-400" />
             <span title={reason ?? undefined}>{reason}</span>
