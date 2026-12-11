@@ -7,7 +7,9 @@ import type { CardRightsFilter } from "../types/generated/CardRightsFilter";
 import type { CardMediaKind } from "../types/generated/CardMediaKind";
 import type { ImportedWithin } from "../types/generated/ImportedWithin";
 import { BrowsePopup, POPUP_BUTTON } from "./BrowsePopup";
+import { CopyrightFilter } from "./CopyrightFilter";
 import { FilterDuration } from "./FilterDuration";
+import { COUNT_BADGE, MENU_ROW, NATIVE_CHECK, NATIVE_RADIO } from "./menuControls";
 
 const KINDS = { video: "视频", audio: "音频", image: "图片" } satisfies Record<CardMediaKind, string>;
 const RIGHTS = {
@@ -26,34 +28,36 @@ function Multiple<T extends string | number>({ label, options, value, onChange }
   label: string; options: readonly (readonly [T, string])[]; value: readonly T[]; onChange: (value: T[]) => void;
 }) {
   return <BrowsePopup name={label} label={<>{label}{value.length > 0 && <Badge count={value.length} />}</>}>
-    {() => options.map(([key, text]) => <label className="flex items-center gap-2 rounded px-2 py-1 hover:bg-white/10" key={key}>
-      <input className="accent-sky-500" type="checkbox" checked={value.includes(key)}
+    {() => options.map(([key, text]) => <label className={MENU_ROW} key={key}>
+      <input className={NATIVE_CHECK} type="checkbox" checked={value.includes(key)}
         onChange={(event) => onChange(toggleChoice(value, key, event.currentTarget.checked))} />{text}
     </label>)}
   </BrowsePopup>;
 }
 
 function Badge({ count }: { count: number }) {
-  return <span className="rounded bg-sky-950 px-1 tabular-nums text-sky-200">{count}</span>;
+  return <span className={`${COUNT_BADGE} animate-pop-in`}>{count}</span>;
 }
 
 export function ClipFilters({ lib }: { lib: Library }) {
   const { browse, updateBrowse, browseFilterCount } = lib;
-  return <div role="group" aria-label="剪辑筛选" className="flex flex-wrap items-center gap-1.5">
+  return <div role="group" aria-label="剪辑筛选" className="flex flex-wrap items-center gap-1">
     <Multiple label="类型" options={entries<CardMediaKind>(KINDS)} value={browse.kinds} onChange={(value) => updateBrowse("kinds", value)} />
     <Multiple label="版权状态" options={entries<CardRightsFilter>(RIGHTS)} value={browse.rights} onChange={(value) => updateBrowse("rights", value)} />
+    <CopyrightFilter value={browse.copyright} onChange={(value) => updateBrowse("copyright", value)} />
     <Multiple label="评分" options={RATINGS} value={browse.ratings} onChange={(value) => updateBrowse("ratings", value)} />
     <FilterDuration value={browse.duration} onChange={(value) => updateBrowse("duration", value)} />
     <BrowsePopup name="导入时间" label={<>导入时间{browse.imported && <Badge count={1} />}</>}>
-      {(close) => <fieldset className="grid gap-1 px-1 py-1">
-        {([[null, "不限"], ...entries<ImportedWithin>(DATES)] as const).map(([key, label]) => <label key={label} className="flex items-center gap-2">
-          <input type="radio" className="accent-sky-500" checked={browse.imported === key}
+      {(close) => <fieldset className="grid gap-px p-0.5">
+        {([[null, "不限"], ...entries<ImportedWithin>(DATES)] as const).map(([key, label]) => <label key={label} className={MENU_ROW}>
+          <input type="radio" className={NATIVE_RADIO} checked={browse.imported === key}
             onChange={() => { updateBrowse("imported", key); close(); }} />{label}
         </label>)}
       </fieldset>}
     </BrowsePopup>
+    <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-strong" />
     {([["untagged", "无标签"], ["hasNote", "有备注"]] as const).map(([key, label]) =>
-      <button key={key} type="button" className={`${POPUP_BUTTON} aria-pressed:bg-sky-950 aria-pressed:text-sky-100`}
+      <button key={key} type="button" className={`${POPUP_BUTTON} aria-pressed:bg-accent-soft aria-pressed:text-sky-100`}
         aria-pressed={browse[key]} onClick={() => updateBrowse(key, !browse[key])}>{label}</button>)}
     {browseFilterCount > 0 && <span aria-label={`已激活 ${browseFilterCount} 项筛选`}><Badge count={browseFilterCount} /></span>}
   </div>;

@@ -43,6 +43,8 @@ import { mayRenameOnClick } from "../lib/assetRename";
 import { DerivedMediaFault } from "./DerivedMediaFault";
 import { hasDerivedFault } from "../preview/mediaFaults";
 import { AssetNameEditor } from "./AssetNameEditor";
+import { supportsCopyrightBadge } from "../lib/copyrightStatus";
+import { AssetCopyrightBadge } from "./CopyrightStatusIcon";
 
 const ICONS = { image: FileImage, video: FileVideo, audio: FileAudio, other: File };
 
@@ -72,6 +74,9 @@ function AssetCardImpl(props: Props) {
   // Selectors return primitives so only the hovered card re-renders on preview changes.
   const phase = usePreview((s) => (s.mode === "hover" && isActiveCard(s, id) ? s.phase : null));
   const isAudio = card.media_type === "audio";
+  const copyrightStatus = supportsCopyrightBadge(card.media_type) ? card.copyright_status : null;
+  // 标识与评级、备注共享紧凑的右上角，避免挤占列表缩略图的格式文字。
+  const kindAtBottom = isAudio || !!copyrightStatus;
   const cachedThumb = thumbUrl(thumbsRoot, card);
   const url = cachedThumb !== brokenUrl ? cachedThumb : null;
   const broken = !!cachedThumb && cachedThumb === brokenUrl;
@@ -97,8 +102,9 @@ function AssetCardImpl(props: Props) {
       aria-label={card.file_name ?? "未命名素材"}
       data-selected={selected || undefined}
       draggable={false}
-      className={`absolute left-0 top-0 cursor-default select-none overflow-hidden rounded-md bg-[#232328] transition-shadow ${list ? "flex items-stretch" : ""} ${
-        selected ? "ring-2 ring-sky-500" : "ring-1 ring-white/[0.06] hover:ring-white/20"
+      className={`group absolute left-0 top-0 cursor-default select-none overflow-hidden transition-[box-shadow,background-color] duration-[180ms] ease-out-quint ${
+        list ? `flex items-stretch rounded-ctl ${selected ? "bg-accent-soft ring-1 ring-sky-400/70" : "hover:bg-white/[0.03]"}`
+          : `rounded-card bg-ink-2 ${selected ? "shadow-glow ring-2 ring-sky-400" : "ring-1 ring-white/[0.05] hover:ring-white/[0.16]"}`
       }`}
       onMouseEnter={(e) => {
         if (editing || e.buttons || dragActive() || !ref.current) return;
@@ -152,58 +158,66 @@ function AssetCardImpl(props: Props) {
         onMenu(card, e.clientX, e.clientY);
       }}
     >
-      <div data-thumb className={`relative overflow-hidden ${isAudio ? "waveform-surface" : "bg-[#1b1b1f]"}`} style={{ height: thumbHeight, width: list ? Math.min(100, props.width / 3) : undefined, flexShrink: 0 }}>
+      <div data-thumb className={`relative overflow-hidden ${isAudio ? "waveform-surface" : "bg-ink-1"} ${list ? "rounded-l-ctl" : ""}`} style={{ height: thumbHeight, width: list ? Math.min(100, props.width / 3) : undefined, flexShrink: 0 }}>
         {url ? (
           <img
             src={url}
             alt=""
             draggable={false}
             decoding="async"
-            className={`h-full w-full ${isAudio ? "object-contain" : "object-cover"}`}
+            className={`h-full w-full ${isAudio ? "object-contain" : "object-cover"} ${list ? "" : "transition-[scale] duration-[400ms] ease-out-quint group-hover:scale-[1.04]"}`}
             onError={() => setBrokenUrl(url)}
           />
         ) : fault && !list ? (
           <div className="grid h-full place-items-center"><DerivedMediaFault card={card} broken={broken} /></div>
         ) : (
-          <div className="grid h-full w-full place-items-center text-zinc-600">
+          <div className="grid h-full w-full place-items-center text-white/[0.16]">
             <Icon size={Math.min(40, Math.max(22, thumbHeight / 4))} strokeWidth={1.3} />
             {pending && <span data-media-pending title="路径已登记，媒体信息待补齐"
-              className="absolute bottom-1 right-1.5 rounded bg-black/50 px-1 text-[10px] text-zinc-300">待补齐</span>}
+              className="absolute bottom-1.5 right-1.5 rounded-[4px] bg-black/60 px-1 py-px text-[10px] leading-[14px] text-zinc-300">待补齐</span>}
           </div>
         )}
-        {visibility.kind && (
-          <span className={`absolute left-1.5 rounded-sm bg-black/65 px-1 py-px text-[10px] font-medium tracking-wide text-zinc-200 ${isAudio ? "bottom-1.5" : "top-1.5"}`}>
+        <div className="absolute inset-x-1.5 top-1.5 flex items-start justify-end gap-1">
+          {visibility.kind && !kindAtBottom && (
+            <span className="mr-auto min-w-0 truncate rounded-[4px] bg-black/60 px-1 py-px text-[10px] font-semibold leading-[14px] tracking-wide text-zinc-100" title={kind}>
+              {kind}
+            </span>
+          )}
+          {card.rating > 0 && (
+            <span data-rating={card.rating} className="shrink-0 rounded-[4px] bg-black/60 px-1 py-px text-[10px] font-medium leading-[14px] tabular-nums text-amber-300">
+              ★{card.rating}
+            </span>
+          )}
+          {card.has_note && (
+            <span title="有备注" className="shrink-0 rounded-[4px] bg-black/60 p-[3px] text-amber-300">
+              <StickyNote size={10} />
+            </span>
+          )}
+          {copyrightStatus && <AssetCopyrightBadge status={copyrightStatus} manual={card.copyright_status_manual} source={card.copyright_source} />}
+        </div>
+        {visibility.kind && kindAtBottom && (
+          <span className="absolute bottom-1.5 left-1.5 rounded-[4px] bg-black/60 px-1 py-px text-[10px] font-semibold leading-[14px] tracking-wide text-zinc-100">
             {kind}
-          </span>
-        )}
-        {card.rating > 0 && (
-          <span data-rating={card.rating} className={`absolute top-1.5 rounded-sm bg-black/65 px-1 py-px text-[10px] tabular-nums text-amber-300 ${card.has_note ? "right-6" : "right-1.5"}`}>
-            ★{card.rating}
-          </span>
-        )}
-        {card.has_note && (
-          <span title="有备注" className="absolute right-1.5 top-1.5 rounded-sm bg-black/65 p-0.5 text-amber-300">
-            <StickyNote size={11} />
           </span>
         )}
         {phase === "charging" && (
           <span className="absolute inset-x-0 bottom-0 h-[2px] bg-white/10">
-            <span className="charge-bar block h-full bg-sky-400/80" style={{ "--charge-duration": `${HOVER_DELAY_MS}ms` } as CSSProperties} />
+            <span className="charge-bar block h-full bg-sky-400 shadow-[0_0_6px_var(--color-accent)]" style={{ "--charge-duration": `${HOVER_DELAY_MS}ms` } as CSSProperties} />
           </span>
         )}
       </div>
-      <div className={`flex min-w-0 flex-col justify-center px-2 leading-tight ${list ? "flex-1" : "h-10"}`}>
-        {editing ? <AssetNameEditor id={id} place={props.lane} /> : visibility.name && <span data-asset-name className="truncate text-[12px] text-zinc-200" title={card.file_name ?? ""}>
+      <div className={`flex min-w-0 flex-col justify-center leading-tight ${reasonText ? "" : "gap-0.5"} ${list ? "flex-1 px-3" : "h-10 px-2"}`}>
+        {editing ? <AssetNameEditor id={id} place={props.lane} /> : visibility.name && <span data-asset-name className={`truncate text-[12px] ${selected ? "text-white" : "text-zinc-100"}`} title={card.file_name ?? ""}>
           {card.file_name ?? "（未命名）"}
         </span>}
         {list && fault && !editing && <DerivedMediaFault card={card} broken={broken} />}
-        {!editing && !(list && fault) && visibility.secondary && secondary && <span className="truncate text-[10.5px] tabular-nums text-zinc-400">
+        {!editing && !(list && fault) && visibility.secondary && secondary && <span className="truncate text-[11px] tabular-nums text-fg-muted">
           {secondary}
         </span>}
         {!editing && reasonText && (
-          <span data-testid="ai-hit-reason" className="flex min-w-0 gap-1 text-[10px] text-sky-300" title={reasonText}>
+          <span data-testid="ai-hit-reason" className="flex min-w-0 gap-1 text-[10px] text-sky-200" title={reasonText}>
             {reasonText.split(" · ").slice(0, 2).map((reason) => (
-              <span key={reason} className="min-w-0 truncate rounded-full bg-sky-400/10 px-1.5">{reason}</span>
+              <span key={reason} className="min-w-0 truncate rounded-full bg-accent-soft px-1.5">{reason}</span>
             ))}
           </span>
         )}

@@ -194,13 +194,13 @@ export function AssetGrid(props: Props) {
           })}
         </div>
       )}
-      {marquee.box && <div aria-hidden="true" className="pointer-events-none absolute z-20 border border-sky-500 bg-sky-500/20"
+      {marquee.box && <div aria-hidden="true" className="pointer-events-none absolute z-20 rounded-[3px] border border-sky-400/80 bg-sky-400/[0.12]"
         style={{ left: marquee.box.left, top: marquee.box.top, width: Math.max(1, marquee.box.right - marquee.box.left),
           height: Math.max(1, marquee.box.bottom - marquee.box.top) }} />}
       {pages.loading && items.length > 0 && (
-        <div className="pointer-events-none sticky bottom-2 flex justify-center">
-          <span className="flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-[11px] text-zinc-400">
-            <Loader2 size={12} className="animate-spin" /> 加载更多…
+        <div className="pointer-events-none sticky bottom-3 flex justify-center">
+          <span className="flex animate-rise-in items-center gap-1.5 rounded-full bg-ink-3/95 px-3 py-1 text-[11px] text-fg-muted shadow-float backdrop-blur-md">
+            <Loader2 size={12} className="animate-spin text-sky-300" /> 加载更多…
           </span>
         </div>
       )}
@@ -212,23 +212,25 @@ function EmptyState(props: Props) {
   const { pages } = props;
   if (!props.rootsLoaded || (pages.loading && pages.total === null)) {
     return (
-      <div className="grid h-full place-items-center text-zinc-500">
+      <div className="grid h-full place-items-center text-fg-faint">
         <Loader2 size={20} className="animate-spin" />
       </div>
     );
   }
   if (!props.hasRoots) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-        <FolderPlus size={44} strokeWidth={1.2} className="text-zinc-600" />
-        <div>
-          <p className="text-sm text-zinc-300">还没有挂载素材文件夹</p>
-          <p className="mt-1 text-xs text-zinc-500">ClipEX 只建立本地索引，不复制、不移动你的原始文件。</p>
+      <div className="flex h-full animate-rise-in flex-col items-center justify-center gap-4 px-6 text-center">
+        <div className="grid size-16 place-items-center rounded-[14px] bg-ink-2 text-sky-300/80 ring-1 ring-line-strong shadow-[inset_0_1px_0_rgb(255_255_255/.04)]">
+          <FolderPlus size={30} strokeWidth={1.4} />
+        </div>
+        <div className="max-w-sm">
+          <p className="text-[15px] font-medium text-zinc-100">还没有挂载素材文件夹</p>
+          <p className="mt-1.5 text-[12px] leading-relaxed text-fg-muted">ClipEX 只建立本地索引，不复制、不移动你的原始文件。</p>
         </div>
         <button
           type="button"
           onClick={props.onAddFolder}
-          className="rounded-md bg-sky-600/90 px-4 py-1.5 text-sm text-white hover:bg-sky-500"
+          className="h-8 rounded-ctl bg-sky-500 px-3.5 text-[12px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97]"
         >
           添加素材文件夹
         </button>
@@ -236,12 +238,14 @@ function EmptyState(props: Props) {
     );
   }
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-zinc-500">
-      <SearchX size={36} strokeWidth={1.2} className="text-zinc-600" />
-      <p className="text-sm text-zinc-400">
+    <div className="flex h-full animate-rise-in flex-col items-center justify-center gap-3 px-6 text-center">
+      <div className="grid size-14 place-items-center rounded-[12px] bg-ink-2 text-fg-faint ring-1 ring-line">
+        <SearchX size={26} strokeWidth={1.4} />
+      </div>
+      <p className="max-w-md text-[13px] text-zinc-300">
         {pages.error ? `加载失败：${pages.error}` : props.scanning ? "正在登记素材路径，完成后自动显示…" : (props.emptyMessage ?? "当前筛选下没有素材")}
       </p>
-      {!pages.error && !props.scanning && !props.emptyMessage && <p className="text-xs">可尝试切换筛选，或点击顶部「重新扫描」。</p>}
+      {!pages.error && !props.scanning && !props.emptyMessage && <p className="-mt-1.5 text-[12px] text-fg-faint">可尝试切换筛选，或点击顶部「重新扫描」。</p>}
     </div>
   );
 }

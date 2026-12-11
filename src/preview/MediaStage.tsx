@@ -117,7 +117,8 @@ export function MediaStage() {
 
   return (
     <>
-      <div className={quickVideo ? "pointer-events-none fixed inset-x-[72px] bottom-20 top-14 z-[60] grid place-items-center overflow-hidden" : "contents"}>
+      {/* Stage-in lives on this wrapper; the zoomed video element keeps its CSS-variable translate/scale untouched. */}
+      <div className={quickVideo ? "pointer-events-none fixed inset-x-[72px] bottom-20 top-14 z-[60] grid animate-stage-in place-items-center overflow-hidden" : "contents"}>
         <video
           key={`video-${videoKey}`}
           ref={registerStageVideo}
@@ -170,7 +171,7 @@ function HoverControls() {
         <HoverProgress key={`${cardId}-${kind}`} kind={kind} />
       )}
       {phase === "fallback" ? (
-        <div className="relative m-1.5 rounded bg-black/85 px-2 py-1.5 text-[11px] leading-snug text-zinc-200 ring-1 ring-white/10">
+        <div className="relative m-1.5 animate-fade-in rounded-ctl bg-ink-1/90 px-2 py-1.5 text-[11px] leading-snug text-zinc-200 shadow-float backdrop-blur-md">
           <div className="flex items-start gap-1.5">
             <AlertTriangle size={12} className="mt-px shrink-0 text-amber-400" />
             <span title={reason ?? undefined}>{reason}</span>
@@ -190,7 +191,7 @@ function HoverControls() {
         <div className="relative flex items-center justify-end gap-1 p-1.5">
           {phase === "loading" && <Loader2 size={14}
             className={kind === "audio" ? "animate-spin text-zinc-300" : "mr-auto animate-spin text-zinc-300"} />}
-          <VolumeSpeakerControl placement="hover" className="grid size-6 place-items-center rounded bg-black/70 text-zinc-100 ring-1 ring-white/10 hover:bg-black/90" />
+          <VolumeSpeakerControl placement="hover" className="grid size-6 place-items-center rounded-[5px] bg-black/65 text-zinc-100 ring-1 ring-white/10 hover:bg-black/85" />
         </div>
       )}
     </div>

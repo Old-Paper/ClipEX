@@ -16,7 +16,7 @@ interface Props {
 }
 
 const STATUS = { idle: "", dirty: "待保存", saving: "保存中…", saved: "已保存", failed: "保存失败" };
-const BUTTON = "rounded border border-white/15 px-1.5 py-1 text-left text-zinc-200 hover:bg-white/10";
+const BUTTON = "rounded-ctl border border-line-strong bg-white/[0.03] px-2 py-1 text-left text-zinc-200 enabled:hover:border-line-hover enabled:hover:bg-white/[0.06] enabled:active:scale-[.97]";
 
 type Resolution = "merge" | "overwrite" | "adopt";
 
@@ -65,19 +65,19 @@ export function NoteEditor({ id, initial, initialUpdatedAt, focusRequest, onSave
   const status = overwriting ? "正在提交覆盖…" : state.conflict ? "冲突 · 自动保存已暂停" : state.manual ? "待手动保存" : STATUS[state.phase];
   return (
     <section aria-label="备注编辑">
-      <label className="flex items-center justify-between gap-2 text-[11px] text-zinc-300" htmlFor="asset-note">
-        备注 <span role="status" className="text-[10px] text-zinc-400">{status}</span>
+      <label className="flex items-center justify-between gap-2 text-[11px] font-medium tracking-wide text-fg-faint" htmlFor="asset-note">
+        备注 <span role="status" className={`text-[10px] font-normal tracking-normal ${state.conflict ? "text-amber-300/90" : "text-fg-muted"}`}>{status}</span>
       </label>
       <textarea id="asset-note" ref={textarea} rows={3} value={state.body} readOnly={overwriting} placeholder="添加素材备注…"
         onChange={(e) => change(e.currentTarget.value)} onBlur={flush}
         onCompositionStart={() => { composing.current = true; window.clearTimeout(timer.current); }}
         onCompositionEnd={(e) => { composing.current = false; change(e.currentTarget.value); }}
-        className="mt-1 block min-h-14 w-full resize-y rounded border border-white/[0.09] bg-black/15 px-2 py-1.5 text-[11px] text-zinc-200 outline-none focus:border-sky-500/60" />
+        className="mt-1.5 block min-h-16 w-full resize-y rounded-ctl border border-line-strong bg-ink-0 px-2.5 py-1.5 text-[12px] leading-relaxed text-zinc-200 outline-none transition-[border-color,box-shadow] hover:border-line-hover focus:border-sky-400/60 focus:shadow-[0_0_0_3px_var(--color-accent-soft)]" />
       {state.conflict && <ConflictPanel local={state.body} remote={state.conflict} disabled={overwriting} onResolve={resolve} />}
-      {state.phase === "failed" && <p role="alert" className="mt-1 break-words text-[11px] text-amber-300">{errorText(state.error)}</p>}
+      {state.phase === "failed" && <p role="alert" className="mt-1.5 break-words text-[11px] text-amber-300">{errorText(state.error)}</p>}
       {!state.conflict && (state.manual || state.phase === "failed") && (
         <button type="button" onClick={() => void session.flush(saved.current, true)} onKeyDown={retainSpace}
-          className={`mt-1 text-[11px] ${BUTTON}`}>
+          className={`mt-1.5 text-[11px] ${BUTTON}`}>
           {state.phase === "failed" ? "重试保存" : "保存草稿"}
         </button>
       )}
@@ -87,8 +87,8 @@ export function NoteEditor({ id, initial, initialUpdatedAt, focusRequest, onSave
 
 function ConflictPanel({ local, remote, disabled, onResolve }: { local: string; remote: NoteConflict; disabled: boolean; onResolve: (action: Resolution) => void }) {
   return (
-    <div className="mt-1.5 space-y-1.5 rounded border border-amber-400/30 bg-amber-400/5 p-1.5 text-[11px]">
-      <p className="text-amber-200">其他写入已更新备注。两稿均已保留，请选择如何处理。</p>
+    <div className="mt-2 animate-fade-in space-y-1.5 rounded-card border border-amber-400/25 bg-amber-400/[0.05] p-1.5 text-[11px]">
+      <p className="text-amber-200/95">其他写入已更新备注。两稿均已保留，请选择如何处理。</p>
       <div className="grid grid-cols-2 gap-1">
         <DraftPreview title="我的草稿" body={local} />
         <DraftPreview title="最新版本" body={remote.body} />
@@ -104,9 +104,9 @@ function ConflictPanel({ local, remote, disabled, onResolve }: { local: string; 
 
 function DraftPreview({ title, body }: { title: string; body: string }) {
   return (
-    <div className="min-w-0 rounded bg-black/20 p-1 text-zinc-300">
-      <p className="font-medium">{title}</p>
-      <pre tabIndex={0} aria-label={title} className="mt-0.5 max-h-28 overflow-y-auto whitespace-pre-wrap break-words font-sans">{body || "（空备注）"}</pre>
+    <div className="min-w-0 rounded-ctl bg-black/25 p-1.5 text-zinc-300 ring-1 ring-inset ring-white/[0.04]">
+      <p className="font-medium text-fg-muted">{title}</p>
+      <pre tabIndex={0} aria-label={title} className="mt-0.5 max-h-28 overflow-y-auto whitespace-pre-wrap break-words font-sans text-zinc-200">{body || "（空备注）"}</pre>
     </div>
   );
 }

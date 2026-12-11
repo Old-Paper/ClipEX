@@ -85,7 +85,7 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
   const canSeek = interactive && phase === "playing" && seconds > 0;
 
   if (card && hasDerivedFault(card, broken)) return hover ? null : (
-    <div className="waveform-surface grid aspect-video place-items-center rounded-lg">
+    <div className="waveform-surface grid aspect-video place-items-center rounded-card shadow-float">
       <DerivedMediaFault card={card} broken={broken} />
     </div>
   );
@@ -93,7 +93,7 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
     <div
       data-waveform={interactive ? "seek" : "hover"}
       className={`waveform-surface isolate overflow-hidden ${
-        interactive ? "relative aspect-video rounded-lg ring-1 ring-white/10" : "absolute inset-0"
+        interactive ? "relative aspect-video rounded-card shadow-float" : "absolute inset-0"
       } ${canSeek ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-400" : "pointer-events-none"}`}
       role={interactive ? "slider" : undefined}
       aria-hidden={interactive ? undefined : true}
@@ -113,7 +113,7 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
             data-waveform-fill style={{ clipPath: `inset(0 calc(100% - ${fill}) 0 0)` }} />
         </>
       ) : (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center text-zinc-500">
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-fg-faint">
           <Music2 className={interactive ? "size-12" : "size-7"} strokeWidth={1.4} />
           <span className="absolute inset-x-0 top-1/2 h-px bg-white/10" />
           <span className="absolute left-0 top-1/2 h-px bg-sky-400" style={{ width: fill }} />
@@ -121,7 +121,7 @@ export function AudioWaveform({ hover = false }: { hover?: boolean }) {
       )}
       {interactive && (
         <span
-          className="pointer-events-none absolute inset-y-0 w-px bg-sky-200/90 shadow-[0_0_6px_#38bdf8]"
+          className="pointer-events-none absolute inset-y-0 w-px bg-sky-200/90 shadow-[0_0_8px_var(--color-accent-ring)]"
           style={{ left: `clamp(0px, ${fill}, calc(100% - 1px))` }}
         />
       )}
@@ -137,10 +137,12 @@ export function AudioWaveformProgress() {
   return (
     <div data-waveform-progress role="slider" aria-label="音频进度条" aria-disabled={!canSeek}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} tabIndex={canSeek ? 0 : undefined}
-      className={`flex h-5 items-center rounded focus-visible:outline-2 focus-visible:outline-sky-400 ${canSeek ? "cursor-pointer" : ""}`}
+      className={`group flex h-5 items-center rounded-ctl focus-visible:outline-2 focus-visible:outline-sky-400 ${canSeek ? "cursor-pointer" : ""}`}
       onClick={canSeek ? seekByPointer : undefined} onKeyDown={canSeek ? seekByKey : undefined}>
-      <span className="pointer-events-none block h-1 w-full overflow-hidden rounded-full bg-white/10">
-        <span className="block h-full rounded-full bg-sky-400" style={{ width: `${pct}%` }} />
+      <span className="pointer-events-none relative block h-[3px] w-full rounded-full bg-white/[0.12]">
+        <span className="absolute inset-y-0 left-0 rounded-full bg-sky-400" style={{ width: `${pct}%` }} />
+        <span aria-hidden="true" style={{ left: `${pct}%` }}
+          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-zinc-50 shadow-[0_0_0_1px_rgb(0_0_0/.35),0_2px_6px_rgb(0_0_0/.45)] transition-[scale] duration-200 ease-spring group-hover:scale-100 group-focus-visible:scale-100 group-aria-disabled:hidden" />
       </span>
     </div>
   );

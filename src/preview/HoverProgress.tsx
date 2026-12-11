@@ -64,12 +64,12 @@ export function HoverProgress({ kind }: { kind: "audio" | "video" }) {
       data-video-hover-progress={kind === "video" ? true : undefined}
       className="pointer-events-none absolute inset-0">
       {kind === "audio" && !audioOnly && <AudioWaveform hover />}
-      <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/25">
-        <span className="block h-full bg-sky-400" data-hover-progress-fill style={{ width: pct }} />
+      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+        <span className="block h-full rounded-r-full bg-sky-400 shadow-[0_0_6px_var(--color-accent-ring)]" data-hover-progress-fill style={{ width: pct }} />
       </div>
-      <span className="absolute inset-y-0 w-px bg-sky-100/90" data-hover-playhead
+      <span className="absolute inset-y-0 w-px bg-sky-100/90 shadow-[0_0_4px_var(--color-accent-ring)]" data-hover-playhead
         style={{ left: `clamp(0px, ${pct}, calc(100% - 1px))` }} />
-      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-200"
+      <span className="absolute bottom-1.5 left-1.5 rounded-[5px] bg-black/65 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-100 ring-1 ring-white/10"
         data-waveform-time={kind === "audio" ? true : undefined}>
         {formatDuration(time.currentMs)} / {totalMs ? formatDuration(totalMs) : "—"}
       </span>

@@ -26,8 +26,8 @@ export async function exerciseMatrix(client, { root, library, rootId, assets, ip
     assert.equal(inputSchema.type, 'object');
     return name;
   }).sort();
-  assert.equal(registered.length, 15);
-  assert.equal(new Set(registered).size, 15);
+  assert.equal(registered.length, 17);
+  assert.equal(new Set(registered).size, registered.length);
   const tested = new Set();
   async function call(short, args = {}) {
     const name = `clipex_${short}`;
@@ -114,7 +114,14 @@ export async function exerciseMatrix(client, { root, library, rootId, assets, ip
     assert.deepEqual(await snap(), baseline, `${name} did not restore source paths, bytes and metadata`);
   }
   const journal = await recent();
+  const deletion = await call('delete_assets', { asset_ids: ids, dry_run: true });
+  assert.equal(deletion.would_trash_count, ids.length);
+  assert.equal(deletion.index_removed_count, 0);
+  assert.deepEqual(await snap(), baseline);
   const ai = await exerciseAiQueue({ call, ipc, root, rootId, assetId: bare.id, snap, baseline });
+  const queue = await call('ai_queue_status');
+  assert.equal(queue.queue_available, true);
+  assert(Number.isInteger(queue.counts.pending));
   assert.deepEqual(await recent(), journal, 'AI must not produce a reversible batch');
   assert.deepEqual([...tested].sort(), registered);
   return { registered, toolsTested: tested.size, reversibleBatches: cases.length, dryRunAndUndoVerified: true,

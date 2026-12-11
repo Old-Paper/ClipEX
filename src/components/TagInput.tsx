@@ -23,24 +23,24 @@ export function TagInput({ tags, onSubmit, exclude = [], disabled = false, label
     setInput("");
   }
   return (
-    <div className="relative mt-1" onBlur={(e) => {
+    <div className="relative mt-1.5" onBlur={(e) => {
       if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
     }}>
-      <div className="flex rounded border border-white/[0.09] bg-black/15 focus-within:border-sky-500/60">
+      <div className="flex h-7 items-center rounded-ctl border border-line-strong bg-ink-0 transition-[border-color,box-shadow] hover:border-line-hover focus-within:border-sky-400/60 focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]">
         <input data-asset-tag-input value={input} aria-label={label} placeholder="例如：特效/火焰" disabled={disabled}
           onFocus={() => setFocused(true)} onChange={(e) => setInput(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") setFocused(false);
             if (e.key === "Enter") { e.preventDefault(); submit(text); }
-          }} className="min-w-0 flex-1 bg-transparent px-2 py-1 text-[11px] outline-none" />
+          }} className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-[12px] text-zinc-200 outline-none disabled:opacity-50" />
         <button type="button" aria-label={`确认${label}`} disabled={!text || disabled} onClick={() => submit(text)}
-          className="px-1.5 text-sky-300 hover:text-sky-100 disabled:opacity-35"><Plus size={13} /></button>
+          className="mr-0.5 grid size-6 shrink-0 place-items-center rounded-[4px] text-sky-300 enabled:hover:bg-white/[0.06] enabled:hover:text-sky-100 enabled:active:scale-90 disabled:opacity-35"><Plus size={13} /></button>
       </div>
       {!!candidates.length && (
-        <div className="absolute inset-x-0 top-full z-10 mt-0.5 rounded border border-white/10 bg-[#232328] p-0.5 shadow-lg">
+        <div className="absolute inset-x-0 top-full z-10 mt-1 origin-top animate-pop-in rounded-card bg-ink-3 p-1 shadow-float">
           {candidates.map(({ tag }) => <button key={tag} type="button" onClick={() => submit(tag)}
-            className="block w-full truncate rounded px-2 py-1 text-left text-[11px] hover:bg-white/[0.08]">{tag}</button>)}
+            className="block h-7 w-full truncate rounded-[5px] px-2 text-left text-[12px] leading-7 text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100">{tag}</button>)}
         </div>
       )}
     </div>

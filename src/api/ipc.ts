@@ -10,6 +10,7 @@ import type { AssetDetail } from "../types/generated/AssetDetail";
 import type { AssetMediaSpecs } from "../types/generated/AssetMediaSpecs";
 import type { AssetRightsView } from "../types/generated/AssetRightsView";
 import type { SaveAssetRightsRequest } from "../types/generated/SaveAssetRightsRequest";
+import type { SetAssetCopyrightStatusesRequest } from "../types/generated/SetAssetCopyrightStatusesRequest";
 import type { NoteWriteResult } from "../types/generated/NoteWriteResult";
 import type { TagSummary } from "../types/generated/TagSummary";
 import type { AssetPathInfo } from "../types/generated/AssetPathInfo";
@@ -239,6 +240,10 @@ export function getAssetRights(assetId: string): Promise<AssetRightsView> {
 
 export function saveAssetRights(request: SaveAssetRightsRequest): Promise<AssetRightsView> {
   return invoke("save_asset_rights", { request });
+}
+
+export function setAssetCopyrightStatuses(request: SetAssetCopyrightStatusesRequest): Promise<void> {
+  return invoke("set_asset_copyright_statuses", { request });
 }
 
 export function openAssetSourceUrl(assetId: string): Promise<void> {

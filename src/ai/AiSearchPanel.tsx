@@ -22,7 +22,7 @@ export function AiSemanticButton({ search, onOpenAiSettings }: { search: AiSearc
     <button type="button" data-testid="ai-semantic-search" disabled={search.enabled && (!search.draft || search.currentPending)}
       title={search.enabled ? "主动发送当前搜索文字到已配置的 AI 服务；不发送素材或备注" : "尚未启用 AI，前往设置"}
       onKeyDown={keepSpaceOnButton} onClick={() => runAiSearch(search, onOpenAiSettings)}
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 hover:bg-white/10 disabled:opacity-40 ${search.enabled ? "text-sky-200" : "text-zinc-400"}`}>
+      className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] px-2 text-[11px] active:scale-[.96] disabled:opacity-40 ${search.enabled ? "bg-accent-soft text-sky-100 hover:bg-sky-400/20" : "text-fg-muted hover:bg-white/[0.06] hover:text-zinc-200"}`}>
       <Sparkles size={12} aria-hidden="true" />AI 搜索
     </button>
   );

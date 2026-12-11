@@ -17,10 +17,9 @@ pub(super) fn parse(text: &str) -> Result<Object, MergeError> {
     Ok(map)
 }
 
-pub(super) fn from_local(mut map: Object) -> Result<Object, MergeError> {
+pub(super) fn from_local(mut map: Object) -> Object {
     map.retain(|key, _| namespace(key));
-    validate(&map)?;
-    Ok(map)
+    map
 }
 
 pub(super) fn retain_local(current: &str, new: &str) -> Result<Object, MergeError> {
@@ -59,7 +58,7 @@ fn object_is_safe(map: &Object, depth: usize) -> bool {
     })
 }
 
-fn value_is_safe(value: &Value, depth: usize) -> bool {
+pub(super) fn value_is_safe(value: &Value, depth: usize) -> bool {
     if depth > 32 {
         return false;
     }

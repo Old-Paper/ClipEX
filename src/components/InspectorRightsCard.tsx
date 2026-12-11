@@ -20,8 +20,9 @@ const SOURCE_FIELDS = [
   { key: "source_url", label: "原网页 URL", marker: "url" },
 ] as const;
 
-const INPUT = "mt-1 block w-full min-w-0 rounded border border-white/[0.09] bg-black/15 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-sky-500/60 disabled:opacity-50";
-const BUTTON = "min-h-7 rounded border border-white/[0.09] bg-white/[0.035] px-2 text-[11px] text-zinc-200 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40";
+const INPUT = "mt-1 block w-full min-w-0 rounded-ctl border border-line-strong bg-ink-0 px-2 py-1 text-[11px] text-zinc-200 outline-none transition-[border-color,box-shadow] hover:border-line-hover focus:border-sky-400/60 focus:shadow-[0_0_0_3px_var(--color-accent-soft)] disabled:opacity-50";
+const BUTTON = "min-h-7 rounded-ctl border border-line-strong bg-white/[0.03] px-2.5 text-[11px] text-zinc-200 enabled:hover:border-line-hover enabled:hover:bg-white/[0.06] enabled:active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-40";
+const LABEL = "block text-fg-muted";
 
 function retainSpace(event: KeyboardEvent<HTMLElement>) {
   const tag = (event.target as HTMLElement).tagName;
@@ -119,16 +120,16 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
 
   return (
     <section aria-label="版权与来源" data-testid="rights-card" aria-busy={pending || importing || (!rule && !loadError)} onKeyDown={retainSpace}
-      className="mt-2.5 space-y-2 rounded border border-white/[0.09] bg-black/10 p-2 text-[11px] text-zinc-300">
-      <h4 className="font-medium text-zinc-100">版权与来源</h4>
+      className="mt-3 space-y-2.5 border-t border-line pt-3 text-[11px] text-zinc-300">
+      <h4 className="font-medium tracking-wide text-fg-faint">版权与来源</h4>
       {!rule ? (
         loadError ? <p role="alert">无法读取版权信息。 <button type="button" className={BUTTON} onClick={retryLoad}>重试</button></p>
-          : <p role="status">正在读取版权信息…</p>
+          : <p role="status" className="text-fg-faint">正在读取版权信息…</p>
       ) : (
         <>
           <RightsStatusMenu rule={rule} manualStatus={source.license_status} onChoose={(status) => saveInput("license_status", status)} />
-          <div className="space-y-1.5">
-            <h5 className="font-medium text-zinc-200">使用规则</h5>
+          <div className="space-y-1.5 rounded-card border border-line bg-ink-2/60 p-2">
+            <h5 className="font-medium text-zinc-300">使用规则</h5>
             <p data-testid="rights-usage-rule" className="break-words text-zinc-300">{rule.usage_rule}</p>
             {rule.certificate_recommended && (
               <p data-testid="rights-certificate-recommended" className="text-amber-200">建议保存原始授权证书，便于日后核验或申诉。</p>
@@ -142,7 +143,7 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
             )}
           </div>
           {SOURCE_FIELDS.map(({ key, label, marker }) => (
-            <label key={key} className="block">
+            <label key={key} className={LABEL}>
               {label}
               <input className={INPUT} data-testid={`rights-${marker}`} type="text" value={source[key]}
                 list={key === "source_platform" ? listId : undefined} inputMode={key === "source_url" ? "url" : undefined}
@@ -156,7 +157,7 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
               setActionIssue("");
               void openAssetSourceUrl(id).catch(() => setActionIssue("无法打开已保存的原网页。"));
             }}>打开原网页</button>}
-          <label className="block">
+          <label className={LABEL}>
             下载日期
             <input type="date" min="1970-01-01" className={INPUT} data-testid="rights-date"
               value={dateInputValue(source.downloaded_at)}
@@ -167,16 +168,16 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
                 }
               }} onBlur={() => saveField("downloaded_at")} />
           </label>
-          <details data-testid="rights-certificate-details" className="border-t border-white/[0.08] pt-2">
-            <summary className="cursor-pointer select-none text-zinc-200" data-testid="rights-certificate-status">
+          <details data-testid="rights-certificate-details" className="border-t border-line pt-2.5">
+            <summary className="cursor-pointer select-none text-zinc-300 marker:text-fg-faint hover:text-zinc-100" data-testid="rights-certificate-status">
               授权证书 · {savedCertificate === "" ? "未保存" : `已保存${savedAt ? ` · ${savedAt}` : ""}`}
             </summary>
-            <label className="mt-2 block">
+            <label className={`mt-2 ${LABEL}`}>
               授权证书正文（纯文本）
               <textarea rows={4} className={`${INPUT} resize-y selectable-text`} data-testid="rights-certificate-text" disabled={certificateBusy}
                 value={shownCertificate} onChange={(event) => setCertificateDraft(event.currentTarget.value)} />
             </label>
-            <label className="mt-2 block">
+            <label className={`mt-2 ${LABEL}`}>
               导入 .txt（UTF-8，最多 256 KiB）
               <input type="file" accept=".txt,text/plain" className={`${INPUT} text-[10px]`} data-testid="rights-certificate-file"
                 disabled={certificateBusy} onChange={(event) => {
@@ -185,15 +186,15 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
                   if (file) void importCertificate(file);
                 }} />
             </label>
-            <div className="mt-2 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               <button type="button" data-testid="rights-save-certificate" className={BUTTON}
                 disabled={certificateBusy || shownCertificate === savedCertificate} onClick={() => commitCertificate(shownCertificate)}>保存证书</button>
               <button type="button" data-testid="rights-clear-certificate" className={BUTTON}
                 disabled={certificateBusy || (savedCertificate === "" && shownCertificate === "")} onClick={() => commitCertificate("")}>清空证书</button>
             </div>
           </details>
-          <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
-            <div className="flex flex-wrap gap-1">
+          <div className="space-y-1.5 border-t border-line pt-2.5">
+            <div className="flex flex-wrap gap-1.5">
               <button type="button" data-testid="rights-copy-certificate" className={BUTTON}
                 disabled={!savedCertificate.trim() || certificateBusy} onClick={() => void copy(savedCertificate, "已复制证书原文")}>复制证书原文</button>
               <button type="button" data-testid="rights-copy-dispute" className={BUTTON}
@@ -201,12 +202,12 @@ export function InspectorRightsCard({ id, scopeEpoch, readScope }: {
             </div>
             {rule.effective_badge === "non_commercial" && <p data-testid="rights-reference" className="text-rose-300">{REFERENCE_WARNING}</p>}
             {dispute?.warning && <p data-testid="rights-unverified" className="text-amber-200">{dispute.warning}</p>}
-            {dispute && <p data-testid="rights-dispute-length" className="text-zinc-400">申诉文案：{dispute.characters} 字符</p>}
+            {dispute && <p data-testid="rights-dispute-length" className="tabular-nums text-fg-muted">申诉文案：{dispute.characters} 字符</p>}
             {dispute?.overLimit && <p data-testid="rights-over-limit" className="text-amber-200">超过 2000 字符；请粘贴后手动精简。</p>}
-            <p className="text-zinc-400">仅复制到剪贴板，不会提交；请在外发前核对。</p>
+            <p className="text-fg-faint">仅复制到剪贴板，不会提交；请在外发前核对。</p>
           </div>
-          {pending && <p role="status">正在保存版权信息…</p>}
-          {copyFeedback && <p role="status" data-testid="rights-copy-feedback">{copyFeedback}</p>}
+          {pending && <p role="status" className="text-fg-muted">正在保存版权信息…</p>}
+          {copyFeedback && <p role="status" data-testid="rights-copy-feedback" className="text-emerald-300/90">{copyFeedback}</p>}
           {(actionIssue || saveIssue) && <p role="alert" data-testid="rights-error" className="break-words text-rose-300">{actionIssue || saveIssue}</p>}
         </>
       )}

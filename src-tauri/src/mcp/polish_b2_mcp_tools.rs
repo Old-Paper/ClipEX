@@ -136,13 +136,14 @@ fn tree(path: &Path) -> DiskSnapshot {
 #[test]
 fn limits_write_gate_and_catalog() {
     let f = Fixture::new();
-    assert_eq!(schema::tools().len(), 15);
+    assert_eq!(schema::tools().len(), 17);
     let snap = f.snapshot();
-    for tool in [RIGHTS, FOLDERS, AI] {
+    for tool in [RIGHTS, FOLDERS, AI, "clipex_delete_assets"] {
         assert_eq!(
             f.engine
                 .tool(tool, json!({"dry_run":true}), false)
                 .unwrap_err()
+                .base
                 .code,
             "mcp_write_disabled"
         );

@@ -4,7 +4,7 @@
 use rusqlite::{params_from_iter, types::Value, OptionalExtension, Transaction};
 
 use super::{
-    cards::{media_type_key, read_card, CARD_FIELDS, ONLINE_FROM},
+    cards::{card_fields, media_type_key, read_card, ONLINE_FROM},
     cards_options,
     folders::normalize_folder_filter,
     tags::{normalize_tag, validate_rating},
@@ -226,8 +226,10 @@ impl Filters {
             .query_row(params_from_iter(&self.values), |row| row.get(0))?;
         let limit = self.bind(i64::from(limit));
         let offset = self.bind(i64::from(offset));
+        let fields = card_fields();
+        let rights = cards_options::RIGHTS_JOIN;
         let mut stmt = tx.prepare_cached(&format!(
-            "SELECT {CARD_FIELDS} {ONLINE_FROM} {rights} {filter}
+            "SELECT {fields} {ONLINE_FROM} {rights} {filter}
             ORDER BY {order} LIMIT ?{limit} OFFSET ?{offset}"
         ))?;
         let items = stmt

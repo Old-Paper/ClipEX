@@ -1,6 +1,8 @@
 // 职责：维护 MCP 服务的本机生命周期、密钥更新与受控用户接口。
 // 输入：应用状态或隔离测试库、私有目录、显式设置与用户操作。
 // 输出：脱敏状态、监听服务、一键复制片段及最近整理批次。
+mod ai_status;
+mod asset_scope;
 mod config;
 mod engine;
 mod execute;
@@ -11,13 +13,16 @@ mod schema;
 mod server;
 mod store;
 mod token;
+mod tool_error;
 mod tools_ai;
+mod tools_delete;
 mod tools_files;
 mod tools_folders;
 mod tools_read;
 mod tools_rights;
 mod tools_tags;
 mod undo;
+mod write_budget;
 
 use std::{
     path::PathBuf,

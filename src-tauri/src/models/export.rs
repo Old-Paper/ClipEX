@@ -24,6 +24,7 @@ pub fn export_bindings(out_dir: &std::path::Path) -> Result<(), ts_rs::ExportErr
     Asset::export_all_to(out_dir)?;
     Note::export_all_to(out_dir)?;
     AssetCardView::export_all_to(out_dir)?;
+    super::SetAssetCopyrightStatusesRequest::export_all_to(out_dir)?;
     AppSettings::export_all_to(out_dir)?;
     super::OnboardingPreferences::export_all_to(out_dir)?;
     crate::commands::onboarding::OnboardingStatus::export_all_to(out_dir)?;

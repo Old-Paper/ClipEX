@@ -6,8 +6,9 @@ export function dragCount(count: number) {
   const element = document.createElement("span");
   element.dataset.assetDragCount = "";
   element.setAttribute("aria-hidden", "true");
-  Object.assign(element.style, { position: "fixed", pointerEvents: "none", zIndex: "1000", padding: "2px 7px",
-    borderRadius: "999px", background: "#075985", color: "white", font: "600 12px system-ui", boxShadow: "0 1px 5px #0008" });
+  Object.assign(element.style, { position: "fixed", pointerEvents: "none", zIndex: "1000", padding: "1px 7px",
+    borderRadius: "999px", background: "var(--color-sky-500)", color: "white", font: "600 11px/16px var(--font-sans)",
+    fontVariantNumeric: "tabular-nums", boxShadow: "0 0 0 1px rgb(255 255 255 / 0.18), var(--shadow-float)" });
   element.textContent = String(count);
   document.body.append(element);
   return {

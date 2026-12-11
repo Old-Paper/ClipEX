@@ -56,14 +56,14 @@ export function PortalDrawer({ workspace, lib }: { workspace: PortalWorkspace; l
     };
   }
   return (
-    <aside data-portal-drawer aria-label="下载归档" className="flex min-h-0 w-[min(340px,48%)] shrink-0 flex-col border-l border-white/10 bg-[#1d1d22] text-xs">
-      <header className="flex min-w-0 items-center justify-between gap-1 border-b border-white/10 px-2.5 py-2">
-        <h2 className="truncate font-medium">下载归档 <span className="text-emerald-300">{view.queue.length}</span></h2>
+    <aside data-portal-drawer aria-label="下载归档" className="flex min-h-0 w-[min(340px,48%)] shrink-0 flex-col border-l border-line bg-ink-1 text-[12px]">
+      <header className="flex h-10 min-w-0 shrink-0 items-center justify-between gap-1 border-b border-line pl-3 pr-1.5">
+        <h2 className="truncate text-[13px] font-medium text-zinc-100">下载归档 <span className="ml-0.5 rounded-full bg-white/[0.07] px-1.5 text-[11px] font-normal tabular-nums text-fg-muted">{view.queue.length}</span></h2>
         <button type="button" data-portal-close-drawer aria-label="关闭下载抽屉" title="关闭下载抽屉" onClick={() => setDrawerOpen(false)}
-          className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-zinc-100"><X size={14} aria-hidden="true" /></button>
+          className="grid size-7 place-items-center rounded-ctl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-[.94]"><X size={14} aria-hidden="true" /></button>
       </header>
-      <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-2">
-        {view.queue.length === 0 && <p className="p-2 text-zinc-400">暂无待归档的下载。</p>}
+      <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-2.5">
+        {view.queue.length === 0 && <p className="px-2 py-6 text-center text-fg-faint">暂无待归档的下载。</p>}
         {view.queue.map((item) => (
           <PortalDownloadCard key={`${lib.scopeEpoch}:${item.id}`} item={item} roots={lib.roots} fallback={defaultFor(item)} knownTags={tags}
             includeWebTags={includeWebTags} includeCertificate={includeCertificate} busy={busy} onArchive={archiveItem}
@@ -71,10 +71,10 @@ export function PortalDrawer({ workspace, lib }: { workspace: PortalWorkspace; l
             onCreate={() => { void lib.refreshLibrary().catch((error: unknown) => setError(errorText(error))); }} />
         ))}
       </div>
-      <footer className="grid gap-1.5 border-t border-white/10 p-2.5">
+      <footer className="grid gap-1.5 border-t border-line p-2.5">
         {(error ?? memoryError) && <p role="alert" className="break-all text-red-200">{error ?? memoryError}</p>}
         <button type="button" data-portal-archive-all disabled={busy || view.queue.length === 0 || !routingRootId || directoryMemory === null}
-          onClick={archiveAll} className="rounded bg-emerald-800 px-2 py-1.5 text-emerald-50 hover:bg-emerald-700 disabled:opacity-40">
+          onClick={archiveAll} className="h-8 rounded-ctl bg-sky-500 px-3 font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97] disabled:opacity-40 disabled:hover:bg-sky-500">
           按默认设置全部归档
         </button>
       </footer>

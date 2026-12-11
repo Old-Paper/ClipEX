@@ -180,6 +180,7 @@ pub fn run() {
             commands::portal::portal_clear_directory_memory,
             commands::portal::portal_set_default_directory,
             commands::metadata::edit_assets_recorded,
+            commands::metadata::set_asset_copyright_statuses,
             commands::metadata::replay_asset_edits,
             commands::folders::move_assets_recorded,
             commands::folders::replay_asset_moves,

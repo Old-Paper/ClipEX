@@ -1,7 +1,7 @@
 // 职责：左栏提供目录排序、搜索、实体编辑和回收站入口，保留标签树。
 // 输入：库范围、系统拖放目标、回收站状态和目录动作。
 // 输出：选中目录/标签、本地编辑状态和一次性目录操作。
-import { ChevronDown, FolderOpen, FolderPlus, LayoutGrid, Pencil, Search, Trash2 } from "lucide-react";
+import { ChevronDown, FolderOpen, FolderPlus, FolderSearch, HardDriveDownload, LayoutGrid, Pencil, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { errorText } from "../api/ipc";
 import { useFolderDrag } from "../hooks/useFolderDrag";
@@ -149,14 +149,14 @@ export function Sidebar({ lib, popup, setPopup, dropTarget, assetDrop, trashOpen
     label, checked: value === sort, run: () => { setSort(value); sortButton.current?.focus(); },
   })) : popup?.kind === "context" ? [
     { label: "打开", icon: <FolderOpen size={14} />, run: () => choose(popup.location) },
-    { label: "文件夹中打开", disabled: pending, run: () => perform("文件夹中打开", () => folderActions.reveal(popup.location)) },
+    { label: "文件夹中打开", icon: <FolderSearch size={14} />, disabled: pending, run: () => perform("文件夹中打开", () => folderActions.reveal(popup.location)) },
     { label: "新建子文件夹", icon: <FolderPlus size={14} />, disabled: pending, run: () => startEdit("create", popup.location) },
     { label: "重命名", icon: <Pencil size={14} />, disabled: pending || popup.location.folderPath === null, run: () => startEdit("rename", popup.location, popup.name) },
-    { label: "设为素材网默认入库目录", disabled: pending, run: () => perform("设置默认入库目录", async () => {
+    { label: "设为素材网默认入库目录", icon: <HardDriveDownload size={14} />, groupStart: true, disabled: pending, run: () => perform("设置默认入库目录", async () => {
       await portal.setDefaultDirectory(popup.location.rootId, popup.location.folderPath ?? "");
       notify("已设置素材网默认入库目录", "success");
     }) },
-    { label: "移入回收站", icon: <Trash2 size={14} />, disabled: pending || popup.location.folderPath === null, danger: true,
+    { label: "移入回收站", icon: <Trash2 size={14} />, disabled: pending || popup.location.folderPath === null, danger: true, groupStart: true,
       run: () => perform("移入回收站", () => folderActions.trash(popup.location)) },
   ] : [];
   const events = { onSelect: choose, onContext: context, onDragStart: drag.start, inboxDrop };
@@ -171,8 +171,8 @@ export function Sidebar({ lib, popup, setPopup, dropTarget, assetDrop, trashOpen
     || baseName(root.display_path).toLocaleLowerCase().includes(query)));
 
   return (
-    <aside className="folder-sidebar flex h-full w-[11.25rem] shrink-0 flex-col border-r border-white/[0.07] bg-[#1c1c20] text-[12px] min-[1100px]:w-52" aria-label="素材库">
-      <nav className="flex min-h-[100px] flex-1 flex-col px-2 py-2" aria-label="素材与目录">
+    <aside className="folder-sidebar flex h-full w-48 shrink-0 flex-col border-r border-line bg-ink-1 text-[12px] min-[1100px]:w-56 min-[1400px]:w-60" aria-label="素材库">
+      <nav className="flex min-h-[100px] flex-1 flex-col px-2 pb-1 pt-2" aria-label="素材与目录">
         <button type="button" data-testid="all-assets" aria-current={!trashOpen && !lib.crossSearch && (!selected || selected.folderPath === null) ? "true" : undefined}
           onClick={() => choose(null)} className="folder-sidebar-all">
           <LayoutGrid size={14} />全部素材
@@ -184,7 +184,7 @@ export function Sidebar({ lib, popup, setPopup, dropTarget, assetDrop, trashOpen
               const rect = e.currentTarget.getBoundingClientRect();
               setPopup({ kind: "sort", x: rect.left, y: rect.bottom + 3 });
             }}>
-            文件夹 <ChevronDown size={12} />
+            文件夹 <ChevronDown size={12} className={`transition-transform duration-200 ease-out-quint ${popup?.kind === "sort" ? "rotate-180" : ""}`} />
           </button>
           <button ref={filterButton} type="button" data-testid="folder-search-toggle" aria-label="搜索文件夹" title="搜索文件夹"
             aria-expanded={searchOpen} disabled={edit !== null} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search size={14} /></button>
@@ -220,7 +220,7 @@ export function Sidebar({ lib, popup, setPopup, dropTarget, assetDrop, trashOpen
               </div>
             );
           })}
-          {lib.rootsLoaded && !visibleRoots.length && <p className="px-2 py-1 text-[11px] text-zinc-500">{query ? "没有匹配的文件夹" : "暂无挂载目录"}</p>}
+          {lib.rootsLoaded && !visibleRoots.length && <p className="px-2 py-1.5 text-[11px] text-fg-faint">{query ? "没有匹配的文件夹" : "暂无挂载目录"}</p>}
         </div>
       </nav>
       <TagSection lib={lib} onSelect={onLeaveTrash} />

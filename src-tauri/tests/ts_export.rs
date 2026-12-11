@@ -33,6 +33,8 @@ const EXPECTED: &[&str] = &[
     "Asset",
     "Note",
     "AssetCardView",
+    "CopyrightStatus",
+    "SetAssetCopyrightStatusesRequest",
     "MediaType",
     "ThumbStatus",
     "AppSettings",

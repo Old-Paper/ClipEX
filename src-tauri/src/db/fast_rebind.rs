@@ -32,6 +32,7 @@ pub(super) fn try_rebind(
         "SELECT EXISTS (SELECT 1 FROM locations p JOIN assets a USING(asset_id)
            WHERE p.asset_id=?1 AND p.root_id=?2 AND p.missing=0 AND p.fast_rebind_state=1
              AND a.fingerprint=?3 AND a.size_bytes=?4 AND a.rating=0 AND a.extra_json='{}'
+             AND a.copyright_status IS NULL
              AND NOT EXISTS (SELECT 1 FROM notes WHERE asset_id=?1)
              AND NOT EXISTS (SELECT 1 FROM label_sets WHERE asset_id=?1)
              AND NOT EXISTS (SELECT 1 FROM asset_rights WHERE asset_id=?1)
@@ -47,9 +48,10 @@ pub(super) fn try_rebind(
     }
     let old: Option<String> = tx
         .query_row(
-            "SELECT a.asset_id FROM assets a JOIN locations l USING(asset_id)
-          WHERE a.size_bytes=?1 AND a.fingerprint=?2 AND l.root_id=?3
-            AND l.missing=1 AND l.fast_rebind_state=1
+            "SELECT a.asset_id FROM assets a LEFT JOIN locations l USING(asset_id)
+          WHERE a.size_bytes=?1 AND a.fingerprint=?2
+            AND ((l.root_id=?3 AND l.missing=1 AND l.fast_rebind_state=1)
+                  OR (l.asset_id IS NULL AND a.copyright_status IS NOT NULL))
             AND NOT EXISTS (SELECT 1 FROM assets b WHERE b.size_bytes=?1
               AND b.fingerprint=?2 AND b.asset_id!=a.asset_id)",
             params![size, fingerprint, root_id],

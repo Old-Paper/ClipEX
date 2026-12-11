@@ -187,7 +187,7 @@ pub(crate) struct SearchFields<'a> {
 
 // Ordering is lexicographic: high-confidence fields cannot be outweighed by
 // many low-confidence hits. Coverage distinguishes equal-tier candidates.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Rank {
     tier: u8,
     coverage: u16,

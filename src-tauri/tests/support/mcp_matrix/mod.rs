@@ -25,6 +25,8 @@ const MERGE: &str = "clipex_merge_or_rename_tags";
 const RIGHTS: &str = "clipex_batch_fill_rights";
 const FOLDERS: &str = "clipex_manage_folders";
 const AI: &str = "clipex_enqueue_ai_analyze";
+const AI_STATUS: &str = "clipex_ai_queue_status";
+const DELETE: &str = "clipex_delete_assets";
 const UNDO: &str = "clipex_undo_batch";
 const RECENT: &str = "clipex_list_recent_batches";
 

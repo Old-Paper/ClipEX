@@ -34,7 +34,7 @@ export interface AssetPages {
   currentResult: boolean;
   epoch: number;
   loadMore: () => void;
-  collectIds: (active: () => boolean) => Promise<Set<string> | null>;
+  collectIds: (active: () => boolean, observe?: (card: AssetCardView) => void) => Promise<Set<string> | null>;
   patch: (ids: readonly string[], patch: CardPatch) => void;
   reconcile: () => void;
 }
@@ -150,13 +150,14 @@ export function useAssetPages(
     void fetchPages(offset, offset + PAGE_SIZE, generation.current);
   }, [fetchPages]);
 
-  const collectIds = useCallback((active: () => boolean) => {
+  const collectIds = useCallback((active: () => boolean, observe?: (card: AssetCardView) => void) => {
     const gen = generation.current;
     const conditions = query.current;
     const valid = () => enabled && active() && gen === generation.current && isCurrentScope(readScope, scopeEpoch)
       && (readSearchRevision?.() ?? searchRevision) === searchRevision;
     return collectSelectionIds(async (offset) => {
       const { page } = await loadPage({ ...conditions, offset, limit: PAGE_SIZE });
+      if (observe && valid()) page.items.forEach(observe);
       return { ids: page.items.map((card) => card.asset_id), total: page.total };
     }, valid);
   }, [enabled, loadPage, readScope, scopeEpoch, searchRevision, readSearchRevision]);

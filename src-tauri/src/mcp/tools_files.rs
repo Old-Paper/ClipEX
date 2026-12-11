@@ -3,6 +3,7 @@
 // 输出：提交前补偿守卫，冲突时不覆盖目标。
 mod disk;
 mod plan;
+mod sidecars;
 mod state;
 
 use self::{
@@ -10,11 +11,15 @@ use self::{
     plan::name_check,
     state::{conflict, Item},
 };
-use super::tools_folders::{move_dirs, move_dirs_at};
+use super::{
+    tool_error::ToolError,
+    tools_folders::{move_dirs, move_dirs_at},
+};
 use crate::{
     folders::paths::{present, PinnedDir},
     models::IpcError,
 };
+pub(super) use disk::{open as open_identity, Identity};
 pub(super) use plan::plan;
 use rusqlite::Transaction;
 pub(super) use state::FileChange;
@@ -51,7 +56,9 @@ pub(super) fn is_at(
         if item.before.rel != item.after.rel {
             let (other, leaf) = split(&item.expected(!after).rel);
             let dest = parent(pinned, other, true)?;
-            if !dest.missing && present(&dest.path.join(leaf))? {
+            if (!dest.missing && present(&dest.path.join(leaf))?)
+                || !sidecars::is_at(item, &src, &dest, after)?
+            {
                 return Ok(false);
             }
         }
@@ -89,6 +96,12 @@ pub(super) fn check_cleanup(
         .iter()
         .map(String::as_str)
         .chain(change.items.iter().map(|i| i.after.rel.as_str()))
+        .chain(
+            change
+                .items
+                .iter()
+                .flat_map(|i| i.sidecars.iter().map(|sidecar| sidecar.after.as_str())),
+        )
         .collect();
     for rel in &change.created_dirs {
         let mut dir = root.clone();
@@ -115,21 +128,21 @@ pub(super) fn apply(
     change: &FileChange,
     reverse: bool,
     online: &[String],
-) -> Result<AppliedFiles, IpcError> {
+) -> Result<AppliedFiles, ToolError> {
     let mut guard = AppliedFiles {
         steps: Vec::new(),
         completed: 0,
         dir_change: None,
     };
     let dirs = dirs_root(tx, data, change, online)?;
-    let result = (|| {
+    let result = (|| -> Result<(), ToolError> {
         if let Some(root) = dirs.as_ref().filter(|_| !reverse) {
             move_dirs(root, &change.created_dirs, false)?;
             guard.dir_change = Some((root.clone(), change.created_dirs.clone(), false));
         }
         for item in &change.items {
             if !verify(tx, item, reverse)? {
-                return Err(conflict(&item.id));
+                return Err(conflict(&item.id).into());
             }
             let pinned = PinnedDir::root(&state::root(tx, &item.root, online)?, data)
                 .map_err(|_| conflict(&item.id))?;
@@ -144,15 +157,16 @@ pub(super) fn apply(
             let from_path = src.path.join(from_leaf);
             let (file, identity) = open(&from_path, from.rel != to.rel, &item.id)?;
             if identity != item.file {
-                return Err(conflict(&item.id));
+                return Err(conflict(&item.id).into());
             }
             if from.rel != to.rel {
                 state::target_free(tx, &to.key, &item.id)?;
                 let dest = parent(pinned, to_dir, false).map_err(|_| conflict(&item.id))?;
                 let to_path = dest.path.join(to_leaf);
                 if present(&to_path)? {
-                    return Err(conflict(&item.id));
+                    return Err(conflict(&item.id).into());
                 }
+                sidecars::steps(tx, item, &src, &dest, reverse, &mut guard.steps)?;
                 guard.steps.push(Movement {
                     id: item.id.clone(),
                     file,
@@ -160,12 +174,16 @@ pub(super) fn apply(
                     to: to_path,
                     from_pin: Some(src),
                     _to_pin: dest,
+                    sidecar_paths: None,
                 });
             }
             state::write(tx, item, reverse)?;
         }
         for step in &guard.steps {
-            step.run(false)?;
+            step.run(false).map_err(|error| match &step.sidecar_paths {
+                Some((from, to)) => sidecars::apply_error(&step.id, (from, to)),
+                None => error.into(),
+            })?;
             guard.completed += 1;
         }
         if let Some(root) = dirs.as_ref().filter(|_| reverse) {

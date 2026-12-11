@@ -64,6 +64,9 @@ fn card_view_uses_snake_case_and_nulls() {
         thumb_rel_path: None,
         has_note: false,
         size_bytes: None,
+        copyright_status: None,
+        copyright_status_manual: None,
+        copyright_source: None,
     };
     let v = serde_json::to_value(&c).unwrap();
     assert_eq!(v["media_type"], "video");

@@ -22,15 +22,15 @@ fn schema_names(conn: &Connection) -> Vec<String> {
 }
 
 #[test]
-fn empty_db_migrates_to_v6_and_second_start_is_idempotent() {
+fn empty_db_migrates_to_v7_and_second_start_is_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("library.db");
     {
         let mut conn = open_writer(&path).unwrap();
         assert_eq!(user_version(&conn).unwrap(), 0);
         let report = run_migrations(&mut conn).unwrap();
-        assert_eq!((report.from_version, report.to_version), (0, 6));
-        assert_eq!(report.applied, vec![1, 2, 3, 4, 5, 6]);
+        assert_eq!((report.from_version, report.to_version), (0, 7));
+        assert_eq!(report.applied, vec![1, 2, 3, 4, 5, 6, 7]);
         let names = schema_names(&conn);
         for t in [
             "assets",
@@ -55,9 +55,9 @@ fn empty_db_migrates_to_v6_and_second_start_is_idempotent() {
     let mut conn = open_writer(&path).unwrap();
     let before = schema_names(&conn);
     let report = run_migrations(&mut conn).unwrap();
-    assert_eq!((report.from_version, report.to_version), (6, 6));
+    assert_eq!((report.from_version, report.to_version), (7, 7));
     assert!(report.applied.is_empty());
-    assert_eq!(user_version(&conn).unwrap(), 6);
+    assert_eq!(user_version(&conn).unwrap(), 7);
     assert_eq!(schema_names(&conn), before);
 }
 
@@ -171,7 +171,7 @@ fn newer_database_is_refused() {
             err,
             DbError::FutureVersion {
                 found: 99,
-                supported: 6
+                supported: 7
             }
         ),
         "{err}"
@@ -237,8 +237,8 @@ fn app_db_open_reports_health() {
     let dir = tempfile::tempdir().unwrap();
     let db = AppDb::open(&dir.path().join("nested").join("library.db")).unwrap();
     let h = db.health().unwrap();
-    assert_eq!(h.user_version, 6);
+    assert_eq!(h.user_version, 7);
     assert_eq!(h.journal_mode, "wal");
     assert!(h.foreign_keys);
-    assert_eq!(db.migration().applied, vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(db.migration().applied, vec![1, 2, 3, 4, 5, 6, 7]);
 }

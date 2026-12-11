@@ -150,23 +150,23 @@ async function connect(endpoint) {
     assert(tools.some((tool) => tool.name === name && tool.inputSchema?.type === 'object'), `MCP tools/list missing ${name}`);
   }
   return { tools, toolCount: tools.length, async call(name, args = {}) {
-    // The live media index may briefly own the scan slot. This error precedes all writes.
+    // Only retry explicit pre-write refusals, never replay an uncertain write.
     const deadline = Date.now() + 5000;
-    let result;
     for (;;) {
-      try {
-        result = await rpc('tools/call', { name, arguments: args });
-        break;
-      } catch (error) {
-        if (error.toolCode !== 'scan_busy' || Date.now() >= deadline) throw error;
-        await new Promise(resolve => setTimeout(resolve, 75));
+      const result = await rpc('tools/call', { name, arguments: args });
+      assert.equal(result?.content?.[0]?.type, 'text', `MCP ${name} lacked text`);
+      const text = result.content[0].text;
+      assert(!text.includes(token) && !/[A-Za-z]:[\\/]|FOREIGN KEY constraint failed|no such table/i.test(text),
+        `MCP ${name} returned private data`);
+      const parsed = JSON.parse(text);
+      if (!result.isError) return parsed;
+      const { code, retry_after_ms: retry } = parsed.error;
+      const delay = code === 'scan_busy' ? 75 : code === 'rate_limited' && Number.isInteger(retry) ? retry : 0;
+      if (delay <= 0 || Date.now() + delay >= deadline) {
+        throw new Error(`MCP ${name} failed (${code})`);
       }
+      await new Promise(resolve => setTimeout(resolve, delay));
     }
-    assert(!result?.isError && result?.content?.[0]?.type === 'text', `MCP ${name} failed`);
-    const text = result.content[0].text;
-    assert(!text.includes(token) && !/[A-Za-z]:[\\/]|FOREIGN KEY constraint failed|no such table/i.test(text),
-      `MCP ${name} returned private data`);
-    return JSON.parse(text);
   } };
 }
 

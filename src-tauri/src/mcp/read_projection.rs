@@ -4,6 +4,8 @@
 use rusqlite::{Row, Transaction};
 use serde::Serialize;
 
+use super::fields::Fields;
+
 use crate::{
     models::LicenseStatus,
     rights_rules::{RightsRule, RuleInput, CERTIFICATE_WHITESPACE},
@@ -15,8 +17,8 @@ const FIELDS: &str =
     m.duration_ms,m.width,m.height,a.rating,n.body,r.source_platform,r.author_name,
     COALESCE(r.license_status,'unverified'),
     x.asset_category,x.moods_json,x.keywords_json,x.summary,r.license_label,
-    COALESCE(length(CAST(trim(r.certificate_text,?2) AS BLOB))>0,0)
-    FROM assets a JOIN locations l ON a.asset_id=l.asset_id AND l.missing=0
+    COALESCE(length(CAST(trim(r.certificate_text,?2) AS BLOB))>0,0),l.missing
+    FROM assets a JOIN locations l ON a.asset_id=l.asset_id AND l.missing=?3
     LEFT JOIN media_meta m ON m.asset_id=a.asset_id
     LEFT JOIN notes n ON n.asset_id=a.asset_id
     LEFT JOIN asset_rights r ON r.asset_id=a.asset_id
@@ -26,6 +28,7 @@ const FIELDS: &str =
 #[derive(Serialize)]
 pub(super) struct Asset {
     pub(super) asset_id: String,
+    missing: bool,
     pub(super) root_id: String,
     pub(super) relative_path: String,
     file_name: String,
@@ -70,6 +73,8 @@ struct Insight {
 pub(super) fn get(
     tx: &Transaction<'_>,
     ids: impl Iterator<Item = String>,
+    missing: bool,
+    fields: &Fields,
 ) -> rusqlite::Result<Vec<Asset>> {
     let mut stmt = tx.prepare_cached(FIELDS)?;
     let mut tags = tx.prepare_cached(
@@ -77,11 +82,14 @@ pub(super) fn get(
     )?;
     let mut items = Vec::new();
     for id in ids {
-        let mut item = stmt.query_row([&id, CERTIFICATE_WHITESPACE], read)?;
-        let rows = tags.query_map([&id], |r| r.get::<_, String>(0))?;
-        for tag in rows {
-            if let Some(tag) = safe_text(Some(tag?), 256) {
-                item.tags.push(tag);
+        let mut item =
+            stmt.query_row(rusqlite::params![id, CERTIFICATE_WHITESPACE, missing], read)?;
+        if fields.includes("tags") {
+            let rows = tags.query_map([&id], |r| r.get::<_, String>(0))?;
+            for tag in rows {
+                if let Some(tag) = safe_text(Some(tag?), 256) {
+                    item.tags.push(tag);
+                }
             }
         }
         items.push(item);
@@ -111,6 +119,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Asset> {
     let body = text(row, 9)?;
     Ok(Asset {
         asset_id: row.get(0)?,
+        missing: row.get(19)?,
         root_id: row.get(1)?,
         file_name: row.get(2)?,
         relative_path: row.get(3)?,
@@ -187,9 +196,10 @@ pub(super) fn contains_credential(raw: &str) -> bool {
     ];
     let folded = raw.to_ascii_lowercase();
     LABELS.iter().any(|label| folded.contains(label))
-        || folded.bytes().enumerate().any(|(i, separator)| {
-            vendor_token_family(&folded.as_bytes()[..i], separator).is_some()
-        })
+        || folded
+            .bytes()
+            .enumerate()
+            .any(|(i, separator)| vendor_token_family(&folded.as_bytes()[..i], separator).is_some())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -256,41 +266,5 @@ pub(super) fn words(raw: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{contains_credential, safe_text, vendor_token_family, VendorTokenFamily::*};
-
-    #[test]
-    fn vendor_prefixes_are_redacted_without_a_boundary_or_payload() {
-        for (stem, separator, family) in [
-            ("sk", b'-', ApiSecretKey),
-            ("ghp", b'_', GitHubClassicPersonal),
-            ("gho", b'_', GitHubOAuth),
-            ("ghu", b'_', GitHubAppUser),
-            ("ghs", b'_', GitHubAppInstallation),
-            ("ghr", b'_', GitHubAppRefresh),
-            ("github_pat", b'_', GitHubFineGrainedPersonal),
-        ] {
-            assert_eq!(vendor_token_family(stem.as_bytes(), separator), Some(family));
-            let marker = format!("{}{sep}", stem.to_ascii_uppercase(), sep = char::from(separator));
-            for text in [marker.clone(), format!("素材{}!", marker), format!("unbroken{marker}")] {
-                assert!(contains_credential(&text));
-                assert!(safe_text(Some(text), 1).is_none());
-            }
-            let note = format!("keep\r\nembedded{marker}\r\nkeep");
-            assert_eq!(super::super::note::redact_paths(&note), "keep\r\n[凭据已隐藏]\r\nkeep");
-        }
-    }
-
-    #[test]
-    fn credential_labels_still_match_and_nonprefixes_remain_visible() {
-        for label in [
-            "BEARER !", "API_KEY", "API-KEY", "APIKEY", "PASSWORD",
-            "AUTHORIZATION:", "ACCESS_TOKEN", "REFRESH_TOKEN", "PRIVATE KEY",
-        ] {
-            assert!(contains_credential(&format!("embedded{label}")));
-        }
-        for text in ["普通素材", "ask for a clip", "GHZ_ clip", "github path", "sk_ clip", "ghp- clip"] {
-            assert_eq!(safe_text(Some(text.into()), 32).as_deref(), Some(text));
-        }
-    }
-}
+#[path = "read_projection_tests.rs"]
+mod tests;

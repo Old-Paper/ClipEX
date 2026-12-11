@@ -8,7 +8,8 @@ use rusqlite::{params_from_iter, Transaction};
 use super::{
     ai_search::READY,
     ai_search_rank::read_rank,
-    cards::{read_card, CARD_FIELDS, ONLINE_FROM},
+    cards::{card_fields, read_card, ONLINE_FROM},
+    cards_options::RIGHTS_JOIN,
     cards_query::Filters,
 };
 use crate::{
@@ -138,9 +139,10 @@ fn ranked_page_with(
         selected.extend(prefix.into_iter().skip(offset));
     }
     let mut cards = std::collections::HashMap::with_capacity(selected.len());
+    let fields = card_fields();
     for chunk in selected.chunks(CHUNK) {
         let binds = vec!["?"; chunk.len()].join(",");
-        let sql = format!("SELECT {CARD_FIELDS} {ONLINE_FROM} WHERE a.asset_id IN ({binds})");
+        let sql = format!("SELECT {fields} {ONLINE_FROM} {RIGHTS_JOIN} WHERE a.asset_id IN ({binds})");
         let mut stmt = tx.prepare_cached(&sql)?;
         let rows = stmt.query_map(
             params_from_iter(chunk.iter().map(|entry| &entry.id)),
@@ -206,6 +208,7 @@ mod tests {
     #[test]
     fn malformed_fts_retries_with_escaped_like() {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::super::connection::register_functions(&conn).unwrap();
         conn.create_scalar_function(
             "clipex_nonblank",
             1,
@@ -215,16 +218,18 @@ mod tests {
         .unwrap();
         conn.execute_batch(
             r#"
-            CREATE TABLE assets(asset_id TEXT, rating INTEGER, size_bytes INTEGER);
+            CREATE TABLE assets(asset_id TEXT, rating INTEGER, size_bytes INTEGER, copyright_status TEXT);
             CREATE TABLE locations(asset_id TEXT, missing INTEGER, file_name TEXT);
             CREATE TABLE media_meta(asset_id TEXT, media_type TEXT, ext TEXT, width INTEGER,
                 height INTEGER, duration_ms INTEGER, thumb_status TEXT, thumb_rel_path TEXT);
             CREATE TABLE asset_ai(asset_id TEXT, status TEXT, asset_category TEXT, moods_json TEXT,
                 keywords_json TEXT, summary TEXT, media_traits TEXT);
             CREATE TABLE notes(asset_id TEXT, body TEXT);
+            CREATE TABLE asset_rights(asset_id TEXT, license_status TEXT, source_platform TEXT,
+                source_url TEXT, source_asset_id TEXT, license_label TEXT, downloaded_at INTEGER, certificate_text TEXT);
             CREATE TABLE asset_tags(asset_id TEXT, tag TEXT);
             CREATE VIRTUAL TABLE asset_ai_fts USING fts5(summary);
-            INSERT INTO assets VALUES ('one',0,1),('other',0,1);
+            INSERT INTO assets(asset_id,rating,size_bytes) VALUES ('one',0,1),('other',0,1);
             INSERT INTO locations VALUES ('one',0,'one.png'),('other',0,'other.png');
             INSERT INTO notes VALUES ('one','payload %_\ end'),('other','payload abc end');
             INSERT INTO asset_ai VALUES ('one','ready',NULL,'[]','[]','test',NULL);

@@ -7,7 +7,7 @@ import { hasBlockingPanel } from "../lib/folderSidebar";
 import { getPreview } from "../preview/store";
 import type { McpBatches } from "./useMcpBatches";
 
-const actionClass = "shrink-0 rounded border border-white/15 px-2.5 py-1 text-sky-100 hover:bg-white/10 disabled:opacity-40";
+const actionClass = "h-7 shrink-0 rounded-ctl border border-line-strong bg-white/[0.03] px-2.5 text-zinc-100 hover:border-line-hover hover:bg-white/[0.06] active:scale-[.97] disabled:opacity-40";
 
 export function McpUndoBar({ batches, onOpenHistory }: { batches: McpBatches; onOpenHistory: () => void }) {
   const { notice } = batches;
@@ -48,13 +48,14 @@ function Notice({ batches, latest, onOpenHistory }: { batches: McpBatches; lates
     };
   }, [latest.batch_id, dismiss]);
   return (
-    <aside ref={bar} data-mcp-undo-bar aria-label="MCP 整理撤销" className="shrink-0 space-y-1.5 border-t border-white/10 bg-[#192630] px-4 py-2 text-xs text-zinc-200">
+    <aside ref={bar} data-mcp-undo-bar aria-label="MCP 整理撤销" className="relative shrink-0 animate-rise-in space-y-1.5 border-t border-line bg-ink-1 py-2 pl-5 pr-3 text-[12px] text-zinc-200 before:absolute before:inset-y-2 before:left-2 before:w-[3px] before:rounded-full before:bg-sky-400">
       <div className="flex flex-wrap items-center gap-2">
         {latest && <>
           <p role="status" className="min-w-0 flex-1 break-words">
             最近 MCP 整理：{latest.summary}（影响数量：{latest.affected_count}）
           </p>
-          <button type="button" data-mcp-undo disabled={undoing !== null} className={actionClass}
+          <button type="button" data-mcp-undo disabled={undoing !== null}
+            className="h-7 shrink-0 rounded-ctl bg-sky-500 px-3 font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97] disabled:opacity-40"
             onClick={() => void undo(latest.batch_id)}>
             {undoing === latest.batch_id ? "正在撤销…" : undoError?.batchId === latest.batch_id ? "重试撤销" : "撤销"}
           </button>

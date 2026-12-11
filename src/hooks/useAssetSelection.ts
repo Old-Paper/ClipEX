@@ -3,6 +3,7 @@
 // 输出：当前选择 ID（包含未加载卡片）、主卡片与动作。
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, getAssetDetail, isAssetNotFound } from "../api/ipc";
+import { eligibleCopyrightIds, supportsCopyrightBadge } from "../lib/copyrightStatus";
 import { notify } from "../lib/notice";
 import { EMPTY_SELECTION, clickSelection, marqueeSelection, singleSelection, type Modifiers, type Selection } from "../lib/selection";
 import { isCurrentScope, type ScopeReader } from "../lib/workspaceTabs";
@@ -12,12 +13,17 @@ import type { AssetPages } from "./useAssetPages";
 export function useAssetSelection({ items, epoch, collectIds, currentResult }: AssetPages,
   indexRevision: number, scopeEpoch: number, readScope: ScopeReader) {
   const [state, setState] = useState<Selection>(EMPTY_SELECTION);
+  const [collectedAv, setCollectedAv] = useState<ReadonlySet<string>>(() => new Set());
   const [outsidePage, setOutsidePage] = useState<{ card: AssetCardView; selection: Selection; revision: number }>();
   const ticket = useRef(0);
   const pending = useRef(false);
   const indices = useMemo(() => new Map(items.map((card, i) => [card.asset_id, i])), [items]);
   const stopSelectAll = useCallback(() => { ticket.current++; pending.current = false; }, []);
-  const clear = useCallback(() => { stopSelectAll(); setState(EMPTY_SELECTION); }, [stopSelectAll]);
+  const clear = useCallback(() => {
+    stopSelectAll();
+    setState(EMPTY_SELECTION);
+    setCollectedAv((old) => old.size ? new Set() : old);
+  }, [stopSelectAll]);
   useLayoutEffect(() => { clear(); return stopSelectAll; }, [epoch, clear, stopSelectAll]);
 
   // A quiet refresh can remove the primary card from the loaded window without deleting it.
@@ -66,8 +72,12 @@ export function useAssetSelection({ items, epoch, collectIds, currentResult }: A
     pending.current = true;
     const valid = () => ticket.current === request;
     try {
-      const ids = await collectIds(valid);
+      const av = new Set<string>();
+      const ids = await collectIds(valid, (item) => {
+        if (supportsCopyrightBadge(item.media_type)) av.add(item.asset_id);
+      });
       if (!ids || !valid()) return;
+      setCollectedAv(av);
       setState((base) => {
         const active = base.active && ids.has(base.active) ? base.active : ids.values().next().value ?? null;
         return { ids, active, anchor: active };
@@ -89,5 +99,9 @@ export function useAssetSelection({ items, epoch, collectIds, currentResult }: A
   const card = index !== undefined ? items[index] : currentResult && outsidePage?.selection === state
     && outsidePage.revision === indexRevision ? outsidePage.card : null;
   const idList = useMemo(() => [...state.ids], [state.ids]);
-  return { selectedIds: state.ids, idList, card, select, click, cancelMulti, selectAll, marquee, clear, stopSelectAll };
+  const copyrightIds = useMemo(() => eligibleCopyrightIds(idList, (id) => {
+    const position = indices.get(id);
+    return position === undefined ? (card?.asset_id === id ? card.media_type : undefined) : items[position].media_type;
+  }, collectedAv), [idList, indices, items, card, collectedAv]);
+  return { selectedIds: state.ids, idList, copyrightIds, card, select, click, cancelMulti, selectAll, marquee, clear, stopSelectAll };
 }

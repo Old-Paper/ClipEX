@@ -8,7 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::db::sync_meta::{Color, Data, Kind, SyncRow, NOTE_LWW_CLOCK_KEY};
 
-use super::{portable, valid_id, MergeError};
+use super::{copyright_badge, portable, valid_id, MergeError};
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -67,6 +67,7 @@ pub(super) struct Record {
     pub hash: String,
     pub data: Value,
     pub note_revision: Option<i64>,
+    pub badge: Option<copyright_badge::Badge>,
 }
 
 impl Record {
@@ -124,15 +125,16 @@ impl Record {
             }
             _ => return Err(MergeError::Invalid("unknown record kind")),
         };
-        portable::validate(&extra)?;
         let row = SyncRow {
             asset_id: wire.asset_id,
             updated_at: required(wire.updated_at)?,
             device_id: wire.device_id,
-            extra_json: serde_json::to_string(&extra)?,
+            extra_json: String::new(),
             data,
         };
-        Self::new(row, extra)
+        let mut record = Self::new(row, extra)?;
+        record.row.extra_json = serde_json::to_string(&record.data["extra_json"])?;
+        Ok(record)
     }
 
     pub(super) fn from_local(mut row: SyncRow) -> Result<Self, MergeError> {
@@ -144,17 +146,19 @@ impl Record {
                 .filter(|value| *value <= revision)
                 .ok_or(MergeError::Invalid("invalid stored note sync clock"))?;
         }
-        let mut record = Self::new(row, portable::from_local(extra)?)?;
+        let mut record = Self::new(row, portable::from_local(extra))?;
         record.note_revision = note_revision;
         Ok(record)
     }
 
-    fn new(row: SyncRow, extra_json: Map<String, Value>) -> Result<Self, MergeError> {
+    fn new(row: SyncRow, mut extra_json: Map<String, Value>) -> Result<Self, MergeError> {
         valid_id(&row.asset_id)?;
         valid_id(&row.device_id)?;
         if !(0..=portable::MAX_SAFE_INT).contains(&row.updated_at) {
             return Err(MergeError::Invalid("invalid record timestamp"));
         }
+        let badge = copyright_badge::take(row.data.kind(), &mut extra_json);
+        portable::validate(&extra_json)?;
         let data = match &row.data {
             Data::Asset {
                 size_bytes,
@@ -207,6 +211,7 @@ impl Record {
             hash,
             data,
             note_revision: None,
+            badge,
         })
     }
 
@@ -218,13 +223,13 @@ impl Record {
         (self.row.updated_at, &self.row.device_id, &self.hash)
     }
 
-    pub(super) fn value(&self) -> impl Serialize + '_ {
+    pub(super) fn value<'a>(&'a self, data: &'a Value) -> impl Serialize + 'a {
         OutputRecord {
             kind: self.kind().name(),
             asset_id: &self.row.asset_id,
             updated_at: self.row.updated_at,
             device_id: &self.row.device_id,
-            data: &self.data,
+            data,
         }
     }
 }

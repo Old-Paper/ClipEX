@@ -76,6 +76,9 @@ pub struct AssetCardView {
     pub thumb_rel_path: Option<String>,
     pub has_note: bool,
     pub size_bytes: Option<String>,
+    pub copyright_status: Option<super::CopyrightStatus>,
+    pub copyright_status_manual: Option<super::CopyrightStatus>,
+    pub copyright_source: Option<String>,
 }
 
 /// WebView 内存档位：1 GiB / 2 GiB / 不限制。

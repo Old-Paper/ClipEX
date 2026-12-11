@@ -7,6 +7,8 @@ mod app_settings;
 mod asset;
 mod card_filters;
 pub use card_filters::*;
+mod copyright_status;
+pub use copyright_status::{CopyrightStatus, SetAssetCopyrightStatusesRequest};
 mod export;
 mod export_headers;
 mod edit_history;

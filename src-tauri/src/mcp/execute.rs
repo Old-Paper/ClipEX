@@ -7,13 +7,11 @@ use uuid::Uuid;
 
 use super::{
     engine::Mutation,
+    tool_error::ToolError,
     tools_files, tools_folders, tools_rights, tools_tags,
     undo::{Batch, Journal},
 };
-use crate::{
-    db::AppDb,
-    models::{IpcError, McpBatchSummary},
-};
+use crate::{db::AppDb, models::McpBatchSummary};
 
 pub(super) fn execute(
     db: &AppDb,
@@ -22,47 +20,46 @@ pub(super) fn execute(
     online: &[String],
     mutation: &Mutation,
     device_id: &str,
-) -> Result<(Value, Option<McpBatchSummary>), IpcError> {
-    if let Mutation::Organize {
-        name,
-        args,
-        dry_run: true,
-    } = mutation
-    {
-        let plan = plan(db, &tx, data, online, name, args.clone(), device_id)?;
-        return Ok((
-            json!({"dry_run": true, "summary": plan.summary, "affected_count": plan.affected_count, "preview": plan.preview}),
-            None,
-        ));
-    }
+) -> Result<(Value, Option<McpBatchSummary>), ToolError> {
     let mut journal = Journal::load(data)?;
-    if let Mutation::Undo { id, dry_run: true } = mutation {
-        let view = journal.preview_undo(&tx, data, online, id)?;
-        let mut preview = json!(view);
-        preview["dry_run"] = json!(true);
-        return Ok((preview, None));
-    }
-    journal.recover(&tx, data, online)?;
-    let mut fields = json!({});
-    let (batch, reverse) = match mutation {
-        Mutation::Undo { id, .. } => {
+    let (batch, reverse, fields) = match mutation {
+        Mutation::Undo { id, dry_run: true } => {
+            let view = journal.preview_undo(&tx, data, online, id)?;
+            let mut output = json!(view);
+            output["dry_run"] = json!(true);
+            return Ok((output, None));
+        }
+        Mutation::Undo { id, dry_run: false } => {
+            journal.recover(&tx, data, online)?;
             let mut batch = journal.checked_undo(&tx, data, online, id)?;
             if let super::undo::Change::Files(change) = &mut batch.change {
                 change.prepare_undo_notes(&tx, device_id)?;
             }
-            (batch, true)
+            (batch, true, json!({}))
         }
-        Mutation::Organize { name, args, .. } => {
+        Mutation::Delete { .. } => unreachable!("deletion owns its writer transactions"),
+        Mutation::Organize {
+            name,
+            args,
+            dry_run,
+        } => {
+            if *dry_run {
+                journal.check_no_pending()?;
+            } else {
+                journal.recover(&tx, data, online)?;
+            }
             let plan = plan(db, &tx, data, online, name, args.clone(), device_id)?;
-            if matches!(
-                name.as_str(),
-                "clipex_batch_fill_rights" | "clipex_manage_folders"
-            ) {
-                fields = plan.preview;
-                if plan.affected_count == 0 {
-                    fields["affected_count"] = json!(0);
-                    return Ok((fields, None));
-                }
+            let mut fields = plan.preview;
+            if *dry_run {
+                let preview = fields.clone();
+                fields["preview"] = preview;
+            }
+            if *dry_run || plan.affected_count == 0 {
+                fields["dry_run"] = json!(dry_run);
+                fields["summary"] = json!(plan.summary);
+                fields["affected_count"] = json!(plan.affected_count);
+                fields["batch_id"] = Value::Null;
+                return Ok((fields, None));
             }
             (
                 Batch {
@@ -76,6 +73,7 @@ pub(super) fn execute(
                     change: plan.change,
                 },
                 false,
+                fields,
             )
         }
     };
@@ -84,7 +82,10 @@ pub(super) fn execute(
         Ok(files) => files,
         Err(error) => {
             drop(tx);
-            if error.code != "file_rollback_failed" {
+            if !matches!(
+                error.base.code.as_str(),
+                "file_rollback_failed" | "folder_rollback_failed"
+            ) {
                 let _ = journal.finish(data, false);
             }
             return Err(error);
@@ -100,13 +101,17 @@ pub(super) fn execute(
     if let Some(files) = files {
         files.commit();
     }
-    // Commit is durable; if publication fails, the staged snapshot remains recoverable.
-    let _ = journal.finish(data, true);
+    // Commit is durable; failed publication leaves the staged snapshot recoverable.
     let mut view = batch.view;
     view.undone = reverse;
-    let mut output = json!(&view);
-    for (key, value) in fields.as_object().expect("fixed preview object") {
-        output[key] = value.clone();
+    let mut output = fields;
+    output
+        .as_object_mut()
+        .unwrap()
+        .extend(json!(&view).as_object().unwrap().clone());
+    output["dry_run"] = json!(false);
+    if journal.finish(data, true).is_err() {
+        output["journal_pending"] = json!(true);
     }
     Ok((output, Some(view)))
 }
@@ -119,13 +124,41 @@ fn plan(
     name: &str,
     args: Value,
     device_id: &str,
-) -> Result<super::undo::Plan, IpcError> {
-    match name {
+) -> Result<super::undo::Plan, ToolError> {
+    Ok(match name {
         "clipex_merge_or_rename_tags" | "clipex_batch_tag_assets" => {
-            tools_tags::plan(db, tx, name, args, online, device_id)
+            tools_tags::plan(db, tx, name, args, online, device_id)?
         }
-        "clipex_batch_fill_rights" => tools_rights::plan(tx, args, online),
-        "clipex_manage_folders" => tools_folders::plan(tx, data, args, online),
-        _ => tools_files::plan(db, tx, data, name, args, online, device_id),
+        "clipex_batch_fill_rights" => tools_rights::plan(tx, args, online)?,
+        "clipex_manage_folders" => tools_folders::plan(tx, data, args, online)?,
+        _ => tools_files::plan(db, tx, data, name, args, online, device_id)?,
+    })
+}
+
+pub(super) fn delete(
+    conn: &mut rusqlite::Connection,
+    data: &std::path::Path,
+    online: &[String],
+    args: Value,
+    dry_run: bool,
+) -> Result<Value, ToolError> {
+    let mut journal = Journal::load(data)?;
+    if dry_run {
+        journal.check_no_pending()?;
+    } else {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        journal.recover(&tx, data, online)?;
+        tx.commit()?;
     }
+    let receipt = super::tools_delete::delete(conn, data, online, args, dry_run)?;
+    if receipt["failed_count"].as_u64().unwrap_or(0) > 0 {
+        return Err(ToolError::with_details(
+            crate::models::IpcError::new(
+                "mcp_delete_incomplete",
+                "部分素材无法完成删除。请查看 receipt.items，只重试未完成的素材。",
+            ),
+            json!({"receipt":receipt}),
+        ));
+    }
+    Ok(receipt)
 }

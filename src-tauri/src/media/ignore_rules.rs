@@ -25,6 +25,14 @@ pub(crate) fn is_ignored_name(name: &str, is_dir: bool) -> bool {
     ignored_name_for_scan(name, is_dir, true)
 }
 
+pub(crate) fn is_sidecar_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, suffix)| {
+        ["xmp", "pek", "cfa", "pkf", "sfk", "sfap0"]
+            .iter()
+            .any(|sidecar| suffix.eq_ignore_ascii_case(sidecar))
+    })
+}
+
 pub(super) fn ignored_name_for_scan(name: &str, is_dir: bool, ignore_sidecar_files: bool) -> bool {
     if is_dir {
         return name.eq_ignore_ascii_case(".bf") || nle::project_dir(name);
@@ -38,11 +46,8 @@ pub(super) fn ignored_name_for_scan(name: &str, is_dir: bool, ignore_sidecar_fil
             ["tmp", "temp", "part", "crdownload", "download"]
                 .iter()
                 .any(|junk| suffix.eq_ignore_ascii_case(junk))
-                || (ignore_sidecar_files
-                    && ["xmp", "pek", "cfa", "pkf", "sfk", "sfap0"]
-                        .iter()
-                        .any(|sidecar| suffix.eq_ignore_ascii_case(sidecar)))
         })
+        || (ignore_sidecar_files && is_sidecar_name(name))
 }
 
 pub(crate) fn is_ignored_path(path: &Path, is_dir: bool) -> bool {

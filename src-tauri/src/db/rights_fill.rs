@@ -52,6 +52,18 @@ pub(crate) struct Edit {
     pub after: String,
 }
 
+impl Edit {
+    fn before(&self, existed: bool) -> Option<&str> {
+        if existed {
+            self.before.as_deref()
+        } else if matches!(self.field, Field::RightsStatus) {
+            Some("unknown")
+        } else {
+            Some("")
+        }
+    }
+}
+
 pub(crate) fn clock(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Option<i64>> {
     tx.query_row(
         "SELECT updated_at FROM asset_rights WHERE asset_id=?1",
@@ -75,14 +87,8 @@ pub(crate) fn matches(
     for edit in edits {
         let expected = if after {
             Some(edit.after.as_str())
-        } else if !existed {
-            Some(if matches!(edit.field, Field::RightsStatus) {
-                "unknown"
-            } else {
-                ""
-            })
         } else {
-            edit.before.as_deref()
+            edit.before(existed)
         };
         if edit.field.read(tx, id)?.as_deref() != expected {
             return Ok(false);
@@ -109,39 +115,22 @@ pub(crate) fn apply(
             params![id, next, device],
         )?;
     }
-    // SQLite trim's default only trims ASCII spaces. Match the same Unicode whitespace as Rust.
-    const BLANK: &str = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
     for edit in edits {
         let col = edit.field.column();
-        let changed = if reverse {
-            let original = if existed {
-                edit.before.as_deref()
-            } else if matches!(edit.field, Field::RightsStatus) {
-                Some("unknown")
-            } else {
-                Some("")
-            };
-            tx.execute(
-                &format!(
-                    "UPDATE asset_rights SET {col}=?1, updated_at=?2, device_id=?3
-                 WHERE asset_id=?4 AND {col} IS ?5"
-                ),
-                params![original, next, device, id, edit.after],
-            )?
+        let before = edit.before(existed);
+        let after = Some(edit.after.as_str());
+        let (from, to) = if reverse {
+            (after, before)
         } else {
-            let unknown = if matches!(edit.field, Field::RightsStatus) {
-                " OR license_status IN ('unknown','unverified')"
-            } else {
-                ""
-            };
-            tx.execute(
-                &format!(
-                    "UPDATE asset_rights SET {col}=?1, updated_at=?2, device_id=?3
-                 WHERE asset_id=?4 AND ({col} IS NULL OR trim({col},?5)='' {unknown})"
-                ),
-                params![edit.after, next, device, id, BLANK],
-            )?
+            (before, after)
         };
+        let changed = tx.execute(
+            &format!(
+                "UPDATE asset_rights SET {col}=?1, updated_at=?2, device_id=?3
+                 WHERE asset_id=?4 AND {col} IS ?5"
+            ),
+            params![to, next, device, id, from],
+        )?;
         if changed != 1 {
             return Err(conflict());
         }

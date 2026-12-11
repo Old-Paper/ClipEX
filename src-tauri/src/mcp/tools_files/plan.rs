@@ -3,9 +3,11 @@
 // 输出：无副作用预览与精确的 SQLite/文件前后态。
 use super::{
     disk::{self, check_rel, open, parent, split},
+    sidecars,
     state::{self, conflict, FileChange, Item, Note, Stars},
 };
 use crate::mcp::{
+    asset_scope,
     engine::invalid_args,
     undo::{Change, Plan},
 };
@@ -31,12 +33,22 @@ struct MoveArgs {
     target_rel_dir: String,
     #[serde(default)]
     create_dir_if_missing: bool,
+    #[serde(default = "enabled")]
+    move_sidecar_files: bool,
+    #[serde(default)]
+    skip_offline: bool,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
     items: Vec<Update>,
+    #[serde(default)]
+    skip_offline: bool,
 }
 
 #[derive(Deserialize)]
@@ -65,7 +77,7 @@ pub(in crate::mcp) fn plan(
     online: &[String],
     device: &str,
 ) -> Result<Plan, IpcError> {
-    let (edit, dest, create) = if name == "clipex_batch_move_assets" {
+    let (edit, dest, create, move_sidecar_files, skip_offline) = if name == "clipex_batch_move_assets" {
         let args: MoveArgs = serde_json::from_value(args).map_err(|_| invalid_args())?;
         check_rel(&args.target_rel_dir)?;
         let edits: Vec<_> = args
@@ -79,10 +91,16 @@ pub(in crate::mcp) fn plan(
                 note_mode: None,
             })
             .collect();
-        (edits, Some(args.target_rel_dir), args.create_dir_if_missing)
+        (
+            edits,
+            Some(args.target_rel_dir),
+            args.create_dir_if_missing,
+            args.move_sidecar_files,
+            args.skip_offline,
+        )
     } else {
         let args: UpdateArgs = serde_json::from_value(args).map_err(|_| invalid_args())?;
-        (args.items, None, false)
+        (args.items, None, false, false, args.skip_offline)
     };
     if !(1..=200).contains(&edit.len()) {
         return Err(IpcError::new("invalid_batch", "单批须为 1 至 200 项素材。"));
@@ -93,14 +111,27 @@ pub(in crate::mcp) fn plan(
     let mut items = Vec::new();
     let mut created_dirs = Vec::new();
     let mut previews = Vec::new();
+    let mut skipped_assets = Vec::new();
+    let mut move_root = None;
     for edit in edit {
         let id = edit.asset_id;
         validate_uuid(&id)?;
         if !ids.insert(id.clone())
             || edit.rating.is_some_and(|n| n > 5)
             || edit.note.is_none() && edit.note_mode.is_some()
+            || edit.note.as_ref().is_some_and(|note| note.len() > 256 * 1024)
         {
             return Err(invalid_args());
+        }
+        if let Some(new_name) = &edit.new_name {
+            crate::folders::paths::name(new_name)?;
+        }
+        if let Some(reason) = asset_scope::excluded(tx, &id, online)? {
+            if skip_offline && matches!(reason, "asset_missing" | "root_offline") {
+                skipped_assets.push(json!({"asset_id":id,"reason":reason}));
+                continue;
+            }
+            return Err(asset_scope::unavailable(&id, reason));
         }
         let (root, before) = state::read(tx, &id)?;
         roots.insert(root.clone());
@@ -114,6 +145,9 @@ pub(in crate::mcp) fn plan(
         name_check(leaf, edit.new_name.as_deref())?;
         let src = parent(pinned.clone(), dir, false).map_err(|_| conflict(&id))?;
         let (_, file) = open(&src.path.join(leaf), false, &id)?;
+        if move_sidecar_files && move_root.is_none() {
+            move_root = Some(pinned.clone());
+        }
         let target = parent(pinned, dest.as_deref().unwrap_or(dir), create)?;
         let new_leaf = edit.new_name.as_deref().unwrap_or(leaf);
         let mut after = before.clone();
@@ -178,7 +212,17 @@ pub(in crate::mcp) fn plan(
             before,
             after,
             file,
+            sidecars: Vec::new(),
         });
+    }
+    let mut preview = json!({"assets":previews,"skipped_assets":skipped_assets});
+    if dest.is_some() {
+        let (sidecars, orphans) = match move_root {
+            Some(root) => sidecars::collect(tx, &root, &mut items, names)?,
+            None => (Vec::new(), Vec::new()),
+        };
+        preview["sidecars"] = json!(sidecars);
+        preview["orphan_sidecars"] = json!(orphans);
     }
     Ok(Plan {
         summary: if dest.is_some() {
@@ -188,7 +232,7 @@ pub(in crate::mcp) fn plan(
         }
         .into(),
         affected_count: items.len() as u32,
-        preview: json!({"assets":previews}),
+        preview,
         change: Change::Files(FileChange {
             items,
             created_dirs,

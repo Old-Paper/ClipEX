@@ -8,12 +8,12 @@ use serde_json::{json, Value};
 
 use crate::{
     ai::{mcp_queue::not_configured, AiService},
-    db::MediaRoot,
+    db::{AppDb, MediaRoot},
     identity::validate_uuid,
     models::IpcError,
 };
 
-use super::engine::invalid_args;
+use super::{asset_scope, engine::invalid_args};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,9 +21,12 @@ struct Input {
     asset_ids: Vec<String>,
     #[serde(default)]
     force_reanalyze: bool,
+    #[serde(default)]
+    skip_offline: bool,
 }
 
 pub(super) fn enqueue(
+    db: &AppDb,
     ai: Option<&Arc<AiService>>,
     args: Value,
     roots: &[MediaRoot],
@@ -40,11 +43,31 @@ pub(super) fn enqueue(
             return Err(invalid_args());
         }
     }
-    let (queued, skipped) = ai.ok_or_else(not_configured)?.enqueue_selected(
-        input.asset_ids,
-        roots,
-        input.force_reanalyze,
-        dry,
-    )?;
-    Ok(json!({"dry_run":dry,"queued":queued,"skipped":skipped}))
+    let online = roots
+        .iter()
+        .map(|root| root.root_id.clone())
+        .collect::<Vec<_>>();
+    let mut ids = Vec::new();
+    let mut skipped = Vec::new();
+    for id in input.asset_ids {
+        let reason = db.read(|conn| Ok(asset_scope::excluded(conn, &id, &online)))??;
+        if let Some(reason) = reason {
+            if input.skip_offline && matches!(reason, "asset_missing" | "root_offline") {
+                skipped.push(json!({"asset_id":id,"reason":reason}));
+                continue;
+            }
+            return Err(asset_scope::unavailable(&id, reason));
+        }
+        ids.push(id);
+    }
+    let (queued, queue_skipped) = if ids.is_empty() {
+        (0, 0)
+    } else {
+        ai.ok_or_else(not_configured)?
+            .enqueue_selected(ids, roots, input.force_reanalyze, dry)?
+    };
+    Ok(
+        json!({"dry_run":dry,"batch_id":null,"affected_count":queued,"queued":queued,
+        "skipped":queue_skipped + skipped.len(),"skipped_assets":skipped}),
+    )
 }

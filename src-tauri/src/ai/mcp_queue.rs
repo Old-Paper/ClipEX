@@ -11,6 +11,10 @@ use crate::{
 use super::AiService;
 
 impl AiService {
+    pub(crate) fn mcp_queue_view(&self) -> (crate::models::AiQueueView, u32) {
+        self.queue.lock().unwrap().mcp_view((self.editor_active)())
+    }
+
     pub(crate) fn enqueue_selected(
         self: &Arc<Self>,
         ids: Vec<String>,

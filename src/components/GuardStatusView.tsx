@@ -35,11 +35,12 @@ export function GuardBadge({ status }: { status: GuardStatus | null }) {
     <span
       title={title}
       data-testid="guard-status"
-      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border px-2 text-[10.5px] tabular-nums ${
-        warning ? "border-amber-400/25 bg-amber-400/10 text-amber-300" : "border-white/[0.07] text-zinc-400"
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[11px] tabular-nums transition-colors duration-300 ${
+        warning ? "border-amber-400/30 bg-amber-400/10 text-amber-200" : "border-line text-fg-muted hover:border-line-strong"
       }`}
     >
-      <Activity size={12} aria-hidden="true" /> {label}
+      <Activity size={12} aria-hidden="true" className={warning ? "text-amber-300" : "text-fg-faint"} />
+      <span className="hidden min-[1100px]:inline">{label}</span>
     </span>
   );
 }

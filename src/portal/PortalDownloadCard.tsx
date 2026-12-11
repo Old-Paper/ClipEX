@@ -14,7 +14,7 @@ import { destinationName, PortalDestinationPicker } from "./PortalDestinationPic
 import { KIND_NAMES } from "./PortalFilingControls";
 import { fuzzyIncludes } from "./preferences";
 
-const FIELD = "min-w-0 rounded border border-white/15 bg-[#18181c] px-2 py-1 text-zinc-200";
+const FIELD = "h-7 min-w-0 rounded-ctl border border-line-strong bg-ink-0 px-2 text-zinc-200 outline-none hover:border-line-hover focus:border-sky-400/60 focus:shadow-[0_0_0_3px_var(--color-accent-soft)]";
 const LICENSES: Record<LicenseStatus, string> = {
   unverified: "未核验", royalty_free: "免版税", attribution_required: "须署名", reference_only: "仅供参考",
 };
@@ -78,16 +78,16 @@ export function PortalDownloadCard({ item, roots, fallback, knownTags, includeWe
   }
 
   return (
-    <article data-portal-download={item.id} data-portal-kind={item.content_kind} className="grid gap-2 rounded-lg border border-white/10 bg-[#242429] p-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-400">
+    <article data-portal-download={item.id} data-portal-kind={item.content_kind} className="grid gap-2 rounded-card border border-line bg-ink-2 p-3 transition-colors duration-150 ease-out-quint hover:border-line-strong">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-fg-muted">
         <span className="min-w-0 truncate">{[KIND_NAMES[item.content_kind], item.source_platform, LICENSES[license]].filter(Boolean).join(" · ")}</span>
         <span data-portal-certificate={item.has_certificate ? (includeCertificate ? "attached" : "excluded") : "missing"}
-          className={`flex shrink-0 items-center gap-1 ${item.has_certificate && includeCertificate ? "text-emerald-300" : "text-zinc-500"}`}>
+          className={`flex shrink-0 items-center gap-1 ${item.has_certificate && includeCertificate ? "text-emerald-300" : "text-fg-faint"}`}>
           {item.has_certificate && <FileCheck2 size={12} aria-hidden="true" />}
           {item.has_certificate ? (includeCertificate ? "已预附证书" : "证书不随素材保存") : "暂无证书"}
         </span>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <input data-portal-stem aria-label="文件名（不含扩展名）" value={stem} maxLength={160}
           onChange={(event) => setStem(event.target.value)}
           onKeyDown={(event) => {
@@ -96,15 +96,15 @@ export function PortalDownloadCard({ item, roots, fallback, knownTags, includeWe
             void act("archive");
           }}
           className={`${FIELD} flex-1`} />
-        <span aria-label="固定扩展名" className="max-w-20 shrink-0 truncate text-zinc-400">{item.extension}</span>
+        <span aria-label="固定扩展名" className="max-w-20 shrink-0 truncate font-mono text-[11px] text-fg-faint">{item.extension}</span>
       </div>
       <button type="button" data-portal-destination aria-expanded={picking} title={destinationName(roots, destination)}
-        onClick={() => setPicking((value) => !value)} className="flex min-w-0 items-center gap-1.5 rounded bg-white/5 px-2 py-1 text-left hover:bg-white/10">
-        <Folder size={13} className="shrink-0 text-emerald-300" aria-hidden="true" />
+        onClick={() => setPicking((value) => !value)} className="flex h-7 min-w-0 items-center gap-1.5 rounded-ctl border border-line bg-white/[0.03] px-2 text-left text-zinc-200 hover:border-line-hover hover:bg-white/[0.06] aria-expanded:border-sky-400/40 aria-expanded:bg-accent-soft">
+        <Folder size={13} className="shrink-0 text-sky-300" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{destinationName(roots, destination)}</span>
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-fg-faint" />
       </button>
-      {route && <p data-portal-route={route} className="text-[11px] text-zinc-400">
+      {route && <p data-portal-route={route} className="text-[11px] leading-relaxed text-fg-faint">
         {route === "remembered" ? "已选用此类素材的最近目录 · 文件名中按 Enter 即可归档"
           : route === "inbox" ? `首次下载「${KIND_NAMES[item.content_kind]}」· 未选文件夹将存入「未分类」，选择后同类将自动记忆`
             : "归档成功后记住此目录"}
@@ -118,7 +118,7 @@ export function PortalDownloadCard({ item, roots, fallback, knownTags, includeWe
               setAddedTags(addedTags.filter((value) => value !== tag));
               setRemovedTags([...removedTags, tag]);
             }}
-            className={`max-w-full truncate rounded px-1.5 py-0.5 ${knownTags.includes(tag) ? "bg-emerald-950 text-emerald-200" : "bg-white/10 text-zinc-200"}`}>
+            className={`h-6 max-w-full truncate rounded-full border px-2 text-[11px] hover:border-red-400/40 hover:text-red-100 ${knownTags.includes(tag) ? "border-sky-400/30 bg-accent-soft text-sky-100" : "border-line-strong bg-white/[0.04] text-zinc-200"}`}>
             {tag} ×
           </button>
         ))}
@@ -127,31 +127,31 @@ export function PortalDownloadCard({ item, roots, fallback, knownTags, includeWe
           placeholder="输入标签，回车添加" className={`${FIELD} w-full`} />
         {suggestions.map((tag) => (
           <button key={tag} type="button" data-portal-tag-suggestion={tag} aria-label={`添加标签 ${tag}`} onClick={() => addTag(tag)}
-            className={`max-w-full truncate rounded border border-white/10 px-1.5 py-0.5 hover:bg-white/10 ${knownTags.includes(tag) ? "text-emerald-300" : "text-zinc-400"}`}>
+            className={`h-6 max-w-full truncate rounded-full border border-dashed border-line-strong px-2 text-[11px] hover:border-line-hover hover:bg-white/[0.05] ${knownTags.includes(tag) ? "text-sky-300" : "text-fg-muted"}`}>
             + {tag}
           </button>
         ))}
       </div>
-      <details className="rounded border border-white/10 px-2 py-1">
-        <summary className="cursor-pointer text-zinc-300">版权与来源</summary>
-        <div className="mt-1.5 grid gap-1.5">
-          {item.source_asset_id && <p className="break-all text-zinc-400">素材编号：{item.source_asset_id}</p>}
-          {item.source_url && <p className="break-all text-zinc-400" title={item.source_url}>来源：{item.source_url}</p>}
-          <label className="grid gap-0.5">作者<input data-portal-author value={author} maxLength={180} onChange={(event) => setAuthor(event.target.value)} className={FIELD} /></label>
-          <label className="grid gap-0.5">许可状态
+      <details className="rounded-ctl border border-line px-2.5 py-1.5 open:bg-ink-1/60">
+        <summary className="cursor-pointer text-zinc-300 hover:text-zinc-100">版权与来源</summary>
+        <div className="mt-2 grid gap-1.5">
+          {item.source_asset_id && <p className="break-all text-fg-muted">素材编号：{item.source_asset_id}</p>}
+          {item.source_url && <p className="break-all text-fg-muted" title={item.source_url}>来源：{item.source_url}</p>}
+          <label className="grid gap-1 text-fg-muted">作者<input data-portal-author value={author} maxLength={180} onChange={(event) => setAuthor(event.target.value)} className={FIELD} /></label>
+          <label className="grid gap-1 text-fg-muted">许可状态
             <select value={license} onChange={(event) => setLicense(event.target.value as LicenseStatus)} className={FIELD}>
               {Object.entries(LICENSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label className="grid gap-0.5">许可名称<input value={licenseLabel} maxLength={180} onChange={(event) => setLicenseLabel(event.target.value)} className={FIELD} /></label>
+          <label className="grid gap-1 text-fg-muted">许可名称<input value={licenseLabel} maxLength={180} onChange={(event) => setLicenseLabel(event.target.value)} className={FIELD} /></label>
         </div>
       </details>
       {error && <p role="alert" className="break-all text-red-200">{error}</p>}
       <div className="flex justify-end gap-1.5">
         <button type="button" data-portal-discard disabled={busy} aria-label="丢弃下载" onClick={() => void act("discard")}
-          className="flex items-center gap-1 rounded px-2 py-1 text-zinc-400 hover:bg-red-950 hover:text-red-200 disabled:opacity-40"><Trash2 size={12} aria-hidden="true" />丢弃</button>
+          className="flex h-7 items-center gap-1 rounded-ctl px-2.5 text-fg-muted hover:bg-red-500/10 hover:text-red-200 disabled:opacity-40"><Trash2 size={12} aria-hidden="true" />丢弃</button>
         <button type="button" data-portal-archive disabled={busy || !destination || !stem.trim()} onClick={() => void act("archive")}
-          className="rounded bg-emerald-800 px-3 py-1 text-emerald-50 hover:bg-emerald-700 disabled:opacity-40">归档此项</button>
+          className="h-7 rounded-ctl bg-sky-500 px-3 font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97] disabled:opacity-40 disabled:hover:bg-sky-500">归档此项</button>
       </div>
     </article>
   );

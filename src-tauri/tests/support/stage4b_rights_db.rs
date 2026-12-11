@@ -33,7 +33,7 @@ fn migrations_crud_and_certificate_limits() {
     let path = temp.path().join("library.db");
     let mut conn = open_writer(&path).unwrap();
     run_with(&mut conn, &MIGRATIONS[..1]).unwrap();
-    assert_eq!(run_migrations(&mut conn).unwrap().applied, vec![2, 3, 4, 5, 6]);
+    assert_eq!(run_migrations(&mut conn).unwrap().applied, vec![2, 3, 4, 5, 6, 7]);
     conn.execute_batch(MIGRATIONS[1].sql).unwrap();
     assert!(run_migrations(&mut conn).unwrap().applied.is_empty());
     drop(conn);

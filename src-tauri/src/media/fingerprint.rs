@@ -53,7 +53,7 @@ pub(crate) fn fingerprint(path: &Path, stamp: Stamp) -> io::Result<(String, File
     fingerprint_pinned(path, &open_original(path)?, stamp)
 }
 
-pub(super) fn fingerprint_pinned(
+pub(crate) fn fingerprint_pinned(
     path: &Path,
     mut reader: &File,
     stamp: Stamp,

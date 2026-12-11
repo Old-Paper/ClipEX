@@ -132,8 +132,11 @@ pub(super) fn validate(
     }
     let mut groups: Groups = BTreeMap::new();
     for wire in records {
-        let record = Record::decode(wire)?;
+        let mut record = Record::decode(wire)?;
         validate_clock(record.row.updated_at, now_ms)?;
+        record.badge = record
+            .badge
+            .filter(|badge| validate_clock(badge.updated_at, now_ms).is_ok());
         let group = groups.entry(record.row.asset_id.clone()).or_default();
         if group.iter().any(|other| other.kind() == record.kind()) {
             return Err(MergeError::Invalid("duplicate snapshot record"));

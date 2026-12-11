@@ -6,33 +6,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
-    cancel::CancelToken,
-    models::{AiQueueAction, AiQueuePhase, AiQueueView, IpcError},
-};
+#[path = "queue_task.rs"]
+mod task;
+pub(super) use task::Task;
 
-#[derive(Clone)]
-pub(super) struct Task {
-    pub asset: String,
-    pub root: String,
-    pub manual: bool,
-    pub cancel: CancelToken,
-    pub attempt: u8,
-    pub not_before: Instant,
-}
-
-impl Task {
-    pub fn new(asset: String, root: String, manual: bool) -> Self {
-        Self {
-            asset,
-            root,
-            manual,
-            cancel: CancelToken::new(),
-            attempt: 0,
-            not_before: Instant::now(),
-        }
-    }
-}
+use crate::models::{AiQueueAction, AiQueuePhase, AiQueueView, IpcError};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Pause {
@@ -126,8 +104,8 @@ impl Queue {
             .collect();
         if tasks.len() + self.batch.len() > 200 {
             return Err(IpcError::new(
-                "mcp_ai_queue_full",
-                "AI 批量待处理队列空间不足，请稍后重试。",
+                "ai_queue_busy",
+                "AI 批量队列最多等待 200 项，请通过 clipex_ai_queue_status 查看，待部分任务完成或在 ClipEX 取消后重试。",
             ));
         }
         let count = tasks.len();
@@ -263,6 +241,12 @@ impl Queue {
 
     pub fn waiting(&self) -> bool {
         !self.manual.is_empty() || (!self.batch.is_empty() && self.pause == Pause::None)
+    }
+
+    pub fn mcp_view(&self, editor: bool) -> (AiQueueView, u32) {
+        let view = self.view(editor);
+        let pending = view.pending.saturating_add(self.manual.len() as u32);
+        (view, pending)
     }
 
     pub fn view(&self, editor: bool) -> AiQueueView {

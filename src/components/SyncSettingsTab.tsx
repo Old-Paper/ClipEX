@@ -14,8 +14,8 @@ import { SyncConfigForm } from "./SyncConfigForm";
 import { SyncConflictsList } from "./SyncConflictsList";
 import { SyncMediaConflicts } from "./SyncMediaConflicts";
 import { SyncProgressBar } from "./SyncProgressBar";
+import { btnOutline as actionButton, card, cardTitle, hint, tabBody, warnBox } from "./settingsUi";
 
-const actionButton = "rounded border border-white/10 px-2.5 py-1.5 text-zinc-200 hover:bg-white/[0.07] disabled:opacity-40";
 const actions: [SyncAction, string][] = [["backup", "立即单向备份"], ["restore", "拉取恢复"], ["bisync", "执行双向同步"]];
 
 export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: RootInfo[] }) {
@@ -91,34 +91,34 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
   const lockActions = locked || saving || !status?.connected || !status.rclone_available;
 
   return (
-    <div className="flex max-h-[calc(100vh-10rem)] min-w-0 flex-col">
-      <div className="min-h-0 space-y-3 overflow-y-auto px-3 py-4 sm:px-5">
-        <section aria-label="同步环境状态" className="space-y-2 rounded border border-white/[0.08] bg-black/10 p-3">
-          <h3 className="font-medium text-zinc-100">同步环境状态</h3>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className={tabBody}>
+        <section aria-label="同步环境状态" className={card}>
+          <h3 className={cardTitle}>同步环境状态</h3>
           <SyncProgressBar value={sync.progress} placement="settings" />
-          <dl className="grid gap-2 sm:grid-cols-2">
-            <div><dt className="text-zinc-500">Google 账号</dt><dd>{status ? status.connected ? `已连接${email ? ` · ${email}` : ""}` : "未连接" : "状态未知"}</dd></div>
-            <div><dt className="text-zinc-500">同步状态</dt><dd>{status ? syncStateText[status.state] : "—"}{status?.current_phase && ` · ${syncPhaseText[status.current_phase]}`}</dd></div>
-            <div><dt className="text-zinc-500">上次同步</dt><dd>{status ? syncTime(status.last_sync_at) : "—"}</dd></div>
-            <div><dt className="text-zinc-500">rclone.exe</dt><dd>{status ? status.rclone_available ? "已检测到" : "未检测到" : "检测状态未知"}</dd></div>
+          <dl className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2 [&_dd]:mt-0.5 [&_dd]:text-zinc-100 [&_dt]:text-[11px] [&_dt]:text-fg-faint">
+            <div><dt>Google 账号</dt><dd>{status ? status.connected ? `已连接${email ? ` · ${email}` : ""}` : "未连接" : "状态未知"}</dd></div>
+            <div><dt>同步状态</dt><dd>{status ? syncStateText[status.state] : "—"}{status?.current_phase && ` · ${syncPhaseText[status.current_phase]}`}</dd></div>
+            <div><dt>上次同步</dt><dd className="tabular-nums">{status ? syncTime(status.last_sync_at) : "—"}</dd></div>
+            <div><dt>rclone.exe</dt><dd>{status ? status.rclone_available ? "已检测到" : "未检测到" : "检测状态未知"}</dd></div>
           </dl>
-          {status?.rclone_available === false && <p className="text-zinc-500">请将 rclone.exe 放入应用 sidecar/ 目录，或加入系统 PATH 后重启应用。</p>}
+          {status?.rclone_available === false && <p className={hint}>请将 rclone.exe 放入应用 sidecar/ 目录，或加入系统 PATH 后重启应用。</p>}
           {statusError && <p role="alert" className="text-amber-300">读取同步状态失败，正在重试：{statusError}</p>}
-          {sync.trashWarning && <p role="alert" className="rounded border border-amber-400/30 bg-amber-400/[0.08] p-2 font-medium text-amber-200">{syncErrorText({ code: REMOTE_ROOT_TRASHED })}</p>}
+          {sync.trashWarning && <p role="alert" className={`${warnBox} font-medium`}>{syncErrorText({ code: REMOTE_ROOT_TRASHED })}</p>}
           {status?.last_error?.code === REMOTE_ROOT_MISSING && (
-            <p role="alert" className="whitespace-pre-line rounded border border-amber-400/30 bg-amber-400/[0.08] p-2 text-amber-200">
+            <p role="alert" className={`${warnBox} whitespace-pre-line`}>
               {syncErrorDetail(status.last_error, status.last_error_phase)}
             </p>
           )}
           {((status?.last_error && status.last_error.code !== REMOTE_ROOT_TRASHED && status.last_error.code !== REMOTE_ROOT_MISSING) || needsGuardNotice) && (
-            <details className="rounded bg-amber-400/[0.07] px-2 py-1.5 text-amber-200">
-              <summary className="cursor-pointer">{needsGuardNotice ? "查看守护暂停原因" : "查看最近一次同步错误"}</summary>
-              <p className="mt-1">{status?.last_error ? syncErrorDetail(status.last_error, status.last_error_phase) : syncErrorText({ code: "guard_paused" })}</p>
+            <details className={warnBox}>
+              <summary className="cursor-pointer select-none marker:text-amber-300/60">{needsGuardNotice ? "查看守护暂停原因" : "查看最近一次同步错误"}</summary>
+              <p className="mt-1.5 animate-fade-in">{status?.last_error ? syncErrorDetail(status.last_error, status.last_error_phase) : syncErrorText({ code: "guard_paused" })}</p>
             </details>
           )}
         </section>
-        <section aria-label="Google 账号连接" className="space-y-2 rounded border border-white/[0.08] p-3">
-          <h3 className="font-medium text-zinc-100">Google 账号连接</h3>
+        <section aria-label="Google 账号连接" className={card}>
+          <h3 className={cardTitle}>Google 账号连接</h3>
           {authorizing ? (
             <>
               <p role="status" className="text-sky-300">正在等待浏览器回调，请在系统浏览器中完成授权。</p>
@@ -127,10 +127,10 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
             </>
           ) : status?.connected ? (
             <>
-              <p className="break-all">已连接{email ? `：${email}` : ""}</p>
+              <p className="break-all text-zinc-100">已连接{email ? `：${email}` : ""}</p>
               {confirmDisconnect ? (
-                <div className="space-y-2 rounded bg-amber-400/[0.07] p-2">
-                  <p className="text-amber-200">仅清除本地加密账号令牌，不删除云端文件。确定断开？</p>
+                <div className={`${warnBox} animate-rise-in space-y-2`}>
+                  <p>仅清除本地加密账号令牌，不删除云端文件。确定断开？</p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={actionButton} disabled={locked || saving} onClick={() => {
                       setConfirmDisconnect(false);
@@ -143,7 +143,7 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
             </>
           ) : (
             <>
-              {config && !credentialsReady && <p className="text-zinc-400">请先在下方填写并保存自托管桌面端 OAuth 的 Client ID 和 Client Secret。</p>}
+              {config && !credentialsReady && <p className={hint}>请先在下方填写并保存自托管桌面端 OAuth 的 Client ID 和 Client Secret。</p>}
               <button type="button" className={actionButton} disabled={!status || !credentialsReady || locked || saving}
                 onClick={() => void run("使用 Google 账号登录", sync.startGoogleOAuth)}>使用 Google 账号登录</button>
             </>
@@ -154,16 +154,16 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
             <p role="alert" className="text-red-300">读取同步配置失败：{loadError}</p>
             <button type="button" className={actionButton} onClick={() => { setLoadError(""); setRevision((n) => n + 1); }}>重试</button>
           </div>
-        ) : <p role="status" className="text-zinc-500">正在读取同步配置…</p>}
+        ) : <p role="status" className="text-fg-faint">正在读取同步配置…</p>}
         <BisyncHealthCard health={health.value} loading={health.loading} error={health.error}
           locked={lockActions} enabled={canCheckHealth} refresh={health.refresh}
           prepare={(action, confirmation) => {
             const label = action === "initialize" ? "初始化双向同步" : "恢复双向同步";
             void run(label, () => sync.prepareBisync(action, confirmation), false, `已${label}。`);
           }} />
-        <section aria-label="手动同步" className="space-y-2 rounded border border-white/[0.08] p-3">
-          <h3 className="font-medium text-zinc-100">手动同步</h3>
-          <p className="text-zinc-500">手动操作跳过键鼠空闲等待；Premiere Pro 等避让软件运行或内存超阈值时，资源守护仍会拦截同步。</p>
+        <section aria-label="手动同步" className={card}>
+          <h3 className={cardTitle}>手动同步</h3>
+          <p className={hint}>手动操作跳过键鼠空闲等待；Premiere Pro 等避让软件运行或内存超阈值时，资源守护仍会拦截同步。</p>
           <div className="flex flex-wrap gap-2">
             {syncing ? (
               <button type="button" className={actionButton} disabled={cancelling}
@@ -183,8 +183,8 @@ export function SyncSettingsTab({ sync, roots }: { sync: SyncControls; roots: Ro
         <SyncConflictsList load={listSyncConflicts} count={status?.conflict_count} />
       </div>
       {(busy || cancelling || message || actionError) && (
-        <div className="shrink-0 space-y-1 border-t border-white/10 bg-zinc-900 px-3 py-2 sm:px-5">
-          {(busy || cancelling) && <p role="status" className="text-zinc-400">{cancelling ? "正在取消…" : `正在处理：${busy}…`}</p>}
+        <div className="shrink-0 animate-rise-in space-y-1 border-t border-line bg-ink-1/80 px-5 py-2.5">
+          {(busy || cancelling) && <p role="status" className="text-fg-muted">{cancelling ? "正在取消…" : `正在处理：${busy}…`}</p>}
           {message && <p role="status" className="text-emerald-300">{message}</p>}
           {actionError && <p role="alert" className="break-words text-red-300">{actionError}</p>}
         </div>

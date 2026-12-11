@@ -91,8 +91,9 @@ fn sqlite_tag_failure_is_redacted_and_rolls_back_anchor() {
         "tools/call",
         json!({"name":TAG,"arguments":{"asset_ids":[id],"add_tags":["fixture"]}}),
     );
-    assert_eq!(error["error"]["data"]["code"], "database_error");
-    assert_eq!(error["error"]["message"], "素材查询或整理未完成。");
+    let structured = super::fixture::support::client::tool_result(&error, true);
+    assert_eq!(structured["error"]["code"], "database_error");
+    assert_eq!(structured["error"]["message"], "素材查询或整理未完成。");
     let wire = error.to_string();
     for secret in ["FOREIGN KEY", "asset_tags", "private.db"] {
         assert!(!wire.contains(secret));

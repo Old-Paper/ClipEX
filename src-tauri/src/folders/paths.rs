@@ -241,7 +241,7 @@ pub(super) fn source(
     Ok(canonical)
 }
 
-pub(super) fn timestamp(value: std::time::SystemTime) -> Option<String> {
+pub(crate) fn timestamp(value: std::time::SystemTime) -> Option<String> {
     let duration = value.duration_since(std::time::UNIX_EPOCH).ok()?;
     time::OffsetDateTime::from_unix_timestamp_nanos(duration.as_nanos().try_into().ok()?)
         .ok()?

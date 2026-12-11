@@ -1,72 +1,103 @@
-/* 职责：绘制目录侧栏、内联编辑和互斥拖放提示。 */
-/* 输入：当前目录、焦点与数据属性标记的拖放阶段。 */
-/* 输出：局部暗色样式，边缘只显示 2px 插入线。 */
+/* 职责：绘制目录侧栏、标签行、内联编辑、浮动菜单和互斥拖放提示。 */
+/* 输入：当前目录、焦点与数据属性标记的拖放阶段；theme.css 的颜色、圆角、阴影与缓动 token。 */
+/* 输出：局部暗色样式，边缘只显示 2px 插入线，当前行左缘强调条以弹簧曲线伸出。 */
 .folder-sidebar-row,
-.folder-sidebar-all {
+.folder-sidebar-all,
+.folder-sidebar-tag {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
   min-height: 28px;
   height: 28px;
-  border-radius: 4px;
-  color: #d4d4d8;
+  border-radius: var(--radius-ctl);
+  color: color-mix(in oklab, var(--color-fg) 84%, transparent);
   user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-out-quint), color var(--dur-fast) var(--ease-out-quint),
+    box-shadow var(--dur-fast) var(--ease-out-quint), opacity var(--dur-base) var(--ease-out-quint);
+}
+
+/* 当前行指示条：常驻但收起，选中时纵向弹出。 */
+.folder-sidebar-row::before,
+.folder-sidebar-all::before,
+.folder-sidebar-tag::before {
+  content: "";
+  position: absolute;
+  inset-block: 7px;
+  left: 0;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--color-accent);
+  opacity: 0;
+  scale: 1 0;
+  pointer-events: none;
+  transition: scale 240ms var(--ease-spring), opacity var(--dur-fast) var(--ease-out-quint);
 }
 
 .folder-sidebar-all {
   width: 100%;
   gap: 8px;
   padding: 0 8px;
+  font-weight: 500;
   text-align: left;
 }
 
-.folder-sidebar-all svg {
-  color: #a1a1aa;
-}
+.folder-sidebar-all svg { color: var(--color-fg-muted); }
 
 .folder-sidebar-all:hover,
-.folder-sidebar-row:hover {
+.folder-sidebar-row:hover,
+.folder-sidebar-tag:hover {
+  color: var(--color-fg);
   background: rgb(255 255 255 / 4%);
 }
 
 .folder-sidebar-all[aria-current="true"],
-.folder-sidebar-row[data-folder-current="true"] {
-  color: #e0f2fe;
-  background: rgb(14 165 233 / 15%);
+.folder-sidebar-row[data-folder-current="true"],
+.folder-sidebar-tag[data-tag-current="true"] {
+  color: var(--color-sky-100);
+  background: var(--color-accent-soft);
 }
 
-.folder-sidebar-row[data-folder-dragging="true"] {
-  opacity: .6;
+.folder-sidebar-all[aria-current="true"] svg { color: var(--color-sky-300); }
+
+.folder-sidebar-all[aria-current="true"]::before,
+.folder-sidebar-row[data-folder-current="true"]::before,
+.folder-sidebar-tag[data-tag-current="true"]::before {
+  opacity: 1;
+  scale: 1 1;
 }
+
+.folder-sidebar-row[data-folder-dragging="true"] { opacity: .45; }
 
 .folder-sidebar-row[data-folder-drop="inside"],
-.folder-sidebar-row[data-drop-target="true"] {
-  color: #e0f2fe;
-  background: rgb(14 165 233 / 25%);
-  box-shadow: inset 0 0 0 1px rgb(56 189 248 / 60%);
+.folder-sidebar-row[data-drop-target="true"],
+.folder-sidebar-row[data-inbox-drop-active="true"] {
+  color: var(--color-sky-50);
+  background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 65%, transparent);
 }
 
 .folder-sidebar-row[data-folder-drop="before"]::after,
 .folder-sidebar-row[data-folder-drop="after"]::after {
   content: "";
   position: absolute;
-  inset-inline: 0;
+  inset-inline: 4px 0;
   z-index: 1;
   height: 2px;
   border-radius: 2px;
-  background: #38bdf8;
+  background: var(--color-accent);
+  box-shadow: 0 0 6px color-mix(in oklab, var(--color-accent) 70%, transparent);
   pointer-events: none;
 }
 
-.folder-sidebar-row[data-folder-drop="before"]::after { top: 0; }
-.folder-sidebar-row[data-folder-drop="after"]::after { bottom: 0; }
+.folder-sidebar-row[data-folder-drop="before"]::after { top: -1px; }
+.folder-sidebar-row[data-folder-drop="after"]::after { bottom: -1px; }
 
 .folder-sidebar-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin: 9px 0 4px;
+  gap: 1px;
+  margin: 12px 0 4px;
 }
 
 .folder-sidebar-toolbar button {
@@ -76,23 +107,34 @@
   gap: 4px;
   min-width: 24px;
   height: 24px;
-  border-radius: 4px;
-  color: #a1a1aa;
+  border-radius: var(--radius-ctl);
+  color: var(--color-fg-muted);
 }
 
+/* 首个按钮是分区标题兼排序入口：弱色小字，悬停才提亮。 */
 .folder-sidebar-toolbar button:first-child {
   align-self: stretch;
   justify-content: flex-start;
   flex: 1;
-  padding-left: 7px;
-  color: #d4d4d8;
+  padding-left: 8px;
+  color: var(--color-fg-faint);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .04em;
 }
 
-.folder-sidebar-toolbar button:hover:not(:disabled),
+.folder-sidebar-toolbar button:hover:not(:disabled) {
+  color: var(--color-fg);
+  background: rgb(255 255 255 / 6%);
+}
+
+.folder-sidebar-toolbar button:active:not(:disabled) { scale: .94; }
+.folder-sidebar-toolbar button:first-child:active:not(:disabled) { scale: 1; }
+
 .folder-sidebar-toolbar button[aria-pressed="true"],
 .folder-sidebar-toolbar button[aria-expanded="true"] {
-  color: #bae6fd;
-  background: rgb(14 165 233 / 15%);
+  color: var(--color-sky-200);
+  background: var(--color-accent-soft);
 }
 
 .folder-sidebar-toolbar button:disabled,
@@ -102,20 +144,29 @@
 .folder-sidebar-search,
 .folder-name-editor input {
   min-width: 0;
-  padding: 4px 6px;
-  border: 1px solid rgb(255 255 255 / 13%);
-  border-radius: 4px;
-  background: #17171a;
-  color: #e4e4e7;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--color-ink-0);
+  color: var(--color-fg);
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-out-quint), box-shadow var(--dur-fast) var(--ease-out-quint);
 }
 
-.folder-sidebar-search { margin-bottom: 5px; }
-.folder-name-editor input { flex: 1; }
-.folder-name-editor input[aria-invalid="true"] { border-color: #f87171; }
+.folder-sidebar-search:focus,
+.folder-name-editor input:focus {
+  border-color: color-mix(in oklab, var(--color-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.folder-sidebar-search { margin: 0 2px 6px; animation: clipex-rise-in 200ms var(--ease-out-quint) both; }
+.folder-name-editor input { flex: 1; height: 24px; padding: 0 6px; }
+.folder-name-editor input[aria-invalid="true"] { border-color: var(--color-red-400); }
 
 .folder-sidebar :focus-visible {
-  outline: 1px solid #38bdf8;
-  outline-offset: -1px;
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 .folder-inline-child { padding-block: 2px; }
@@ -131,27 +182,28 @@
 
 .folder-name-editor button {
   display: grid;
-  flex: 0 0 16px;
+  flex: 0 0 20px;
   height: 20px;
   place-items: center;
-  border-radius: 3px;
-  color: #bae6fd;
+  border-radius: 4px;
+  color: var(--color-sky-200);
 }
 
-.folder-name-editor button:hover:not(:disabled) { background: rgb(14 165 233 / 15%); }
+.folder-name-editor button:hover:not(:disabled) { background: var(--color-accent-soft); }
 
+/* 浮动菜单：浮层配方（ink-3、8px 圆角、浮层阴影），进场由 motion.css 的 [data-folder-popup] 统一处理。 */
 .folder-sidebar-popup {
   position: fixed;
   z-index: 81;
-  width: min(212px, calc(100vw - 16px));
+  width: min(220px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: auto;
   font-size: 12px;
   padding: 4px;
-  border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 5px;
-  background: #26262b;
-  box-shadow: 0 10px 24px rgb(0 0 0 / 50%);
+  border-radius: var(--radius-card);
+  background: var(--color-ink-3);
+  color: color-mix(in oklab, var(--color-fg) 90%, transparent);
+  box-shadow: var(--shadow-float);
 }
 
 .folder-sidebar-popup button {
@@ -161,15 +213,46 @@
   width: 100%;
   min-height: 28px;
   overflow-wrap: anywhere;
-  padding: 4px 7px;
-  border-radius: 3px;
+  padding: 4px 8px;
+  border-radius: 5px;
   text-align: left;
 }
 
-.folder-sidebar-popup button[data-danger="true"] { color: #fecaca; }
-.folder-sidebar-popup button[aria-checked="true"] { color: #7dd3fc; }
+.folder-sidebar-popup button svg { flex: none; color: var(--color-fg-muted); }
+.folder-sidebar-popup .folder-popup-icon { display: grid; flex: 0 0 14px; place-items: center; }
+.folder-sidebar-popup .folder-popup-check {
+  margin-left: auto;
+  color: var(--color-sky-300);
+  opacity: 0;
+  scale: .6;
+  transition: opacity var(--dur-fast) var(--ease-out-quint), scale 220ms var(--ease-spring);
+}
+
+.folder-sidebar-popup button[aria-checked="true"] { color: var(--color-sky-100); }
+.folder-sidebar-popup button[aria-checked="true"] .folder-popup-check { opacity: 1; scale: 1; }
 .folder-sidebar-popup button:hover:not(:disabled),
-.folder-sidebar-popup button:focus-visible { background: rgb(14 165 233 / 16%); }
+.folder-sidebar-popup button:focus-visible { color: var(--color-fg); background: rgb(255 255 255 / 7%); }
+.folder-sidebar-popup button:focus-visible { outline: none; }
+.folder-sidebar-popup button[data-danger="true"],
+.folder-sidebar-popup button[data-danger="true"] svg { color: var(--color-red-300); }
+.folder-sidebar-popup button[data-danger="true"]:hover:not(:disabled),
+.folder-sidebar-popup button[data-danger="true"]:focus-visible {
+  color: var(--color-red-200);
+  background: color-mix(in oklab, var(--color-red-500) 15%, transparent);
+}
+.folder-sidebar-popup button[data-shortcut]::after {
+  content: attr(data-shortcut);
+  flex: none;
+  margin-left: auto;
+  padding-left: 18px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  color: var(--color-fg-faint);
+}
+.folder-sidebar-popup button[data-shortcut]:hover:not(:disabled)::after,
+.folder-sidebar-popup button[data-shortcut]:focus-visible::after { color: var(--color-fg-muted); }
+.folder-sidebar-popup button[role="menuitemradio"][data-shortcut]::after { margin-left: 0; padding-left: 10px; }
 
 .folder-divider {
   height: 8px;
@@ -182,6 +265,15 @@
 .folder-divider::before {
   content: "";
   height: 1px;
-  background: rgb(255 255 255 / 12%);
+  background: var(--color-line);
+  transition: background-color var(--dur-base) var(--ease-out-quint), box-shadow var(--dur-base) var(--ease-out-quint);
 }
-.folder-divider:hover::before, .folder-divider:active::before { background: #38bdf8; }
+.folder-divider:hover::before,
+.folder-divider:active::before,
+.folder-divider:focus-visible::before {
+  background: var(--color-accent);
+  box-shadow: 0 0 6px color-mix(in oklab, var(--color-accent) 60%, transparent);
+}
+.folder-divider:focus-visible { outline: none; }
+/* 按 ` 最大化素材区（Pr「最大化面板」）时隐藏侧栏，组件保持挂载以保留展开与滚动状态。 */
+:root[data-browse-maximized] aside.folder-sidebar { display: none; }

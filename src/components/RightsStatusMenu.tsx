@@ -2,7 +2,7 @@
 // 输入：后端生效规则、已保存的手动状态及保存回调。
 // 输出：可用键盘操作的徽章菜单；证书升级档仅显示说明，不可手选。
 import { useId, useRef, useState } from "react";
-import { BadgeCheck, BadgeDollarSign, Ban, CircleHelp, ShieldCheck, UserRoundCheck } from "lucide-react";
+import { BadgeCheck, BadgeDollarSign, Ban, Check, CircleHelp, ShieldCheck, UserRoundCheck } from "lucide-react";
 import type { ManualLicenseStatus } from "../types/generated/ManualLicenseStatus";
 import type { RightsRule } from "../types/generated/RightsRule";
 
@@ -54,26 +54,28 @@ export function RightsStatusMenu({ rule, manualStatus, onChoose }: {
       <button
         ref={toggle} type="button" data-testid="rights-status-menu" data-effective-badge={rule.effective_badge}
         aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}
-        className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2 font-medium hover:brightness-125 ${color}`}
+        className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium hover:brightness-125 active:scale-[.97] ${color}`}
       >
         <Icon size={13} aria-hidden="true" />
         {rule.effective_label}
-        <span aria-hidden="true">▾</span>
+        <span aria-hidden="true" className={`inline-block text-[10px] opacity-70 transition-transform duration-200 ease-out-quint ${open ? "rotate-180" : ""}`}>▾</span>
       </button>
-      <div id={listId} hidden={!open} role="group" aria-label="基础授权状态" className="mt-1 rounded border border-white/[0.09] bg-black/20 p-1">
+      <div id={listId} hidden={!open} role="group" aria-label="基础授权状态"
+        className="mt-1.5 origin-top animate-pop-in rounded-card border border-line bg-ink-2 p-1 shadow-float">
         {OPTIONS.map(({ value, label }) => (
           <button
             key={value} type="button" data-testid={`rights-status-${value}`} aria-pressed={manualStatus === value}
-            className="block min-h-7 w-full rounded px-2 text-left hover:bg-white/[0.09] aria-pressed:bg-white/[0.07]"
+            className="flex h-7 w-full items-center gap-2 rounded-[5px] px-2 text-left text-[12px] text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100 aria-pressed:text-sky-100"
             onClick={() => {
               onChoose(value);
               closeAndFocus();
             }}
           >
-            {label}
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {manualStatus === value && <Check size={13} strokeWidth={2.4} className="shrink-0 text-sky-300" aria-hidden="true" />}
           </button>
         ))}
-        <p className="mt-1 border-t border-white/[0.08] px-2 pt-1 text-zinc-400" data-testid="rights-certificate-auto">
+        <p className="mx-1 mt-1 border-t border-line px-1 pb-1 pt-1.5 text-[11px] leading-relaxed text-fg-muted" data-testid="rights-certificate-auto">
           「Pixabay 证书商用」由系统识别证书后自动生效，不能手动选择。
         </p>
       </div>

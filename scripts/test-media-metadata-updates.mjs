@@ -49,7 +49,8 @@ test("metadata-sensitive filters and sorts quietly reconcile possible membership
   const loaded = new Set(["clip"]);
   const delta = update("clip", { duration_ms: null, thumb_status: "failed", thumb_rel_path: null });
   for (const filter of [{ media_type: "video" }, { media_kinds: ["video"] }, { duration_min_secs: 1 },
-    { duration_max_secs: 0 }, { sort_field: "kind" }, { sort_field: "duration" }, { color_lab: { l: 50, a: 0, b: 0 } }]) {
+    { duration_max_secs: 0 }, { sort_field: "kind" }, { sort_field: "duration" }, { color_lab: { l: 50, a: 0, b: 0 } },
+    { copyright_statuses: [null] }]) {
     assert.equal(planMediaUpdates({ ...query, ...filter }, loaded, [delta]).reconcile, true);
   }
 });

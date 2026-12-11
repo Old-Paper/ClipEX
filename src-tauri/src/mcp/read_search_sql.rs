@@ -17,7 +17,7 @@ pub(super) const QUERY: &str = "
     LEFT JOIN asset_ai x ON x.asset_id=a.asset_id AND x.status='ready'
     LEFT JOIN notes n ON n.asset_id=a.asset_id
     LEFT JOIN hits ON hits.rowid=x.rowid
-    WHERE l.missing=0
+    WHERE l.missing=:missing
       AND (:kind IS NULL OR COALESCE(m.media_type,'other')=:kind)
       AND (:folder_lo IS NULL OR (l.path_key>=:folder_lo AND l.path_key<:folder_hi
         AND instr(substr(l.path_key,length(:folder_lo)+1),'/')=0))

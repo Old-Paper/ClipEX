@@ -5,16 +5,21 @@ use std::path::Path;
 
 use rusqlite::{OptionalExtension, Row};
 
-use super::AppDb;
+use super::{cards_options::RIGHTS_JOIN, copyright_evidence::EFFECTIVE, AppDb};
 use crate::identity::validate_uuid;
 use crate::media::paths::{current_root, reject_private_overlap, resolve_current_file};
 use crate::media::probe::valid_thumbnail_rel_path;
 use crate::models::{AssetCardView, AssetPathInfo, IpcError, MediaType, ThumbStatus};
 
-pub(super) const CARD_FIELDS: &str = "a.asset_id, a.rating, l.file_name, m.media_type, m.ext,
+pub(super) fn card_fields() -> String {
+    format!("a.asset_id, a.rating, l.file_name, m.media_type, m.ext,
     m.width, m.height, m.duration_ms, m.thumb_status,
     CASE WHEN m.thumb_status = 'ready' THEN m.thumb_rel_path END,
-    EXISTS (SELECT 1 FROM notes n WHERE n.asset_id = a.asset_id AND clipex_nonblank(n.body)), a.size_bytes AS card_size_bytes";
+    EXISTS (SELECT 1 FROM notes n WHERE n.asset_id = a.asset_id AND clipex_nonblank(n.body)), a.size_bytes AS card_size_bytes,
+    {EFFECTIVE} AS card_copyright_status,
+     CASE WHEN m.media_type IN ('audio','video') THEN a.copyright_status END AS copyright_status_manual,
+     r.source_platform AS card_copyright_source")
+}
 pub(super) const ONLINE_FROM: &str = "FROM assets a
     JOIN locations l ON l.asset_id = a.asset_id AND l.missing = 0
     LEFT JOIN media_meta m ON m.asset_id = a.asset_id";
@@ -40,8 +45,8 @@ impl AppDb {
         validate_uuid(asset_id)?;
         let location = self.read(|conn| {
             let sql = format!(
-                "SELECT r.display_path, r.path_key, l.rel_path, m.media_type, m.ext, m.video_codec
-                 {ONLINE_FROM} JOIN roots r ON r.root_id = l.root_id WHERE a.asset_id = ?1"
+                "SELECT root.display_path, root.path_key, l.rel_path, m.media_type, m.ext, m.video_codec
+                 {ONLINE_FROM} JOIN roots root ON root.root_id = l.root_id WHERE a.asset_id = ?1"
             );
             Ok(conn
                 .prepare_cached(&sql)?
@@ -74,9 +79,10 @@ impl AppDb {
     ) -> Result<AssetPathInfo, IpcError> {
         validate_uuid(asset_id)?;
         let indexed = self.read(|conn| {
+            let fields = card_fields();
             let sql = format!(
-                "SELECT {CARD_FIELDS}, r.display_path, r.path_key, l.rel_path, m.video_codec
-                 {ONLINE_FROM} JOIN roots r ON r.root_id = l.root_id WHERE a.asset_id = ?1"
+                "SELECT {fields}, root.display_path, root.path_key, l.rel_path, m.video_codec
+                 {ONLINE_FROM} {RIGHTS_JOIN} JOIN roots root ON root.root_id = l.root_id WHERE a.asset_id = ?1"
             );
             Ok(conn
                 .prepare_cached(&sql)?
@@ -162,6 +168,16 @@ struct IndexedPath {
 }
 
 pub(super) fn read_card(row: &Row<'_>) -> rusqlite::Result<AssetCardView> {
+    let copyright_status: Option<crate::models::CopyrightStatus> =
+        row.get("card_copyright_status")?;
+    let copyright_status_manual = row.get("copyright_status_manual")?;
+    let copyright_source =
+        if copyright_status.is_some() && Option::is_none(&copyright_status_manual) {
+            row.get::<_, Option<String>>("card_copyright_source")?
+                .filter(|source| !source.trim().is_empty())
+        } else {
+            None
+        };
     Ok(AssetCardView {
         asset_id: row.get(0)?,
         rating: row.get(1)?,
@@ -186,6 +202,9 @@ pub(super) fn read_card(row: &Row<'_>) -> rusqlite::Result<AssetCardView> {
         })?,
         thumb_rel_path: row.get(9)?,
         has_note: row.get(10)?,
+        copyright_status,
+        copyright_status_manual,
+        copyright_source,
         size_bytes: row
             .get::<_, Option<i64>>("card_size_bytes")?
             .map(|size| size.to_string()),

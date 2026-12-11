@@ -1,7 +1,7 @@
 // 职责：验证从裸素材到可查询的完整公开 MCP 工作流。
 // 输入：缺少标签、备注、版权行的合成音频和暂停的 AI 队列。
 // 输出：成功写入、精确过滤命中及只读工具结果。
-use super::{snapshot::Snapshot, Case, Registry, AI, RECENT, RIGHTS, TAG, UPDATE};
+use super::{snapshot::Snapshot, Case, Registry, AI, AI_STATUS, RECENT, RIGHTS, TAG, UPDATE};
 use serde_json::{json, Value};
 
 pub(crate) fn run(reg: &mut Registry) {
@@ -36,10 +36,19 @@ pub(crate) fn run(reg: &mut Registry) {
     before.same(&case);
     case.configure_ai();
     let queued = reg.ok(&c, AI, json!({"asset_ids":[id]}));
-    assert_eq!(queued, json!({"dry_run":false,"queued":1,"skipped":0}));
+    assert_eq!(
+        queued,
+        json!({"dry_run":false,"batch_id":null,"affected_count":1,"queued":1,"skipped":0,"skipped_assets":[]})
+    );
     assert_ne!(Snapshot::capture(&case).queue, before.queue);
 
     let read_only = case.connect(reg, false);
+    let status = reg.ok(&read_only, AI_STATUS, json!({"recent_failures_limit":0}));
+    assert_eq!(status["queue_available"], true);
+    assert_eq!(status["counts"]["pending"], 1);
+    assert_eq!(status["counts"]["running"], 0);
+    assert_eq!(status["counts"]["succeeded"], 1);
+    assert_eq!(status["items"], json!([]));
     let detail = reg.ok(
         &read_only,
         "clipex_get_assets_detail",

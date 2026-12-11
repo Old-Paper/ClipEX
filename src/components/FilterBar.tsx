@@ -1,7 +1,7 @@
 // 职责：显示当前路径、多维组合筛选、递归开关和当前结果总数。
 // 输入：useLibrary 的范围与筛选状态、分页返回的总数。
 // 输出：目录与筛选变更回调；不查询、不重新计数。
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Library as LibraryIcon, RotateCcw } from "lucide-react";
 import type { Library } from "../hooks/useLibrary";
 import { baseName } from "../lib/media";
 import { AiFacetFilters } from "../ai/AiFacetFilters";
@@ -10,22 +10,26 @@ import { ColorFilter } from "./ColorFilter";
 import { ClipFilters } from "./ClipFilters";
 
 export function FilterBar({ lib, aiSearch }: { lib: Library; aiSearch: AiSearch }) {
+  const canReset = lib.hasFilters || !!aiSearch.category || !!aiSearch.mood;
   return (
-    <div className="shrink-0 border-b border-white/[0.07] bg-[#1c1c20] px-3">
-      <Breadcrumbs lib={lib} />
-      <div className="flex min-h-[2.4rem] flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-1.5 pt-0.5">
-        <ClipFilters lib={lib} />
-        <div className="flex flex-wrap items-center gap-1.5">
-          <ColorFilter lib={lib} />
-          <AiFacetFilters {...aiSearch} />
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {lib.rightsAcrossFolders && <span role="status" className="whitespace-nowrap text-[11px] text-sky-300">已跨目录显示</span>}
-          <button type="button" disabled={!lib.hasFilters && !aiSearch.category && !aiSearch.mood}
+    <div className="shrink-0 border-b border-line bg-ink-0 px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <Breadcrumbs lib={lib} />
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {lib.rightsAcrossFolders && <span role="status" className="animate-pop-in whitespace-nowrap rounded-full bg-accent-soft px-2 text-[11px] leading-5 text-sky-200">已跨目录显示</span>}
+          <button type="button" disabled={!canReset}
             onClick={() => { lib.clearFilters(); aiSearch.clearFacets(); }}
-            className="whitespace-nowrap rounded px-1 text-[11px] text-sky-300 hover:text-sky-100 disabled:opacity-40">
+            className="group flex h-7 items-center gap-1 whitespace-nowrap rounded-ctl px-2 text-[12px] text-sky-300 hover:bg-accent-soft hover:text-sky-100 disabled:pointer-events-none disabled:text-fg-faint">
+            <RotateCcw size={12} aria-hidden="true" className="transition-transform duration-500 ease-out-quint group-hover:-rotate-180" />
             重置
           </button>
+        </div>
+      </div>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
+        <ClipFilters lib={lib} />
+        <div className="flex flex-wrap items-center gap-1">
+          <ColorFilter lib={lib} />
+          <AiFacetFilters {...aiSearch} />
         </div>
       </div>
     </div>
@@ -48,24 +52,28 @@ function Breadcrumbs({ lib }: { lib: Library }) {
   }
 
   return (
-    <nav aria-label="当前路径" data-testid="breadcrumbs" className="flex h-8 min-w-0 items-center gap-0.5">
+    <nav aria-label="当前路径" data-testid="breadcrumbs" className="flex h-9 min-w-0 flex-1 items-center gap-0.5">
       {entries.map(({ label, path, rootId }, index) => {
         const current = index === entries.length - 1;
         const title = path ?? (rootId ? root?.display_path : label);
         return (
-          <div key={path ?? rootId ?? "all"} className={`flex min-w-0 items-center gap-0.5 ${current ? "shrink-0 max-w-[45%]" : "shrink"}`}>
-            {index > 0 && <ChevronRight size={11} className="shrink-0 text-zinc-600" aria-hidden="true" />}
+          <div key={path ?? rootId ?? "all"} className={`flex min-w-0 items-center gap-0.5 ${current ? "shrink-0 max-w-[45%] animate-rise-in" : "shrink"}`}>
+            {index > 0 && <ChevronRight size={12} className="shrink-0 text-fg-faint" aria-hidden="true" />}
             {current ? (
-              <span aria-current="location" title={title} className="min-w-0 truncate px-1 text-[12px] font-medium text-zinc-100">{label}</span>
+              <span aria-current="location" title={title} className="flex min-w-0 items-center gap-1.5 truncate px-1.5 text-[13px] font-semibold text-zinc-100">
+                {index === 0 && <LibraryIcon size={13} className="shrink-0 text-sky-400" aria-hidden="true" />}
+                <span className="truncate">{label}</span>
+              </span>
             ) : (
               <button
                 type="button"
                 title={title}
                 data-crumb-path={path ?? (rootId ? "" : undefined)}
                 onClick={() => lib.selectFolder(rootId, path)}
-                className="min-w-0 truncate rounded px-1 text-[12px] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+                className="flex h-6 min-w-0 items-center gap-1.5 truncate rounded-[5px] px-1.5 text-[13px] text-fg-muted hover:bg-white/[0.06] hover:text-zinc-100"
               >
-                {label}
+                {index === 0 && <LibraryIcon size={13} className="shrink-0" aria-hidden="true" />}
+                <span className="truncate">{label}</span>
               </button>
             )}
           </div>

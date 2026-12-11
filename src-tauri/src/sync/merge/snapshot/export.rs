@@ -10,7 +10,7 @@ use std::{
 
 use crate::db::{sync_meta, AppDb};
 
-use super::super::{conflicts, rights};
+use super::super::{conflicts, copyright_badge, rights};
 use super::{Header, MergeError, Record, SyncedFolderOrderGroup, MAX_BYTES, MAX_RECORDS};
 
 pub fn export_metadata_snapshot(
@@ -132,8 +132,16 @@ fn stream_records(
         if count != 0 {
             writer.write_all(b",")?;
         }
-        let record = record.value();
-        serde_json::to_writer(&mut writer, &record).map_err(|err| {
+        let with_badge = record.badge.as_ref().map(|badge| {
+            let mut data = record.data.clone();
+            data["extra_json"][copyright_badge::KEY] = badge.raw.clone();
+            data
+        });
+        serde_json::to_writer(
+            &mut writer,
+            &record.value(with_badge.as_ref().unwrap_or(&record.data)),
+        )
+        .map_err(|err| {
             if let Some(kind) = err.io_error_kind() {
                 MergeError::Io(io::Error::new(kind, err))
             } else {

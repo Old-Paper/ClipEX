@@ -2,14 +2,14 @@
 // 输入：原生媒体时长或实时流虚拟时间轴，以及单例播放器状态。
 // 输出：拖动预览位置，松开或键盘调整时提交一次跳转。
 import { Loader2, Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { formatDuration } from "../lib/media";
 import { closeQuickLook, seekVideo, togglePause } from "./engine";
 import { usePreview } from "./store";
 import { VolumeSpeakerControl } from "./VolumeSpeakerControl";
 
-const BUTTON = "grid size-8 shrink-0 place-items-center rounded bg-white/5 hover:bg-white/10";
-const RANGE = "min-w-0 accent-sky-400 focus-visible:outline focus-visible:outline-sky-400";
+const BUTTON = "grid size-8 shrink-0 place-items-center rounded-ctl text-zinc-200 hover:bg-white/[0.08] hover:text-white active:scale-[.94]";
+const RANGE = "clipex-range min-w-0 disabled:cursor-default";
 
 export function LiveVideoControls() {
   const timeline = usePreview((s) => s.timeline);
@@ -37,13 +37,15 @@ export function LiveVideoControls() {
   const duration = timeline?.durationMs ?? nativeDuration;
   const current = draft ?? position;
   const time = `${formatDuration(current)} / ${duration > 0 ? formatDuration(duration) : "—"}`;
+  const value = Math.max(0, Math.min(duration, current));
+  const fill = { "--range-fill": `${duration > 0 ? (value / duration) * 100 : 0}%` } as CSSProperties;
   return (
     <div
       data-video-controls={audioOnly ? undefined : ""}
       data-audio-container-controls={audioOnly ? "" : undefined}
       data-live-controls={timeline ? "" : undefined}
       data-quicklook-content={audioOnly ? "audio" : "video"}
-      className="absolute inset-x-[72px] bottom-8 z-[61] mx-auto flex max-w-[750px] items-center gap-2 rounded-md bg-[#16161b] px-2 py-1.5 text-xs text-zinc-300"
+      className="absolute inset-x-[72px] bottom-8 z-[61] mx-auto flex max-w-[750px] animate-rise-in items-center gap-2.5 rounded-[10px] bg-ink-2/85 px-2 py-1.5 text-[12px] text-zinc-300 shadow-float backdrop-blur-md"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault();
@@ -63,15 +65,16 @@ export function LiveVideoControls() {
         min={0}
         max={Math.max(0, duration)}
         step="any"
-        value={Math.max(0, Math.min(duration, current))}
+        value={value}
         disabled={duration <= 0}
         className={`${RANGE} flex-1 disabled:opacity-40`}
+        style={fill}
         onChange={(e) => setDraft(e.currentTarget.valueAsNumber)}
         onBlur={() => setDraft(null)}
         onPointerCancel={() => setDraft(null)}
       />
-      {audioOnly && !ready && <Loader2 className="size-3 shrink-0 animate-spin" aria-label="正在载入音频" />}
-      <span data-video-position data-live-position={timeline ? "" : undefined} className="shrink-0 tabular-nums" aria-hidden="true">{time}</span>
+      {audioOnly && !ready && <Loader2 className="size-3 shrink-0 animate-spin text-fg-muted" aria-label="正在载入音频" />}
+      <span data-video-position data-live-position={timeline ? "" : undefined} className="shrink-0 text-[11px] tabular-nums text-fg-muted" aria-hidden="true">{time}</span>
       <VolumeSpeakerControl placement="quicklook" className={BUTTON} />
     </div>
   );

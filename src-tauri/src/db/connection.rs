@@ -37,7 +37,7 @@ pub fn open_reader(path: &Path) -> Result<Connection, DbError> {
     Ok(conn)
 }
 
-fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
+pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
     use crate::{models::LicenseStatus, rights_rules::RuleInput};
     use rusqlite::functions::FunctionFlags;
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
@@ -64,6 +64,24 @@ fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
         }
         .badge()
         .safety_weight())
+    })?;
+    conn.create_scalar_function("clipex_automatic_copyright", 7, flags, |ctx| {
+        use super::copyright_evidence::Evidence;
+        let text = |index| {
+            ctx.get::<Option<String>>(index)
+                .map(Option::unwrap_or_default)
+        };
+        Ok(Evidence {
+            status: LicenseStatus::from_token(&text(0)?).unwrap_or_default(),
+            platform: &text(1)?,
+            url: &text(2)?,
+            source_id: &text(3)?,
+            license_label: &text(4)?,
+            downloaded: ctx.get(5)?,
+            certificate: ctx.get(6)?,
+        }
+        .badge()
+        .map(|status| status.as_str()))
     })?;
     Ok(())
 }

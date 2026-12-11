@@ -136,7 +136,21 @@ fn detail_matches_ui_note_and_exposes_only_online_safe_fields() {
 fn detail_rejects_out_of_range_and_redacts_note_paths() {
     let f = Fixture::new();
     let c = f.client(false);
-    for count in [0, 51] {
+    let listed = c.rpc("tools/list", json!({}));
+    let tool = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == DETAIL)
+        .unwrap();
+    assert_eq!(
+        tool["inputSchema"]["properties"]["asset_ids"]["maxItems"],
+        500
+    );
+    let boundary = c.ok(DETAIL, json!({"asset_ids":vec![f.first.clone(); 500]}));
+    assert_eq!(boundary["items"].as_array().unwrap().len(), 1);
+    assert_eq!(boundary["missing"], json!([]));
+    for count in [0, 501] {
         let args = json!({"asset_ids":vec![f.first.clone(); count]});
         let error = c.rpc("tools/call", json!({"name":DETAIL,"arguments":args}));
         assert_eq!(error["error"]["code"], -32602);
@@ -144,7 +158,7 @@ fn detail_rejects_out_of_range_and_redacts_note_paths() {
         assert!(error["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("1 至 50"));
+            .contains("1 至 500"));
     }
     c.refused(DETAIL, json!({"asset_ids":[f.first],"extra":true}));
     let device = Uuid::new_v4().to_string();
@@ -164,8 +178,12 @@ fn detail_rejects_out_of_range_and_redacts_note_paths() {
     let note = "普通行\nAuthorization: Bearer example-sensitive-marker";
     f.db.upsert_note(&f.first, note.into(), Some(saved.updated_at), &device)
         .unwrap();
-    f.db.set_asset_tags(&f.first, vec!["api-key=example-sensitive-marker".into()], &device)
-        .unwrap();
+    f.db.set_asset_tags(
+        &f.first,
+        vec!["api-key=example-sensitive-marker".into()],
+        &device,
+    )
+    .unwrap();
     let detail = c.ok(DETAIL, json!({"asset_ids":[f.first]}));
     assert_eq!(detail["items"][0]["note_body"], "普通行\n[凭据已隐藏]");
     assert!(!detail.to_string().contains("example-sensitive-marker"));

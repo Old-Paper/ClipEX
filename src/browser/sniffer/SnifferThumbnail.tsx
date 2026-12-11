@@ -44,7 +44,7 @@ export function SnifferThumbnail({ tabId, epoch, item }: { tabId: string; epoch:
   }, [tabId, epoch, key, preview]);
 
   return (
-    <div ref={node} className="grid h-9 w-11 shrink-0 place-items-center overflow-hidden rounded bg-black/25 text-zinc-400">
+    <div ref={node} className="grid h-9 w-11 shrink-0 place-items-center overflow-hidden rounded-[5px] bg-ink-0 text-fg-faint ring-1 ring-white/[0.06]">
       {preview && src ? <img src={src} alt="" className="h-full w-full object-cover" onError={() => setImage((current) => current === image ? undefined : current)} />
         : <Icon size={16} aria-hidden="true" />}
     </div>

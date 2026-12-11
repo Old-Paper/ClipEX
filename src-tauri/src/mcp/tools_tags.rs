@@ -1,6 +1,8 @@
 // 职责：规划全局标签治理、逐素材打标及精确撤销。
 // 输入：在线库范围、规范化标签、绑定前后态与 SQLite 事务。
 // 输出：无副作用预览、受限标签变更与可验证快照。
+#[path = "tag_governance.rs"]
+mod governance;
 #[path = "tag_state.rs"]
 mod storage;
 
@@ -11,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
+    asset_scope::{excluded, unavailable},
     engine::invalid_args,
     undo::{Change, Plan},
 };
@@ -37,20 +40,14 @@ pub(super) struct Item {
     after: State,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
-enum Governance {
-    Merge {
-        source_tags: Vec<String>,
-        target_tag: String,
-    },
-    Rename {
-        source_tag: String,
-        target_tag: String,
-    },
-    Cleanup {
-        tags: Vec<String>,
-    },
+struct Request {
+    mode: &'static str,
+    summary: String,
+    ids: Tags,
+    add: Tags,
+    remove: Tags,
+    watched: BTreeMap<String, Tags>,
+    skip_offline: bool,
 }
 
 #[derive(Deserialize)]
@@ -61,18 +58,13 @@ struct Batch {
     add_tags: Vec<String>,
     #[serde(default)]
     remove_tags: Vec<String>,
+    #[serde(default)]
+    skip_offline: bool,
 }
 
-pub(super) fn plan(
-    _db: &AppDb,
-    tx: &Transaction<'_>,
-    name: &str,
-    args: Value,
-    online: &[String],
-    device: &str,
-) -> Result<Plan, IpcError> {
-    let (mode, summary, ids, add, remove, watched) = if name == "clipex_batch_tag_assets" {
-        let batch: Batch = serde_json::from_value(args).map_err(|_| invalid_args())?;
+impl Batch {
+    fn request(args: Value) -> Result<Request, IpcError> {
+        let batch: Self = serde_json::from_value(args).map_err(|_| invalid_args())?;
         require_bound(batch.asset_ids.len())?;
         require_bound(batch.add_tags.len() + batch.remove_tags.len())?;
         let mut ids = Tags::new();
@@ -87,59 +79,55 @@ pub(super) fn plan(
         if !add.is_disjoint(&remove) {
             return Err(invalid_args());
         }
-        (
-            "batch",
-            "批量调整素材标签".to_string(),
+        Ok(Request {
+            mode: "batch",
+            summary: "批量调整素材标签".to_owned(),
             ids,
             add,
             remove,
-            BTreeMap::new(),
-        )
+            watched: BTreeMap::new(),
+            skip_offline: batch.skip_offline,
+        })
+    }
+}
+
+pub(super) fn plan(
+    _db: &AppDb,
+    tx: &Transaction<'_>,
+    name: &str,
+    args: Value,
+    online: &[String],
+    device: &str,
+) -> Result<Plan, IpcError> {
+    let request = if name == "clipex_batch_tag_assets" {
+        Batch::request(args)?
     } else {
-        let args: Governance = serde_json::from_value(args).map_err(|_| invalid_args())?;
-        let (mode, sources, target) = match args {
-            Governance::Merge {
-                source_tags,
-                target_tag,
-            } => ("merge", source_tags, Some(target_tag)),
-            Governance::Rename {
-                source_tag,
-                target_tag,
-            } => ("rename", vec![source_tag], Some(target_tag)),
-            Governance::Cleanup { tags } => ("cleanup", tags, None),
-        };
-        require_bound(sources.len() + usize::from(target.is_some()))?;
-        if sources.is_empty() {
-            return Err(invalid_args());
-        }
-        let remove = tags(sources)?;
-        let add = tags(target.into_iter().collect())?;
-        if !add.is_disjoint(&remove) {
-            return Err(invalid_args());
-        }
-        let mut watched = BTreeMap::new();
-        let mut ids = Tags::new();
-        for tag in &remove {
-            let current = bindings(tx, tag)?;
-            if current.is_empty() {
-                return Err(IpcError::new("mcp_tag_missing", "指定源标签不存在。"));
-            }
-            ids.extend(current.iter().cloned());
-            require_bound(ids.len())?;
-            watched.insert(tag.clone(), current);
-        }
-        let summary = match mode {
-            "cleanup" => format!("清理 {} 个标签", remove.len()),
-            "rename" => format!("重命名标签为 {}", add.first().unwrap()),
-            _ => format!("合并 {} 个标签至 {}", remove.len(), add.first().unwrap()),
-        };
-        (mode, summary, ids, add, remove, watched)
+        governance::request(tx, args)?
     };
+    let Request {
+        mode,
+        summary,
+        ids,
+        add,
+        remove,
+        watched,
+        skip_offline,
+    } = request;
     let mut assets = Vec::new();
     let mut changes = Vec::new();
+    let mut skipped_ids = Tags::new();
+    let mut skipped_assets = Vec::new();
     let now = unix_ms();
     for id in ids {
-        let before = read(tx, &id, online)?;
+        if let Some(reason) = excluded(tx, &id, online)? {
+            if skip_offline && matches!(reason, "asset_missing" | "root_offline") {
+                skipped_assets.push(json!({"asset_id":id,"reason":reason}));
+                skipped_ids.insert(id);
+                continue;
+            }
+            return Err(unavailable(&id, reason));
+        }
+        let before = read(tx, &id)?;
         let mut next = before.tags.clone();
         next.retain(|tag| !remove.contains(tag));
         next.extend(add.iter().cloned());
@@ -154,13 +142,18 @@ pub(super) fn plan(
         assets.push(Item { id, before, after });
     }
     let after_bindings = watched
-        .keys()
-        .map(|tag| (tag.clone(), Tags::new()))
+        .iter()
+        .map(|(tag, ids)| {
+            (
+                tag.clone(),
+                ids.intersection(&skipped_ids).cloned().collect(),
+            )
+        })
         .collect();
     Ok(Plan {
         summary,
         affected_count: assets.len() as u32,
-        preview: json!({"mode":mode,"assets":changes}),
+        preview: json!({"mode":mode,"assets":changes,"skipped_assets":skipped_assets}),
         change: Change::Tags(TagChange {
             assets,
             before_bindings: watched,
@@ -219,7 +212,7 @@ fn conflict(
     }
     for item in &change.assets {
         let expect = if after { &item.after } else { &item.before };
-        if read(tx, &item.id, online)? != *expect {
+        if excluded(tx, &item.id, online)?.is_some() || read(tx, &item.id)? != *expect {
             return Ok(Some(item.id.clone()));
         }
     }

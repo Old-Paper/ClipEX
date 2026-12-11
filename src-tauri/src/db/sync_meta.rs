@@ -3,9 +3,27 @@
 // 输出：不含本机观察值的行；保留 FTS 行号及不可携带的本机扩展。
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
+use crate::models::CopyrightStatus;
+
 // Not an x-* extension: this metadata is private to the replica and never exported.
 pub(crate) const NOTE_LWW_CLOCK_PATH: &str = "$.clipex_note_lww_clock";
 pub(crate) const NOTE_LWW_CLOCK_KEY: &str = "clipex_note_lww_clock";
+pub(crate) const COPYRIGHT_STATUS_PATH: &str = r#"$."x-clipex-copyright-status""#;
+pub(crate) const COPYRIGHT_STATUS_CLOCK_MAX: i64 = (1 << 53) - 1;
+
+pub(crate) fn apply_copyright_status(
+    conn: &Connection,
+    asset_id: &str,
+    status: Option<CopyrightStatus>,
+    marker: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE assets SET copyright_status=?2,extra_json=json_set(extra_json,?3,json(?4))
+         WHERE asset_id=?1",
+        params![asset_id, status, COPYRIGHT_STATUS_PATH, marker],
+    )?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Kind {

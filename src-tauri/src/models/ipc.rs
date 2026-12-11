@@ -126,6 +126,9 @@ pub struct AssetCardQuery {
     pub media_kinds: Option<Vec<CardMediaKind>>,
     #[ts(optional = nullable)]
     pub rights_badges: Option<Vec<CardRightsFilter>>,
+    // A null member matches unmarked audio and video; an empty list adds no filter.
+    #[ts(optional = nullable)]
+    pub copyright_statuses: Option<Vec<Option<super::CopyrightStatus>>>,
     #[ts(optional = nullable)]
     pub ratings: Option<Vec<u8>>,
     #[ts(optional = nullable)]

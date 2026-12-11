@@ -98,7 +98,7 @@ fn folders_preview_safety_undo_and_nonempty_compensation() {
             .engine
             .tool(FOLDERS, folder("create", path), true)
             .unwrap_err();
-        assert!(!err.message.contains(f.library.to_str().unwrap()));
+        assert!(!err.base.message.contains(f.library.to_str().unwrap()));
     }
     assert!(f
         .engine
@@ -177,7 +177,11 @@ fn ai_unconfigured_skip_force_and_preview() {
     let requested = json!({"asset_ids":[f.ids[0]]});
     let before = f.snapshot();
     assert_eq!(
-        f.engine.tool(AI, requested.clone(), true).unwrap_err().code,
+        f.engine
+            .tool(AI, requested.clone(), true)
+            .unwrap_err()
+            .base
+            .code,
         "mcp_ai_not_configured"
     );
     assert_eq!(f.snapshot(), before);
@@ -193,27 +197,19 @@ fn ai_unconfigured_skip_force_and_preview() {
     f.engine.db.writer().execute(move |c| c.execute(
         "INSERT INTO asset_ai(asset_id,status,asset_category,summary,moods_json,keywords_json,media_traits,source_fingerprint,provider_kind,model_id,analyzed_at,updated_at) VALUES(?,'ready','音效SFX','test','[\"mood\"]','[]','test','same','local','synthetic',1,1)", [&id])).unwrap();
     let before = f.snapshot();
-    assert_eq!(
-        f.call(AI, requested),
-        json!({"dry_run":false,"queued":0,"skipped":1})
-    );
+    let receipt = |dry_run, queued, skipped| {
+        json!({"dry_run":dry_run,"batch_id":null,"affected_count":queued,"queued":queued,
+            "skipped":skipped,"skipped_assets":[]})
+    };
+    assert_eq!(f.call(AI, requested), receipt(false, 0, 1));
     let mut forced = json!({"asset_ids":[f.ids[0]],"force_reanalyze":true,"dry_run":true});
     let queue = serde_json::to_value(ai.queue_view()).unwrap();
-    assert_eq!(
-        f.call(AI, forced.clone()),
-        json!({"dry_run":true,"queued":1,"skipped":0})
-    );
+    assert_eq!(f.call(AI, forced.clone()), receipt(true, 1, 0));
     assert_eq!(serde_json::to_value(ai.queue_view()).unwrap(), queue);
     assert_eq!(f.snapshot(), before);
     forced["dry_run"] = json!(false);
-    assert_eq!(
-        f.call(AI, forced.clone()),
-        json!({"dry_run":false,"queued":1,"skipped":0})
-    );
-    assert_eq!(
-        f.call(AI, forced),
-        json!({"dry_run":false,"queued":0,"skipped":1})
-    );
+    assert_eq!(f.call(AI, forced.clone()), receipt(false, 1, 0));
+    assert_eq!(f.call(AI, forced), receipt(false, 0, 1));
     assert_eq!(f.snapshot(), before);
     ai.cancel_all();
 }

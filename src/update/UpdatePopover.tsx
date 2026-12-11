@@ -63,15 +63,16 @@ function ReleaseBadge({ release, currentVersion, ignore, busy }: {
     <button type="button" ref={button} data-update-badge title={`发现新版本 ${release.version}`}
       aria-label={`发现新版本 ${release.version}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
       onClick={toggle} onKeyDown={(event) => event.stopPropagation()}
-      className="grid size-7 shrink-0 place-items-center rounded border border-sky-400/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 focus-visible:outline-2 focus-visible:outline-sky-300">
+      className="relative grid size-7 shrink-0 place-items-center rounded-ctl text-sky-300 hover:bg-accent-soft hover:text-sky-200 active:scale-[.94]">
       <ArrowUpCircle size={15} aria-hidden="true" />
+      <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-sky-400 ring-2 ring-ink-1 motion-safe:animate-pulse" />
     </button>
     <div {...{ popover: "auto" }} ref={popover} id={id} role="dialog" aria-labelledby={`${id}-title`}
       data-update-popover tabIndex={-1} onKeyDown={(event) => event.stopPropagation()}
-      className="fixed bottom-auto left-auto m-0 max-h-[min(24rem,calc(100vh-6rem))] w-[min(19rem,calc(100vw-7rem))] space-y-3 overflow-y-auto rounded-lg border border-sky-400/30 bg-[#202024] p-3 text-xs text-zinc-100 shadow-xl outline-none">
+      className="fixed bottom-auto left-auto m-0 max-h-[min(24rem,calc(100vh-6rem))] w-[min(19rem,calc(100vw-7rem))] origin-top-right animate-pop-in space-y-3 overflow-y-auto rounded-card bg-ink-3 p-3.5 text-xs text-zinc-100 shadow-float outline-none">
       <header className="flex items-center justify-between gap-2">
-        <h2 id={`${id}-title`} className="text-sm font-semibold text-sky-200">发现新版本</h2>
-        <button type="button" aria-label="关闭更新提示" className="rounded p-1 hover:bg-white/10"
+        <h2 id={`${id}-title`} className="text-[13px] font-semibold text-zinc-100">发现新版本</h2>
+        <button type="button" aria-label="关闭更新提示" className="grid size-6 place-items-center rounded-ctl text-fg-muted hover:bg-white/[0.08] hover:text-zinc-100"
           onClick={() => { popover.current?.hidePopover(); button.current?.focus(); }}><X size={14} aria-hidden="true" /></button>
       </header>
       <UpdateReleaseDetails currentVersion={currentVersion} release={release} />

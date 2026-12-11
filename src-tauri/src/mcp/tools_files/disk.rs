@@ -22,7 +22,7 @@ use crate::{
 use super::state::conflict;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub(super) struct Identity {
+pub(in crate::mcp) struct Identity {
     disk: u64,
     index: u64,
     size: u64,
@@ -53,6 +53,7 @@ pub(super) fn invalid() -> IpcError {
     )
 }
 
+#[derive(Clone)]
 pub(super) struct Parent {
     _pin: PinnedDir,
     pub path: PathBuf,
@@ -102,7 +103,7 @@ pub(super) fn parent(
     })
 }
 
-pub(super) fn open(path: &Path, for_rename: bool, id: &str) -> Result<(File, Identity), IpcError> {
+pub(in crate::mcp) fn open(path: &Path, for_rename: bool, id: &str) -> Result<(File, Identity), IpcError> {
     let (file, stamp) = (|| -> io::Result<_> {
         let mut options = File::options();
         options.read(true);
@@ -119,7 +120,13 @@ pub(super) fn open(path: &Path, for_rename: bool, id: &str) -> Result<(File, Ide
                 .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
         }
         #[cfg(not(windows))]
-        let _ = for_rename;
+        {
+            let _ = for_rename;
+            let meta = fs::symlink_metadata(path)?;
+            if is_reparse_point(&meta) || !meta.is_file() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+        }
         let mut file = options.open(path)?;
         let meta = file.metadata()?;
         if is_reparse_point(&meta) || !meta.is_file() {
@@ -196,6 +203,7 @@ pub(super) struct Movement {
     pub to: PathBuf,
     pub(super) from_pin: Option<Parent>,
     pub(crate) _to_pin: Parent,
+    pub(super) sidecar_paths: Option<(String, String)>,
 }
 
 impl Movement {

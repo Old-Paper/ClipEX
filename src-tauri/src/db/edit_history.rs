@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::collections::{BTreeSet, HashSet};
 
 const MAX_EDITS: usize = 25_000;
-fn validate(
+pub(super) fn validate(
     ids: impl ExactSizeIterator<Item = impl AsRef<str>>,
     device: &str,
 ) -> Result<(), IpcError> {

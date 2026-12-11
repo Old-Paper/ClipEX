@@ -92,7 +92,7 @@ fn check(deadline: Instant, cancel: &CancelToken) -> Result<Duration, Failure> {
     }
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
-        return Err(Failure::new("ai_payload_failed", "AI 媒体采样超时。"));
+        return Err(Failure::new("ai_payload_timeout", "AI 媒体采样超时。"));
     }
     Ok(remaining)
 }

@@ -7,7 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::{
-    cards::{read_card, row_size, CARD_FIELDS},
+    cards::{card_fields, read_card, row_size},
+    cards_options::RIGHTS_JOIN,
     sync_meta::NOTE_LWW_CLOCK_PATH,
     AppDb,
 };
@@ -23,13 +24,14 @@ impl AppDb {
         validate_uuid(asset_id)?;
         self.read(|conn| {
             let tx = conn.unchecked_transaction()?;
+            let fields = card_fields();
             let sql = format!(
-                "SELECT {CARD_FIELDS}, m.video_codec,
-                n.body, n.updated_at,
-                CASE WHEN l.missing=0 THEN r.display_path END AS display_path, l.rel_path
+                "SELECT {fields}, m.video_codec,
+                n.body, n.updated_at AS note_clock,
+                CASE WHEN l.missing=0 THEN root.display_path END AS display_path, l.rel_path
                 FROM assets a LEFT JOIN locations l USING(asset_id)
-                LEFT JOIN roots r USING(root_id) LEFT JOIN media_meta m USING(asset_id)
-                LEFT JOIN notes n USING(asset_id) WHERE a.asset_id = ?1"
+                LEFT JOIN roots root USING(root_id) LEFT JOIN media_meta m USING(asset_id)
+                LEFT JOIN notes n USING(asset_id) {RIGHTS_JOIN} WHERE a.asset_id = ?1"
             );
             let detail = tx
                 .query_row(&sql, [asset_id], |row| {
@@ -45,7 +47,7 @@ impl AppDb {
                         abs_path,
                         video_codec: row.get("video_codec")?,
                         note_body: row.get::<_, Option<String>>("body")?.unwrap_or_default(),
-                        note_updated_at: row.get("updated_at")?,
+                        note_updated_at: row.get("note_clock")?,
                         tags: Vec::new(),
                         colors: Vec::new(),
                     })

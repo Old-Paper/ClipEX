@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { Toolbar } from "./Toolbar";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { SyncTrashGuardModal } from "./SyncTrashGuardModal";
+import { ShortcutSheet } from "./ShortcutSheet";
 import { useGuard } from "../hooks/useGuard";
 import { useSync } from "../hooks/useSync";
 import { dismissNotice, useNotice } from "../lib/notice";
@@ -33,35 +34,40 @@ export function GuardedToolbar({ settingsTab, onCloseSettings, onOpenSettings, o
 }
 
 export function ExternalDropNotice({ hint }: { hint: string }) {
-  return <div className="pointer-events-none fixed inset-1 z-[95] rounded-md border-2 border-sky-400/55 shadow-[inset_0_0_0_1px_#111827]" data-external-drop>
-    <p role="status" className="absolute bottom-3 left-1/2 max-w-[90vw] -translate-x-1/2 rounded-md bg-[#171e26] px-3 py-2 text-center text-xs text-sky-100 ring-1 ring-sky-400/35">
+  return <div className="pointer-events-none fixed inset-1.5 z-[95] animate-fade-in rounded-[10px] border-2 border-dashed border-sky-400/60 bg-sky-400/[0.04] shadow-[inset_0_0_0_1px_rgb(0_0_0/.4),inset_0_0_60px_-10px_oklch(0.74_0.135_252/.25)]" data-external-drop>
+    <p role="status" className="absolute inset-x-0 bottom-4 mx-auto w-fit max-w-[90vw] animate-toast-in rounded-[10px] bg-ink-3/95 px-3.5 py-2 text-center text-[12px] text-sky-100 shadow-float backdrop-blur-md">
       {hint}
     </p>
   </div>;
 }
 
 export function ExternalDropHelp() {
-  return <p className="shrink-0 truncate px-3 py-1 text-[10px] text-zinc-400" data-external-drop-help>
-    仅接收本机文件或文件夹；网页和聊天附件请先保存到本机。
-  </p>;
+  return <div className="flex h-7 shrink-0 items-center gap-2 border-t border-line pl-3 pr-1.5">
+    <p className="min-w-0 flex-1 truncate text-[11px] text-fg-faint" data-external-drop-help>
+      仅接收本机文件或文件夹；网页和聊天附件请先保存到本机。
+    </p>
+    <ShortcutSheet />
+  </div>;
 }
+
+const NOTICE_TONE = {
+  error: "text-red-100 [--notice-dot:var(--color-red-400)]",
+  success: "text-emerald-50 [--notice-dot:var(--color-emerald-400)]",
+  info: "text-zinc-100 [--notice-dot:var(--color-sky-400)]",
+} as const;
 
 export function NoticeBar({ inline }: { inline: boolean }) {
   const notice = useNotice();
   if (!notice) return null;
   return (
     <div
+      key={notice.id}
       role="status"
-      className={`${inline ? "relative shrink-0 justify-center" : "fixed bottom-4 left-1/2 z-[90] max-w-[70vw] -translate-x-1/2 shadow-lg"} flex items-center gap-3 rounded-md px-3 py-2 text-[12px] ring-1 ${
-        notice.tone === "error"
-          ? "bg-[#2a1618] text-red-200 ring-red-500/30"
-          : notice.tone === "success"
-            ? "bg-emerald-950 text-emerald-100 ring-emerald-500/30"
-            : "bg-[#202024] text-zinc-200 ring-white/10"
-      }`}
+      className={`${inline ? "relative mx-auto my-1.5 w-fit shrink-0 justify-center" : "fixed inset-x-0 bottom-4 z-[90] mx-auto w-fit max-w-[70vw]"} flex animate-toast-in items-center gap-2.5 rounded-[10px] bg-ink-3/95 py-2 pl-3 pr-2 text-[12px] shadow-float backdrop-blur-md ${NOTICE_TONE[notice.tone]}`}
     >
+      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--notice-dot)] shadow-[0_0_0_3px_color-mix(in_oklab,var(--notice-dot)_22%,transparent)]" />
       <span className="break-all">{notice.text}</span>
-      <button type="button" aria-label="关闭提示" onClick={dismissNotice} className="text-zinc-500 hover:text-zinc-200">
+      <button type="button" aria-label="关闭提示" onClick={dismissNotice} className="grid size-5 shrink-0 place-items-center rounded-[5px] text-fg-muted hover:bg-white/10 hover:text-zinc-100">
         <X size={13} />
       </button>
     </div>

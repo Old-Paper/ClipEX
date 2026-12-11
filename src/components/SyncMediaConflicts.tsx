@@ -6,8 +6,8 @@ import type { RootInfo } from "../types/generated/RootInfo";
 import type { SyncMediaConflict } from "../types/generated/SyncMediaConflict";
 import type { SyncMediaConflictChoice } from "../types/generated/SyncMediaConflictChoice";
 import type { SyncMediaConflictResolution } from "../types/generated/SyncMediaConflictResolution";
+import { btnOutlineSm as button, card, cardTitle, field, fieldLabel, hint, warnBox } from "./settingsUi";
 
-const button = "max-w-full rounded border border-white/10 px-2.5 py-1.5 text-zinc-200 hover:bg-white/[0.07] disabled:opacity-40";
 const options = [
   ["keep_local", "保留本地版", "sync-media-keep-local"],
   ["keep_remote", "保留云端版", "sync-media-keep-remote"],
@@ -28,25 +28,25 @@ function ConflictRow({ item, roots, locked, resolve }: {
   const review = root && options.find(([value]) => value === choice);
 
   return (
-    <li data-testid="sync-media-conflict" className="min-w-0 space-y-2 py-2">
+    <li data-testid="sync-media-conflict" className="min-w-0 space-y-2.5 px-3 py-3">
       <p className="break-all font-mono text-zinc-100">{item.relative_path}</p>
-      <dl className="space-y-1 text-zinc-400">
-        <div><dt className="inline">本地候选：</dt><dd className="inline break-all">{item.local_name}</dd></div>
-        <div><dt className="inline">云端候选：</dt><dd className="inline break-all">{item.remote_name}</dd></div>
+      <dl className="space-y-0.5 text-[11px] text-fg-muted">
+        <div><dt className="inline text-fg-faint">本地候选：</dt><dd className="inline break-all">{item.local_name}</dd></div>
+        <div><dt className="inline text-fg-faint">云端候选：</dt><dd className="inline break-all">{item.remote_name}</dd></div>
       </dl>
-      <label className="block space-y-1">
-        <span>目标挂载根</span>
+      <label className="block space-y-1.5">
+        <span className={fieldLabel}>目标挂载根</span>
         <select data-testid="sync-media-conflict-root" value={root?.root_id ?? ""} disabled={locked || !roots.length}
-          className="w-full min-w-0 rounded border border-white/10 bg-[#18181b] p-1.5 text-zinc-100 disabled:opacity-40"
+          className={`${field} w-full`}
           onChange={(event) => { setRootId(event.currentTarget.value); setChoice(null); }}>
           <option value="">选择目标挂载根</option>
           {roots.map((candidate) => <option key={candidate.root_id} value={candidate.root_id}>{candidate.display_path}</option>)}
         </select>
       </label>
-      {root && <p className="break-all text-zinc-400">目标：{root.display_path}</p>}
+      {root && <p className="break-all text-[11px] text-fg-muted">目标：{root.display_path}</p>}
       {review ? (
-        <div role="group" aria-label="确认处置媒体冲突" className="space-y-2 rounded border border-amber-400/30 bg-amber-400/[0.08] p-2">
-          <p className="break-words text-amber-200">
+        <div role="group" aria-label="确认处置媒体冲突" className={`${warnBox} animate-rise-in space-y-2`}>
+          <p className="break-words">
             将{review[1]}并写入选定挂载根，同时更新本地交换目录和云端。成功后会移除用于判定冲突的两份候选文件。
             {review[0] === "keep_remote"
               ? " 如果目标中的原文件经核验确为本地候选版本，将替换为云端版；不会覆盖其他不同内容的文件。"
@@ -81,20 +81,20 @@ export function SyncMediaConflicts({ items, roots, locked, loading, error, refre
   resolve: Resolve;
 }) {
   return (
-    <section aria-label="媒体冲突" data-testid="sync-media-conflicts" className="min-w-0 space-y-2 rounded border border-white/[0.08] p-3">
+    <section aria-label="媒体冲突" data-testid="sync-media-conflicts" className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium text-zinc-100">媒体冲突{items?.length ? `（${items.length}）` : ""}</h3>
+        <h3 className={cardTitle}>媒体冲突{items?.length ? `（${items.length}）` : ""}</h3>
         <button type="button" data-testid="sync-media-conflicts-refresh" className={button} disabled={locked || loading}
           onClick={refresh}>刷新媒体冲突</button>
       </div>
-      <p className="text-zinc-400">两端都修改的媒体可在这里选择保留版本。不会自动写入挂载根；即使只有一个挂载根，也需要明确选择。</p>
-      {loading && <p role="status" className="text-zinc-400">正在读取媒体冲突…</p>}
+      <p className={hint}>两端都修改的媒体可在这里选择保留版本。不会自动写入挂载根；即使只有一个挂载根，也需要明确选择。</p>
+      {loading && <p role="status" className="text-fg-faint">正在读取媒体冲突…</p>}
       {error && <p role="alert" className="break-words text-red-300">读取媒体冲突失败：{error}</p>}
-      {items?.length === 0 && <p className="text-zinc-400">暂无待处理的媒体冲突。</p>}
+      {items?.length === 0 && <p className="text-fg-muted">暂无待处理的媒体冲突。</p>}
       {!!items?.length && (
         <>
           {!roots.length && <p className="text-amber-200">请先在主界面挂载用于保留文件的素材目录。</p>}
-          <ul className="divide-y divide-white/[0.06]">
+          <ul className="divide-y divide-line rounded-ctl border border-line bg-ink-0/50">
             {items.map((item) => <ConflictRow key={item.id} item={item} roots={roots} locked={locked} resolve={resolve} />)}
           </ul>
         </>

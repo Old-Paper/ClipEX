@@ -7,8 +7,11 @@ import type { ScopeReader } from "../lib/workspaceTabs";
 import { useAssetAi } from "./useAssetAi";
 import { aiErrorText, suggestionChips } from "./uiRules.mjs";
 
-const button = "rounded border border-white/10 px-2 py-1 text-[11px] text-zinc-200 hover:bg-white/[0.08] disabled:opacity-40";
-const chip = "max-w-full break-words rounded border border-sky-300/20 bg-sky-400/[0.08] px-1.5 py-0.5 text-left text-sky-200 hover:bg-sky-400/20 disabled:opacity-50";
+const button = "h-7 rounded-ctl border border-line-strong bg-white/[0.03] px-2.5 text-[11px] text-zinc-200 enabled:hover:border-line-hover enabled:hover:bg-white/[0.06] enabled:active:scale-[.97] disabled:opacity-40";
+const chip = "max-w-full break-words rounded-full border border-line-strong px-2 py-0.5 text-left text-[11px] text-zinc-300 enabled:hover:border-sky-400/50 enabled:hover:bg-accent-soft enabled:hover:text-sky-100 enabled:active:scale-[.96] disabled:opacity-45";
+const section = "mt-3 space-y-2 border-t border-line pt-3 text-[11px] text-zinc-300";
+const header = "flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5";
+const title = "flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-fg-faint";
 
 export function AssetAiCard({ id, scopeEpoch, readScope, reloadToken, tags, canAdopt, onAdopt }: {
   id: string;
@@ -22,11 +25,13 @@ export function AssetAiCard({ id, scopeEpoch, readScope, reloadToken, tags, canA
   const { config, queue, result, actionError, action, working, manual, refresh, run } = useAssetAi(id, scopeEpoch, readScope, reloadToken);
   const [confirmClear, setConfirmClear] = useState(false);
   if (!config?.enabled) return (
-    <section data-testid="ai-card" aria-label="AI 洞察" className="mt-3 rounded border border-white/[0.08] bg-black/10 p-2 text-[11px] text-zinc-300">
-      <h4 className="flex items-center gap-1.5 font-medium text-zinc-100"><Sparkles size={13} className="text-zinc-500" aria-hidden /> AI 洞察</h4>
-      <p data-testid="ai-status" role="status" className="mt-1 text-zinc-400">
-        {config ? "已关闭 · 去设置开启" : "正在读取设置…"}
-      </p>
+    <section data-testid="ai-card" aria-label="AI 洞察" className={section}>
+      <div className={header}>
+        <h4 className={title}><Sparkles size={12} className="text-zinc-600" aria-hidden /> AI 洞察</h4>
+        <p data-testid="ai-status" role="status" className="text-fg-faint">
+          {config ? "已关闭 · 去设置开启" : "正在读取设置…"}
+        </p>
+      </div>
     </section>
   );
   const value = result?.value;
@@ -40,7 +45,7 @@ export function AssetAiCard({ id, scopeEpoch, readScope, reloadToken, tags, canA
     const words = suggestionChips(values);
     if (!words.length) return null;
     return <div className="space-y-1">
-      <h5 className="text-zinc-400">{label}</h5>
+      <h5 className="text-fg-faint">{label}</h5>
       <div className="flex flex-wrap gap-1">{words.map((word) => (
         <button key={word} type="button" data-testid={`ai-${kind}`} disabled={!canAdopt || tags.includes(word) || !!value?.stale}
           aria-label={tags.includes(word) ? `已添加标签：${word}` : `添加为标签：${word}`} className={chip}
@@ -51,20 +56,22 @@ export function AssetAiCard({ id, scopeEpoch, readScope, reloadToken, tags, canA
   }
 
   return (
-    <section data-testid="ai-card" aria-label="AI 洞察" className="mt-3 space-y-2 rounded border border-white/[0.08] bg-black/10 p-2 text-[11px] text-zinc-300">
-      <h4 className="flex items-center gap-1.5 font-medium text-zinc-100"><Sparkles size={13} className="text-sky-300" aria-hidden /> AI 洞察</h4>
-      <p data-testid="ai-status" role="status" className="text-zinc-400">{status}</p>
+    <section data-testid="ai-card" aria-label="AI 洞察" className={section}>
+      <div className={header}>
+        <h4 className={title}><Sparkles size={12} className="text-sky-300" aria-hidden /> AI 洞察</h4>
+        <p data-testid="ai-status" role="status" className={active || manual ? "text-sky-300" : "text-fg-muted"}>{status}</p>
+      </div>
       {value?.stale && <p data-testid="ai-stale" className="text-amber-200">素材已更新，可重新识别</p>}
       {value?.status === "ready" && <div data-testid="ai-result" className="space-y-2 break-words">
-        {value.asset_category && <p data-testid="ai-category"><span className="text-zinc-400">类别：</span>{value.asset_category}</p>}
-        {value.summary && <p data-testid="ai-summary" className="whitespace-pre-wrap">{value.summary}</p>}
+        {value.asset_category && <p data-testid="ai-category"><span className="text-fg-faint">类别：</span>{value.asset_category}</p>}
+        {value.summary && <p data-testid="ai-summary" className="whitespace-pre-wrap leading-relaxed text-zinc-200">{value.summary}</p>}
         {group("情绪", "mood", value.moods)}
         {group("关键词", "keyword", value.keywords)}
-        {value.media_traits && <p><span className="text-zinc-400">素材特征：</span>{value.media_traits}</p>}
-        <p className="text-zinc-500">来源：{value.provider_kind} · {value.model_id}</p>
+        {value.media_traits && <p><span className="text-fg-faint">素材特征：</span>{value.media_traits}</p>}
+        <p className="text-fg-faint">来源：{value.provider_kind} · {value.model_id}</p>
       </div>}
       {!!value?.error_code && <p className="text-amber-200">{aiErrorText(value.error_code)}</p>}
-      {result?.error && <p role="alert" className="text-red-300">{result.error} <button type="button" onClick={refresh} className="underline">重读</button></p>}
+      {result?.error && <p role="alert" className="text-red-300">{result.error} <button type="button" onClick={refresh} className="underline underline-offset-2 hover:text-red-200">重读</button></p>}
       {actionError && <p role="alert" className="text-red-300">{actionError}</p>}
       <div className="flex flex-wrap gap-1.5" onKeyDown={(event) => { if (event.key === " ") event.stopPropagation(); }}>
         {!confirmClear && <>
@@ -76,7 +83,7 @@ export function AssetAiCard({ id, scopeEpoch, readScope, reloadToken, tags, canA
             onClick={() => setConfirmClear(true)}>清除建议</button>}
         </>}
         {confirmClear && <>
-          <p className="w-full text-zinc-400">仅清除本地建议，不删除已采纳的标签。</p>
+          <p className="w-full text-fg-muted">仅清除本地建议，不删除已采纳的标签。</p>
           <button type="button" data-testid="ai-clear-confirm" disabled={busy} className={button}
             onClick={() => { setConfirmClear(false); void run("clear"); }}>确认清除</button>
           <button type="button" className={button} onClick={() => setConfirmClear(false)}>返回</button>

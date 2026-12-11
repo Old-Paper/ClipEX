@@ -41,7 +41,7 @@ pub(super) fn archive(root: &Path, library: &str, loser: &Record) -> Result<(), 
         schema_version: 1,
         library_id: library.to_owned(),
         data_sha256: loser.hash.clone(),
-        record: loser.value(),
+        record: loser.value(&loser.data),
     })?;
     let mut temp = tempfile::NamedTempFile::new_in(&directory)?;
     temp.write_all(&bytes)?;

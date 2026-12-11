@@ -10,6 +10,8 @@ mod cards_options;
 mod cards_query;
 pub(crate) mod colors;
 pub mod connection;
+mod copyright_evidence;
+mod copyright_status;
 pub(crate) mod enrichment;
 pub mod error;
 mod edit_history;

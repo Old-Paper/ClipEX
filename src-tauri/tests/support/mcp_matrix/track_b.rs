@@ -2,17 +2,16 @@
 // 输入：带有证书和已有元数据的合成库与裸素材。
 // 输出：业务行、时钟、目录和批次日志的精确差异断言。
 use super::{
-    snapshot::Snapshot, Case, Registry, AI, FOLDERS, MERGE, MOVE, RECENT, RIGHTS, TAG, UNDO, UPDATE,
+    snapshot::Snapshot, Case, Registry, AI, DELETE, FOLDERS, MERGE, MOVE, RECENT, RIGHTS, TAG, UNDO,
+    UPDATE,
 };
 use crate::fixture::{Client, CERT};
 use rusqlite::types::Value as Sql;
 use serde_json::{json, Value};
 
-pub(crate) fn run(reg: &mut Registry) {
-    let case = Case::new();
+fn operations(case: &Case) -> [(&'static str, Value, u64); 6] {
     let f = &case.f;
-    case.configure_ai();
-    let cases = [
+    [
         (
             TAG,
             json!({"asset_ids":[f.first],"add_tags":["matrix-added"],"remove_tags":["scary"]}),
@@ -43,20 +42,37 @@ pub(crate) fn run(reg: &mut Registry) {
             json!({"op":"create","root_id":f.root_id,"relative_path":"matrix-folder/child"}),
             2,
         ),
-    ];
+    ]
+}
+
+pub(crate) fn run(reg: &mut Registry) {
+    // Six reversible cases consume exactly 24 writes. Isolate their service from safety cases.
+    {
+        let case = Case::new();
+        let c = case.connect(reg, true);
+        for (name, args, affected) in operations(&case) {
+            reversible(reg, &case, &c, name, args, affected);
+        }
+    }
+
+    let case = Case::new();
+    case.configure_ai();
+    let cases = operations(&case);
     let enabled = case.connect(reg, true);
     let setup = reg.ok(&enabled, TAG, cases[0].1.clone());
     let undo = json!({"batch_id":setup["batch_id"]});
     let ai = json!({"asset_ids":[case.bare]});
+    let delete = json!({"asset_ids":[case.bare],"to_trash":false});
     let disabled = case.connect(reg, false);
-    for (name, args) in cases
-        .iter()
-        .map(|(n, a, _)| (*n, a))
-        .chain([(AI, &ai), (UNDO, &undo)])
+    for (name, args) in
+        cases
+            .iter()
+            .map(|(n, a, _)| (*n, a))
+            .chain([(AI, &ai), (UNDO, &undo), (DELETE, &delete)])
     {
         let before = Snapshot::capture(&case);
-        reg.denied(&disabled, name, args.clone(), "mcp_write_disabled");
-        reg.denied(&disabled, name, dry(args), "mcp_write_disabled");
+        reg.denied_rpc(&disabled, name, args.clone(), -32001, "mcp_write_disabled");
+        reg.denied_rpc(&disabled, name, dry(args), -32001, "mcp_write_disabled");
         before.same(&case);
     }
     let c = case.connect(reg, true);
@@ -67,15 +83,31 @@ pub(crate) fn run(reg: &mut Registry) {
     let before_ai = Snapshot::capture(&case);
     assert_eq!(
         reg.ok(&c, AI, dry(&ai)),
-        json!({"dry_run":true,"queued":1,"skipped":0})
+        json!({"dry_run":true,"batch_id":null,"affected_count":1,"queued":1,"skipped":0,"skipped_assets":[]})
     );
     before_ai.same(&case);
 
-    for (name, args, affected) in cases {
-        reversible(reg, &case, &c, name, args, affected);
-    }
     rights_and_folder_safety(reg, &case, &c);
     move_preserves_user_content(reg, &case, &c);
+    delete_is_not_undoable(reg, &case, &c, delete);
+}
+
+fn delete_is_not_undoable(reg: &mut Registry, case: &Case, c: &Client, args: Value) {
+    let before = Snapshot::capture(case);
+    let preview = reg.ok(c, DELETE, dry(&args));
+    assert_eq!(preview["affected_count"], 1);
+    assert_eq!(preview["items"][0]["status"], "would_delete");
+    assert_eq!(preview["items"][0]["index_removed"], false);
+    before.same(case);
+
+    let removed = reg.ok(c, DELETE, args);
+    assert_eq!(removed["deleted_count"], 1);
+    assert_eq!(removed["index_removed_count"], 1);
+    assert_eq!(removed["items"][0]["asset_id"], case.bare);
+    assert!(removed["batch_id"].is_null());
+    assert!(!case.f.library.join("bare/matrix.mp3").exists());
+    assert!(case.f.db.get_asset_detail(&case.bare).is_err());
+    assert_eq!(Snapshot::capture(case).journal, before.journal);
 }
 
 fn dry(args: &Value) -> Value {
@@ -207,10 +239,11 @@ fn rights_and_folder_safety(reg: &mut Registry, case: &Case, c: &Client) {
         "Q:\\matrix-outside".into(),
         f.library.to_string_lossy().into_owned(),
     ] {
-        reg.denied(
+        reg.denied_rpc(
             c,
             FOLDERS,
             json!({"op":"create","root_id":f.root_id,"relative_path":path}),
+            -32602,
             "invalid_folder_path",
         );
         before.same(case);

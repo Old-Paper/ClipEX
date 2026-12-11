@@ -52,8 +52,10 @@ export function VolumeSpeakerControl({ placement, className }: {
       title={`${label} · ${percent}%（滚轮调节）`}
       onKeyDown={(event) => { if (event.code === "Space" || event.key === " ") event.stopPropagation(); }}
       onClick={() => { updatePreviewAudio({ type: "toggleMute" }); activatePreviewAudio(); showPercent(); }}>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 bg-sky-500/50" style={{ height: `${percent}%` }} />
-      {shown ? <span data-volume-feedback role="status" className="relative z-[1] text-[10px] tabular-nums text-white">{percent}%</span>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-1.5 bottom-[3px] h-[2px] overflow-hidden rounded-full bg-white/10">
+        <span className="block h-full rounded-full bg-sky-400 transition-[width] duration-200 ease-out-quint" style={{ width: `${percent}%` }} />
+      </span>
+      {shown ? <span data-volume-feedback role="status" className="relative z-[1] text-[10px] font-medium tabular-nums text-white">{percent}%</span>
         : <Icon size={size} className="relative z-[1] text-white" aria-hidden="true" />}
     </button>
   );

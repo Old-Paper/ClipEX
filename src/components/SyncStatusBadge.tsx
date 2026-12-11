@@ -34,11 +34,11 @@ export function SyncStatusBadge({ status, progress, error, onOpen }: {
   return (
     <button type="button" title={title} aria-label="打开谷歌云盘同步设置" aria-haspopup="dialog"
       data-testid="sync-status" onClick={onOpen}
-      className={`relative inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded px-1.5 hover:bg-white/[0.07] ${tone}`}>
-      {active ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <Cloud size={14} aria-hidden="true" />}
-      {active && <span className="hidden whitespace-nowrap text-[10px] min-[1100px]:inline">{phase ?? label}</span>}
-      {count > 0 ? <span className="text-[9px] tabular-nums">{Math.min(count, 99)}{count > 99 ? "+" : ""}</span>
-        : (paused || failed) && <span className="absolute right-0.5 top-1 h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />}
+      className={`relative inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 overflow-hidden rounded-ctl px-1.5 hover:bg-white/[0.06] active:scale-[.94] ${tone}`}>
+      {active ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : <Cloud size={15} aria-hidden="true" />}
+      {active && <span className="hidden whitespace-nowrap text-[11px] min-[1100px]:inline">{phase ?? label}</span>}
+      {count > 0 ? <span className="rounded-full bg-current/15 px-1 text-[10px] leading-4 tabular-nums">{Math.min(count, 99)}{count > 99 ? "+" : ""}</span>
+        : (paused || failed) && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-current ring-2 ring-ink-1" aria-hidden="true" />}
       <SyncProgressBar value={progress} placement="toolbar" />
     </button>
   );

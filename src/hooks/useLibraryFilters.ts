@@ -57,7 +57,7 @@ export function useLibraryFilters() {
   return {
     ...search, tagPrefix, setTagPrefix,
     browse, updateBrowse, browseFilterCount,
-    rightsAcrossFolders: !!settled.rights_badges?.length,
+    rightsAcrossFolders: !!(settled.rights_badges?.length || settled.copyright_statuses?.length),
     colorLab, setColorLab, colorTolerance, setColorTolerance,
     queryFilters, clearContentFilters,
     hasContentFilters: !!(searchDraft || searchText || tagPrefix || browseFilterCount || colorLab),

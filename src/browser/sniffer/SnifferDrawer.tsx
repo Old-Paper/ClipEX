@@ -12,13 +12,15 @@ import { canQueueDownload, type SnifferDownloadState, type SnifferState } from "
 const KINDS = { image: "图片", video: "视频", audio: "音频" } satisfies Record<SnifferKind, string>;
 const FILTERS = ["all", "image", "video", "audio"] as const;
 const STATUS = { queued: "排队中", downloading: "下载中", saved: "已保存", duplicate: "已在库中", failed: "下载失败" };
-const BUTTON = "inline-flex items-center justify-center gap-1 rounded px-2 py-1 hover:bg-white/10 disabled:opacity-40";
+const BUTTON = "inline-flex items-center justify-center gap-1 rounded-ctl px-2 py-1 disabled:opacity-40";
+const ICON = "grid size-7 shrink-0 place-items-center rounded-ctl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-[.94] disabled:opacity-40 disabled:hover:bg-transparent";
+const PRIMARY = `${BUTTON} h-8 bg-sky-500 font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/.16)] hover:bg-sky-400 active:scale-[.97] disabled:hover:bg-sky-500`;
 const FORMATS = new Set("avif bmp gif jpeg jpg png webp m3u8 mp4 m4v mov webm mkv aac flac m4a mp3 ogg opus wav".split(" "));
 
 function FormatBadge({ name }: { name: string }) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase();
   if (!ext || !FORMATS.has(ext)) return null;
-  return <span className="shrink-0 rounded border border-white/10 px-1 text-[10px] text-zinc-400">
+  return <span className="shrink-0 rounded-[4px] border border-line-strong px-1 font-mono text-[10px] text-fg-muted">
     {ext === "m3u8" ? "HLS" : ext.toUpperCase()}
   </span>;
 }
@@ -36,16 +38,16 @@ export function SnifferDrawer({ state, page, destination, targetName, targetErro
 }) {
   return (
     <aside data-portal-sniffer-drawer aria-label="素材嗅探"
-      className="flex min-h-0 w-[min(340px,48%)] shrink-0 flex-col border-l border-white/10 bg-[#1d1d22] text-xs">
-      <header className="flex min-w-0 items-center justify-between gap-1 border-b border-white/10 px-2.5 py-2">
-        <h2 className="truncate font-medium">素材嗅探 <span className="text-emerald-300">{page?.items.length ?? 0}</span></h2>
-        <button type="button" aria-label="关闭嗅探抽屉" title="关闭嗅探抽屉" onClick={close} className={`${BUTTON} px-1.5 text-zinc-400`}>
+      className="flex min-h-0 w-[min(340px,48%)] shrink-0 flex-col border-l border-line bg-ink-1 text-[12px]">
+      <header className="flex h-10 min-w-0 shrink-0 items-center justify-between gap-1 border-b border-line pl-3 pr-1.5">
+        <h2 className="truncate text-[13px] font-medium text-zinc-100">素材嗅探 <span className="ml-0.5 rounded-full bg-white/[0.07] px-1.5 text-[11px] font-normal tabular-nums text-fg-muted">{page?.items.length ?? 0}</span></h2>
+        <button type="button" aria-label="关闭嗅探抽屉" title="关闭嗅探抽屉" onClick={close} className={ICON}>
           <X size={14} aria-hidden="true" />
         </button>
       </header>
-      {(state.error ?? targetError) && <p role="alert" className="break-words px-2.5 py-2 text-red-200">{state.error ?? targetError}</p>}
+      {(state.error ?? targetError) && <p role="alert" className="break-words border-b border-red-400/10 bg-red-500/[0.06] px-3 py-2 text-red-200">{state.error ?? targetError}</p>}
       {page ? <SnifferResults key={`${page.tab_id}:${page.epoch}`} page={page} state={state} destination={destination} targetName={targetName} />
-        : <p className="p-2.5 text-zinc-400">暂无活动页面。</p>}
+        : <p className="px-3 py-6 text-center text-fg-faint">暂无活动页面。</p>}
     </aside>
   );
 }
@@ -91,54 +93,54 @@ function SnifferResults({ page, state, destination, targetName }: {
 
   return (
     <>
-      <div className="grid gap-1 border-b border-white/10 px-2.5 py-2">
+      <div className="grid gap-1 border-b border-line px-3 py-2.5">
         <button type="button" data-portal-sniffer-primary title={primaryNote ?? primary?.name}
           disabled={!destination || !primary || state.clearing || !canQueueDownload(primaryStatus)}
           onClick={() => { if (destination && primary) state.enqueue(page.epoch, [primary.key], destination, true); }}
-          className={`${BUTTON} bg-emerald-900/70 text-emerald-100`}>
+          className={`${BUTTON} h-8 border border-sky-400/25 bg-accent-soft font-medium text-sky-100 hover:border-sky-400/45 hover:bg-sky-500/25 active:scale-[.97] disabled:hover:border-sky-400/25 disabled:hover:bg-accent-soft`}>
           <Download size={14} aria-hidden="true" />{soundSite ? "保存当前音效" : "直接下载主素材"}
         </button>
-        {primaryNote && <p className="text-zinc-400">{primaryNote}</p>}
+        {primaryNote && <p className="text-fg-faint">{primaryNote}</p>}
         <RowStatus status={primaryStatus} />
       </div>
-      <div className="flex flex-wrap items-center gap-1 border-b border-white/10 p-2">
-        <div className="flex flex-wrap gap-1" role="group" aria-label="素材类型筛选">
+      <div className="flex flex-wrap items-center gap-1 border-b border-line px-2.5 py-2">
+        <div className="flex flex-wrap gap-0.5 rounded-ctl bg-ink-0/70 p-0.5 ring-1 ring-line" role="group" aria-label="素材类型筛选">
           {FILTERS.map((kind) => (
             <button key={kind} type="button" data-portal-sniffer-filter={kind} aria-pressed={filter === kind}
-              onClick={() => setFilter(kind)} className={`${BUTTON} aria-pressed:bg-emerald-900/70 aria-pressed:text-emerald-100`}>
+              onClick={() => setFilter(kind)} className="h-6 rounded-[5px] px-2.5 text-fg-muted hover:text-zinc-100 aria-pressed:bg-ink-3 aria-pressed:text-zinc-100 aria-pressed:shadow-[0_0_0_1px_var(--color-line-strong)]">
               {kind === "all" ? "全部" : KINDS[kind]}
             </button>
           ))}
         </div>
         <button type="button" data-portal-sniffer-clear aria-label="清空嗅探结果" title="清空嗅探结果"
           disabled={state.clearing || page.items.length === 0} onClick={() => { setPicked(new Set()); state.clear(page.epoch); }}
-          className={`${BUTTON} ml-auto text-zinc-400`}><Trash2 size={14} aria-hidden="true" /></button>
+          className={`${ICON} ml-auto hover:text-red-200`}><Trash2 size={14} aria-hidden="true" /></button>
       </div>
-      <label className="flex items-center gap-1.5 px-2.5 py-2 text-zinc-300">
+      <label className="flex items-center gap-2 px-3 py-2 text-zinc-300">
         <input ref={selectAll} type="checkbox" data-portal-sniffer-select-all checked={allVisible} disabled={state.clearing || !visibleKeys.length}
-          onChange={(event) => toggle(visibleKeys, event.currentTarget.checked)} className="accent-emerald-500" />全选当前筛选
+          onChange={(event) => toggle(visibleKeys, event.currentTarget.checked)} className="accent-sky-500" />全选当前筛选
       </label>
-      <ul className="min-h-0 flex-1 space-y-1.5 overflow-auto px-2 pb-2">
-        {!visible.length && <li className="px-1 py-2 text-zinc-400">{page.items.length ? "没有此类型的素材。" : "当前页面暂无嗅探结果。"}</li>}
+      <ul className="min-h-0 flex-1 space-y-1.5 overflow-auto px-2.5 pb-2.5">
+        {!visible.length && <li className="px-1 py-6 text-center text-fg-faint">{page.items.length ? "没有此类型的素材。" : "当前页面暂无嗅探结果。"}</li>}
         {visible.map((item) => (
-          <li key={item.key} data-portal-sniffer-row data-kind={item.kind} className="flex min-w-0 items-center gap-2 rounded border border-white/10 p-1.5">
+          <li key={item.key} data-portal-sniffer-row data-kind={item.kind} className="flex min-w-0 items-center gap-2.5 rounded-card border border-line bg-ink-2 p-1.5 pr-2 transition-colors duration-150 ease-out-quint hover:border-line-strong hover:bg-ink-3">
             <input type="checkbox" aria-label={`选择 ${item.name}`} checked={picked.has(item.key) && eligible(item.key)}
               disabled={state.clearing || !eligible(item.key)} onChange={(event) => toggle([item.key], event.currentTarget.checked)}
-              className="shrink-0 accent-emerald-500" />
+              className="shrink-0 accent-sky-500" />
             <SnifferThumbnail tabId={page.tab_id} epoch={page.epoch} item={item} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-zinc-100" title={item.name}>{item.name}</p>
-              <p className="truncate text-zinc-400" title={item.label}>{KINDS[item.kind]}{item.label ? ` · ${item.label}` : ""}</p>
+              <p className="truncate text-[11px] text-fg-muted" title={item.label}>{KINDS[item.kind]}{item.label ? ` · ${item.label}` : ""}</p>
               <RowStatus status={state.downloads.get(item.key)} />
             </div>
             <FormatBadge name={item.name} />
           </li>
         ))}
       </ul>
-      <footer className="grid gap-1.5 border-t border-white/10 p-2.5">
-        <p className="truncate text-zinc-400" title={targetName}>{targetName}</p>
+      <footer className="grid gap-1.5 border-t border-line p-2.5">
+        <p className="truncate text-[11px] text-fg-muted" title={targetName}>{targetName}</p>
         <button type="button" data-portal-sniffer-download disabled={!destination || !selected.length || state.clearing}
-          className={`${BUTTON} bg-emerald-800 py-1.5 text-emerald-50 hover:bg-emerald-700`} onClick={startDownload}>
+          className={PRIMARY} onClick={startDownload}>
           <Download size={14} aria-hidden="true" />下载选中{selected.length ? ` (${selected.length})` : ""}
         </button>
       </footer>
@@ -150,5 +152,5 @@ function RowStatus({ status }: { status?: SnifferDownloadState }) {
   if (!status) return null;
   const error = status.phase === "failed" ? status.error : null;
   return <p role="status" data-portal-sniffer-status={status.phase} title={error ?? undefined}
-    className={`truncate ${error ? "text-red-200" : "text-emerald-300"}`}>{STATUS[status.phase]}{error ? `：${error}` : ""}</p>;
+    className={`truncate text-[11px] ${error ? "text-red-200" : status.phase === "saved" || status.phase === "duplicate" ? "text-emerald-300" : "text-sky-300"}`}>{STATUS[status.phase]}{error ? `：${error}` : ""}</p>;
 }

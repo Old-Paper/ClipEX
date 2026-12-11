@@ -15,7 +15,7 @@ export function destinationName(roots: RootInfo[], destination: PortalDestinatio
   return [baseName(root.display_path) || root.display_path, destination.rel_dir].filter(Boolean).join(" / ");
 }
 
-const FIELD = "min-w-0 rounded border border-white/15 bg-[#18181c] px-2 py-1 text-zinc-200";
+const FIELD = "h-7 min-w-0 rounded-ctl border border-line-strong bg-ink-0 px-2 text-zinc-200 outline-none hover:border-line-hover focus:border-sky-400/60 focus:shadow-[0_0_0_3px_var(--color-accent-soft)]";
 
 export function PortalDestinationPicker({ roots, selected, createParent, onChoose, onCreate }: {
   roots: RootInfo[];
@@ -62,11 +62,11 @@ export function PortalDestinationPicker({ roots, selected, createParent, onChoos
     <button key={rel_dir} type="button" data-portal-folder={rel_dir} title={label}
       aria-pressed={selected?.root_id === rootId && selected.rel_dir === rel_dir}
       onClick={() => onChoose({ root_id: rootId, rel_dir })}
-      className="block w-full truncate rounded px-2 py-1 text-left text-zinc-300 hover:bg-white/10 aria-pressed:bg-emerald-900/70">
+      className="block w-full truncate rounded-[5px] px-2 py-1 text-left text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100 aria-pressed:bg-accent-soft aria-pressed:text-sky-100">
       {label}
     </button>
   );
-  if (!roots.length) return <p className="text-zinc-400">请先挂载一个本地素材库。</p>;
+  if (!roots.length) return <p className="text-fg-muted">请先挂载一个本地素材库。</p>;
   return (
     <div className="grid gap-1.5 text-[12px]">
       <select data-portal-root aria-label="目标素材库" className={FIELD} value={rootId} disabled={creating}
@@ -77,18 +77,18 @@ export function PortalDestinationPicker({ roots, selected, createParent, onChoos
       </select>
       <input data-portal-folder-search aria-label="模糊搜索目标目录" value={query} onChange={(event) => setQuery(event.target.value)}
         placeholder="模糊搜索目录" className={FIELD} />
-      <div className="max-h-28 overflow-auto rounded border border-white/10 p-0.5">
+      <div className="max-h-28 overflow-auto rounded-ctl border border-line bg-ink-0/60 p-0.5">
         {(!query.trim() || fuzzyIncludes("库根目录", query)) && folder("", "库根目录")}
         {matches?.map(({ rel_dir }) => folder(rel_dir, rel_dir))}
-        {!current && <p role="status" className="px-2 text-zinc-400">正在读取目录…</p>}
-        {current?.error && <p role="alert" className="px-2 text-red-200">{current.error}</p>}
-        {current && !current.error && !matches?.length && query && <p className="px-2 text-zinc-400">没有匹配的子目录</p>}
+        {!current && <p role="status" className="px-2 py-1 text-fg-faint">正在读取目录…</p>}
+        {current?.error && <p role="alert" className="px-2 py-1 text-red-200">{current.error}</p>}
+        {current && !current.error && !matches?.length && query && <p className="px-2 py-1 text-fg-faint">没有匹配的子目录</p>}
       </div>
       <form className="flex gap-1" onSubmit={(event) => void makeFolder(event)}>
         <input aria-label="新目录名称" data-portal-new-folder-name value={name} maxLength={120}
           onChange={(event) => setName(event.target.value)} placeholder={parent ? `在 ${parent} 下新建` : "新建子目录"} className={`${FIELD} flex-1`} />
         <button type="submit" data-portal-create-folder disabled={!name.trim() || creating}
-          className="shrink-0 rounded bg-white/10 px-2 hover:bg-white/15 disabled:opacity-40">新建目录</button>
+          className="h-7 shrink-0 rounded-ctl border border-line-strong bg-white/[0.03] px-2.5 text-zinc-200 hover:border-line-hover hover:bg-white/[0.06] disabled:opacity-40">新建目录</button>
       </form>
       {createError && <p role="alert" className="text-red-200">{createError}</p>}
     </div>

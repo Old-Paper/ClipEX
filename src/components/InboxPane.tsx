@@ -22,7 +22,7 @@ export function InboxPane({ grid, onClose, children, dragging }: {
       {grid && <>
         <div data-inbox-resizer role="separator" aria-label="调整未分类整理分栏" aria-orientation="vertical"
           aria-valuenow={width} aria-valuemin={MIN} aria-valuemax={MAX} tabIndex={0}
-          className="w-1.5 shrink-0 cursor-col-resize touch-none bg-white/[0.07] outline-none hover:bg-sky-600 focus:bg-sky-600"
+          className="relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-line outline-none transition-[background-color,box-shadow] duration-200 ease-out-quint before:absolute before:inset-y-0 before:-left-1 before:-right-1 before:content-[''] hover:bg-sky-400 hover:shadow-[0_0_6px_var(--color-accent)] focus-visible:bg-sky-400 focus-visible:shadow-[0_0_0_2px_var(--color-accent-soft)] active:bg-sky-400"
           onPointerDown={(event) => { if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId); }}
           onPointerMove={(event) => {
             const handle = event.currentTarget;
@@ -38,12 +38,12 @@ export function InboxPane({ grid, onClose, children, dragging }: {
             resize(next);
           }} />
         <section data-inbox-pane data-inbox-dragging={dragging || undefined} aria-label="未分类整理" style={{ flexBasis: `${width}%` }}
-          className="flex min-w-0 shrink-0 flex-col bg-[#1b1b20]">
-          <header className="flex min-h-9 shrink-0 items-center gap-2 border-b border-white/10 px-3 text-xs">
-            <strong className="shrink-0 text-zinc-200">未分类整理</strong>
-            <span className="min-w-0 flex-1 truncate text-zinc-400" title="拖到左侧目录或当前目录以移动">拖到左侧目录或当前目录以移动</span>
+          className="flex min-w-0 shrink-0 animate-drawer-in flex-col bg-ink-1">
+          <header className="flex min-h-9 shrink-0 items-center gap-2 border-b border-line pl-3.5 pr-1.5 text-[12px]">
+            <strong className="shrink-0 font-medium text-zinc-100">未分类整理</strong>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-fg-faint" title="拖到左侧目录或当前目录以移动">拖到左侧目录或当前目录以移动</span>
             <button type="button" aria-label="收起未分类整理" onClick={onClose}
-              className="shrink-0 rounded p-1 text-zinc-400 hover:bg-white/10"><X size={14} /></button>
+              className="grid size-7 shrink-0 place-items-center rounded-ctl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-[.94]"><X size={14} /></button>
           </header>
           <div className="min-h-0 flex-1"><AssetGrid {...grid} emptyMessage="未分类目录中没有素材" /></div>
         </section>

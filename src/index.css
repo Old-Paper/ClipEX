@@ -1,12 +1,17 @@
-/* 职责：引入 Tailwind v4，设定暗色基底、波形底板与悬停蓄力条动画。 */
-/* 输入：Tailwind 扫描到的 src/ 类名。 */
-/* 输出：全局样式表（不含组件私有样式）。 */
+/* 职责：引入 Tailwind v4 与设计 token/动效，设定暗色基底、焦点环、滚动条、滑杆、波形底板与悬停蓄力条。 */
+/* 输入：Tailwind 扫描到的 src/ 类名；styles/theme.css 与 styles/motion.css。 */
+/* 输出：全局样式表（不含组件私有样式）；#root 禁选、蓄力条与 Quick Look 缩放变量为行为样式，须保留。 */
 @import "tailwindcss";
+@import "./styles/theme.css";
+@import "./styles/motion.css";
 
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-  background: #18181b;
+  font-family: var(--font-sans);
+  background: var(--color-ink-0);
+  color: var(--color-fg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 html,
@@ -19,11 +24,21 @@ body,
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #3a3a40 transparent;
+  scrollbar-color: rgb(255 255 255 / 0.13) transparent;
 }
+
+::selection { background: oklch(0.74 0.135 252 / 0.35); }
 
 #root { user-select: none; }
 #root :is(input, textarea, [contenteditable]:not([contenteditable="false"]), .selectable-text) { user-select: text; }
+
+@layer base {
+  :where(button, a, summary, [tabindex], [role="tab"], [role="switch"], [role="menuitem"], [role="menuitemradio"]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  :where(input, select, textarea)::placeholder { color: var(--color-fg-faint); }
+}
 
 #root [data-quicklook-zoom] {
   translate: var(--quick-x, 0px) var(--quick-y, 0px);
@@ -31,8 +46,37 @@ body,
   touch-action: none;
 }
 
+/* 细轨滑杆：轨道发丝感，拇指悬停时以弹簧曲线放大。 */
+.clipex-range {
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.clipex-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-sky-400) var(--range-fill, 50%), rgb(255 255 255 / 0.14) var(--range-fill, 50%));
+}
+.clipex-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 999px;
+  background: #f4f5f7;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.45);
+  transition: scale var(--dur-base) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out-quint);
+}
+.clipex-range:hover::-webkit-slider-thumb,
+.clipex-range:focus-visible::-webkit-slider-thumb {
+  scale: 1.25;
+  box-shadow: 0 0 0 4px oklch(0.74 0.135 252 / 0.25), 0 2px 6px rgb(0 0 0 / 0.45);
+}
+.clipex-range:focus-visible { outline: none; }
+
 .waveform-surface {
-  background: radial-gradient(ellipse at center, #172b36 0%, #171e26 60%, #18181b 100%);
+  background: radial-gradient(ellipse at center, #16233a 0%, #141a26 58%, var(--color-ink-1) 100%);
 }
 
 /* The card supplies the preview delay; animation itself requires no JS frames. */

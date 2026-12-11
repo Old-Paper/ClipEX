@@ -274,6 +274,21 @@ fn license(site: &str, raw: &str) -> (LicenseStatus, &'static str) {
     }
 }
 
+pub(crate) fn matches_recorded_asset(platform: &str, raw_url: &str, id: &str) -> bool {
+    let Ok(page) = validate_source_url(raw_url) else { return false };
+    let Some(home) = sites::normalize_builtin(platform).and_then(|site| Url::parse(&site.url).ok()) else {
+        return false;
+    };
+    if !sites::same_site(&page, &home) || page.query().is_some() || page.fragment().is_some() {
+        return false;
+    }
+    if platform == "freepd" {
+        freepd_id(&page).as_deref() == Some(id)
+    } else {
+        id_for(platform, &page).is_some_and(|known_id| known_id == id || (platform == "pixabay" && id.is_empty()))
+    }
+}
+
 pub fn parse_certificate(text: &str) -> Result<String, IpcError> {
     super::certificate::parse(text.as_bytes(), "", "", None)
         .map(|certificate| certificate.asset_id)

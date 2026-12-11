@@ -44,19 +44,19 @@ export function ImageZoom() {
   const shown = full ?? thumb;
   return (
     <div
-      className="pointer-events-none fixed z-50 overflow-hidden rounded-md bg-[#111113] shadow-2xl shadow-black/60 ring-1 ring-white/10"
+      className="pointer-events-none fixed z-50 animate-pop-in overflow-hidden rounded-card bg-ink-0 shadow-dialog"
       style={box}
     >
       {shown ? (
         <img src={shown} alt="" draggable={false} className="h-full w-full object-contain" />
       ) : (
-        <div className="grid h-full place-items-center text-zinc-500">
+        <div className="grid h-full place-items-center text-fg-faint">
           <Loader2 size={18} className="animate-spin" />
         </div>
       )}
-      <div className="absolute inset-x-0 bottom-0 flex justify-between bg-gradient-to-t from-black/70 to-transparent px-2 pb-1 pt-4 text-[10px] text-zinc-300">
+      <div className="absolute inset-x-0 bottom-0 flex justify-between bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2.5 pb-1.5 pt-6 text-[11px] text-zinc-200">
         <span className="truncate">{card.file_name}</span>
-        <span className="shrink-0 pl-2 text-zinc-400">
+        <span className="shrink-0 pl-2 tabular-nums text-fg-muted">
           {phase === "fallback" ? reason : full ? "原图" : wantOriginal ? "载入原图…" : "320px 预览"}
         </span>
       </div>

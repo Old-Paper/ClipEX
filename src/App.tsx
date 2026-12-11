@@ -26,6 +26,7 @@ import { AssetRenameContext, useAssetRename } from "./hooks/useAssetRename";
 import { useSceneZoom } from "./hooks/useSceneZoom";
 import { UndoContext } from './hooks/useUndoRedo';
 import { useAssetEdits } from "./hooks/useAssetEdits";
+import { useCopyrightEdits } from "./hooks/useCopyrightEdits";
 import { useAssetPages } from "./hooks/useAssetPages";
 import { useAiSearch } from "./ai/useAiSearch";
 import { useAssetSelection } from "./hooks/useAssetSelection";
@@ -76,13 +77,14 @@ export default function App() {
   const inboxFilters = useMemo(() => ({ root_id: rootId, folder_rel_path: INBOX_PATH, include_subfolders: false, media_type: null }), [rootId]);
   const inboxPages = useAssetPages(inboxFilters, lib.reloadToken, scopeEpoch, readScope, inbox.open,
     undefined, undefined, undefined, lib.portalBrowseRevision + lib.indexRevision);
-  const browseSelection = useAssetSelection(pages, lib.indexRevision, scopeEpoch, readScope);
-  const inboxSelection = useAssetSelection(inboxPages, lib.indexRevision, scopeEpoch, readScope);
+  const { onSetCopyright, savingCopyright, copyrightRevision } = useCopyrightEdits(pages, inboxPages);
+  const browseSelection = useAssetSelection(pages, lib.indexRevision + lib.portalBrowseRevision + copyrightRevision, scopeEpoch, readScope);
+  const inboxSelection = useAssetSelection(inboxPages, lib.indexRevision + lib.portalBrowseRevision + copyrightRevision, scopeEpoch, readScope);
   const browseEdits = useAssetEdits(pages, filters, lib.refreshTags, scopeEpoch, readScope, lib.history);
   const inboxEdits = useAssetEdits(inboxPages, inboxFilters, lib.refreshTags, scopeEpoch, readScope, lib.history);
   const [lane, setLane] = useState<"browse" | "inbox">("browse");
   const inboxActive = inbox.open && lane === "inbox";
-  const { card, select, idList, cancelMulti, selectAll } = inboxActive ? inboxSelection : browseSelection;
+  const { card, select, idList, copyrightIds, cancelMulti, selectAll } = inboxActive ? inboxSelection : browseSelection;
   const activePages = inboxActive ? inboxPages : pages;
   const edits = inboxActive ? inboxEdits : browseEdits;
   const closeInbox = () => {
@@ -201,7 +203,7 @@ export default function App() {
     <UndoContext.Provider value={lib.history}>
     <AssetRenameContext.Provider value={rename}>
     <div ref={root}
-      className="flex h-screen flex-col overflow-hidden bg-[#18181b] text-zinc-200"
+      className="flex h-screen flex-col overflow-hidden bg-ink-0 text-zinc-200"
       onContextMenu={(e) => {
         if (!isTypingTarget(e.target)) e.preventDefault();
       }}
@@ -231,7 +233,7 @@ export default function App() {
           onToggleTrash={toggleTrash} onLeaveTrash={leaveTrash} folderActions={actions.folderActions} />
         <InboxPane onClose={closeInbox} dragging={inbox.dragging} grid={inbox.open ? { ...commonGrid, ...gridActions("inbox"), pages: inboxPages,
           onInboxPointerDown: inbox.start } : null}>
-        <main className="relative flex min-w-0 flex-1 flex-col bg-[#18181b]" aria-label={trashOpen ? "回收站" : "浏览素材"}
+        <main className="relative flex min-w-0 flex-1 flex-col bg-ink-0" aria-label={trashOpen ? "回收站" : "浏览素材"}
           {...mainDrop} data-inbox-main-drop-target={mainDrop ? "" : undefined}
           data-import-workspace={trashOpen ? undefined : ""}>
           {trashOpen ? (
@@ -248,8 +250,8 @@ export default function App() {
             </>
           )}
           {!trashOpen && <ExternalDropHelp />}
-          {mainDrop?.["data-inbox-drop-active"] && <div className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center border-2 border-sky-400/75 pt-12">
-            <span data-inbox-drop-indicator className="rounded bg-sky-950 px-3 py-1 text-xs text-sky-100 ring-1 ring-sky-400">
+          {mainDrop?.["data-inbox-drop-active"] && <div className="pointer-events-none absolute inset-1 z-10 flex animate-fade-in items-start justify-center rounded-[10px] bg-sky-400/[0.05] pt-12 ring-2 ring-inset ring-sky-400/70">
+            <span data-inbox-drop-indicator className="animate-pop-up rounded-full bg-ink-3/95 px-3.5 py-1.5 text-[12px] text-sky-100 shadow-float backdrop-blur-md">
               移动到 {folderRelPath ? baseName(folderRelPath) : "库根目录"}
             </span>
           </div>}
@@ -266,7 +268,7 @@ export default function App() {
             reloadToken={lib.reloadToken + lib.portalBrowseRevision + lib.indexRevision + detailVersion}
             onCancelMulti={cancelMulti}
             onColor={lib.setColorLab}
-            noteFocus={noteFocus}
+            noteFocus={noteFocus} onSetCopyright={onSetCopyright} savingCopyright={savingCopyright}
             {...edits}
           />
         )}
@@ -275,6 +277,7 @@ export default function App() {
       <QuickLook selectedIds={previewIds} items={activePages.items} onNavigate={navigate} />
       <TrashConfirm />
       {menu && <CardMenu target={menu} ids={idList} lib={lib} onClose={closeMenu} onQuickLook={selectedPreview}
+        copyrightIds={copyrightIds} onSetCopyright={onSetCopyright} savingCopyright={savingCopyright}
         onRename={(item) => rename.start(item, inboxActive ? "inbox" : "browse")} onRate={edits.onRate}
         onTag={focusTag} onTrash={actions.trashAssets} refresh={() => { activePages.reconcile(); void lib.refreshTags(); bumpDetail((n) => n + 1); }} />}
       </div>

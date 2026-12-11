@@ -68,8 +68,8 @@ pub(crate) fn check_cancel(cancel: &CancelToken) -> Result<(), IpcError> {
 impl AppDb {
     pub(crate) fn scan_snapshot(&self) -> Result<Vec<Indexed>, IpcError> {
         let mut history: Vec<Indexed> = self.read(|conn| {
-            // A restored rights asset has no local path. Offer it as missing history only
-            // if there is no competing identity for the same content in this database.
+            // An unlocated restored asset with rights or a badge can reclaim its identity
+            // only if there is no competing identity for the same content in this database.
             let mut stmt = conn.prepare("SELECT a.asset_id, l.path_key, l.root_id, a.size_bytes,
                 l.file_mtime, a.fingerprint, l.missing, coalesce(m.thumb_status = 'pending', 1), l.rel_path,
                 coalesce(m.media_type = 'audio' AND m.thumb_status IN ('unsupported', 'pending'), 0),
@@ -82,8 +82,9 @@ impl AppDb {
                 FROM locations l JOIN assets a USING(asset_id) LEFT JOIN media_meta m USING(asset_id)
                  UNION ALL
                  SELECT a.asset_id, '', '', a.size_bytes, 0, a.fingerprint, 1, 1, '', 0, 0, NULL, NULL
-                 FROM asset_rights x JOIN assets a USING(asset_id)
-                 WHERE NOT EXISTS (SELECT 1 FROM locations l WHERE l.asset_id=a.asset_id)
+                 FROM assets a
+                 WHERE (a.copyright_status IS NOT NULL OR EXISTS (SELECT 1 FROM asset_rights x WHERE x.asset_id=a.asset_id))
+                    AND NOT EXISTS (SELECT 1 FROM locations l WHERE l.asset_id=a.asset_id)
                    AND NOT EXISTS (SELECT 1 FROM assets other WHERE other.size_bytes=a.size_bytes
                        AND other.fingerprint=a.fingerprint AND other.asset_id!=a.asset_id)")?;
             let rows = stmt.query_map([], |r| Ok(Indexed {

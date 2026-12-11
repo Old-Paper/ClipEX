@@ -11,14 +11,14 @@ export function AudioContainerCover({ cover, hover = false }: { cover: string | 
       data-quicklook-content={hover ? undefined : "audio"}
       data-audio-container-cover={decoded ? "attached" : "placeholder"}
       className={hover
-        ? "pointer-events-none absolute inset-0 grid place-items-center overflow-hidden bg-[#16161b]"
-        : "pointer-events-auto grid aspect-square max-h-full max-w-full place-items-center overflow-hidden rounded-lg bg-[#16161b] ring-1 ring-white/10"}
+        ? "pointer-events-none absolute inset-0 grid place-items-center overflow-hidden bg-ink-1"
+        : "pointer-events-auto grid aspect-square max-h-full max-w-full animate-stage-in place-items-center overflow-hidden rounded-card bg-ink-1 shadow-dialog"}
       style={hover ? undefined : { width: "min(52vh, calc(100vw - 144px))" }}
     >
       {decoded ? (
         <img src={decoded} alt="音频封面" draggable={false} className="size-full min-h-0 object-contain" />
       ) : (
-        <Music2 aria-label="无音频封面" className={hover ? "size-7 text-zinc-500" : "size-12 text-zinc-500"} strokeWidth={1.4} />
+        <Music2 aria-label="无音频封面" className={hover ? "size-7 text-fg-faint" : "size-12 text-fg-faint"} strokeWidth={1.4} />
       )}
     </div>
   );

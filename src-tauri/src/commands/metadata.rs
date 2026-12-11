@@ -37,6 +37,14 @@ pub async fn edit_assets_recorded(
 }
 
 #[tauri::command]
+pub async fn set_asset_copyright_statuses(
+    app: AppHandle,
+    request: crate::models::SetAssetCopyrightStatusesRequest,
+) -> Result<(), IpcError> {
+    run_blocking(app, move |s| s.db.set_asset_copyright_statuses(request, &s.device_id)).await
+}
+
+#[tauri::command]
 pub async fn replay_asset_edits(
     app: AppHandle,
     receipts: Vec<crate::models::AssetEditReceipt>,

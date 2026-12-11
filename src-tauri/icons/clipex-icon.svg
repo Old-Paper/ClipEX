@@ -1,0 +1,44 @@
+<!-- 职责：ClipEX 应用图标的矢量源稿（叠放素材卡 + 播放键，石墨底 + 天蓝强调）。 -->
+<!-- 输入：无；改图标时编辑本文件，再用无头浏览器导出 1024px 透明 PNG。 -->
+<!-- 输出：npx tauri icon <png> 生成本目录各尺寸 PNG、icon.ico 与 icon.icns（删掉生成的 android/ios 目录）。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262d3b"/>
+      <stop offset="1" stop-color="#11151d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.593" r="0.5">
+      <stop offset="0" stop-color="#3d8bff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#3d8bff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cc0ff"/>
+      <stop offset="0.55" stop-color="#4a8df5"/>
+      <stop offset="1" stop-color="#2a63d8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="0.4" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#glow)"/>
+  <rect x="66" y="66" width="892" height="892" rx="206" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4"/>
+  <g transform="translate(0 -24)">
+    <g transform="rotate(-16 616 372)">
+      <rect x="426" y="246" width="380" height="252" rx="44" fill="#4a8df5" fill-opacity="0.16" stroke="#7cc0ff" stroke-opacity="0.35" stroke-width="10"/>
+    </g>
+    <g transform="rotate(-8 568 452)">
+      <rect x="352" y="306" width="432" height="292" rx="50" fill="#4a8df5" fill-opacity="0.32" stroke="#7cc0ff" stroke-opacity="0.55" stroke-width="10"/>
+    </g>
+    <g filter="url(#shadow)">
+      <rect x="254" y="378" width="516" height="364" rx="60" fill="url(#card)"/>
+      <rect x="254" y="378" width="516" height="364" rx="60" fill="url(#sheen)"/>
+      <rect x="256" y="380" width="512" height="360" rx="58" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4"/>
+    </g>
+    <path d="M470 490 L470 630 L590 560 Z" fill="#ffffff" stroke="#ffffff" stroke-width="40" stroke-linejoin="round"/>
+  </g>
+</svg>

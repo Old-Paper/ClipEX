@@ -5,6 +5,8 @@ import { X } from "lucide-react";
 import type { TagSummary } from "../types/generated/TagSummary";
 import { TagInput } from "./TagInput";
 
+const CHIP = "inline-flex h-6 max-w-full items-center gap-0.5 rounded-full border border-line-strong bg-white/[0.03] pl-2 pr-0.5 text-[11px] text-zinc-300 hover:border-line-hover";
+
 export function TagEditor({ current, tags, busy, failure, onEdit }: {
   current: string[];
   tags: TagSummary[];
@@ -14,18 +16,19 @@ export function TagEditor({ current, tags, busy, failure, onEdit }: {
 }) {
   return (
     <section aria-label="标签编辑">
-      <h4 className="text-[11px] text-zinc-300">标签</h4>
-      {!!current.length && <div className="mt-1 flex flex-wrap gap-1">
-        {current.map((tag) => <span key={tag} title={tag} className="inline-flex max-w-full items-center gap-1 rounded bg-sky-500/10 px-1.5 py-0.5 text-[11px] text-sky-200">
+      <h4 className="text-[11px] font-medium tracking-wide text-fg-faint">标签</h4>
+      {!!current.length && <div className="mt-1.5 flex flex-wrap gap-1">
+        {current.map((tag) => <span key={tag} title={tag} className={CHIP}>
           <span className="truncate">{tag}</span>
           <button type="button" aria-label={`移除标签 ${tag}`} disabled={busy}
-            onClick={() => void onEdit([], [tag])} className="shrink-0 hover:text-white"><X size={11} /></button>
+            onClick={() => void onEdit([], [tag])}
+            className="grid size-[18px] shrink-0 place-items-center rounded-full text-fg-faint enabled:hover:bg-white/10 enabled:hover:text-zinc-100 enabled:active:scale-90 disabled:opacity-40"><X size={11} /></button>
         </span>)}
       </div>}
       <TagInput tags={tags} exclude={current} disabled={busy} onSubmit={(tag) => {
         if (!current.includes(tag)) void onEdit([tag], []);
       }} />
-      {failure && <p role="alert" className="mt-1 text-[11px] text-red-300">{failure}</p>}
+      {failure && <p role="alert" className="mt-1.5 text-[11px] text-red-300">{failure}</p>}
     </section>
   );
 }

@@ -1,13 +1,17 @@
 // 职责：校验在线索引只读 MCP 工具的参数及本机挂载范围。
 // 输入：工具名、外部 JSON 参数、应用数据库及私有数据目录。
 // 输出：在线挂载内的安全目录、标签及素材投影。
-#[path = "tools_dupes.rs"]
-mod dupes;
 #[path = "read_detail.rs"]
 mod detail;
+#[path = "tools_dupes.rs"]
+mod dupes;
+#[path = "read_fields.rs"]
+mod fields;
 #[path = "read_note.rs"]
 mod note;
 pub(super) use detail::DETAIL_LIMIT;
+pub(super) use fields::{DETAIL_FIELDS, SEARCH_FIELDS};
+pub(super) use search::{CURSOR_LIMIT, SEARCH_LIMIT};
 #[path = "read_lists.rs"]
 mod lists;
 #[path = "read_projection.rs"]

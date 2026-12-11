@@ -66,7 +66,7 @@ fn v6_adds_no_rebind_evidence_to_old_rows_and_rolls_back_on_failure() {
     drop(conn);
 
     let mut conn = open_writer(&path).unwrap();
-    let report = run_migrations(&mut conn).unwrap();
+    let report = run_with(&mut conn, &MIGRATIONS[..6]).unwrap();
     assert_eq!((report.from_version, report.to_version), (5, 6));
     assert_eq!(report.applied, [6]);
     assert_eq!(user_version(&conn).unwrap(), 6);
@@ -130,5 +130,5 @@ fn v6_adds_no_rebind_evidence_to_old_rows_and_rolls_back_on_failure() {
             .unwrap(),
         "ok"
     );
-    assert!(run_migrations(&mut conn).unwrap().applied.is_empty());
+    assert!(run_with(&mut conn, &MIGRATIONS[..6]).unwrap().applied.is_empty());
 }

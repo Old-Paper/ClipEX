@@ -5,7 +5,8 @@ use rusqlite::{params_from_iter, Transaction};
 
 use super::{
     ai_search_page::ranked_page,
-    cards::{read_card, CARD_FIELDS, ONLINE_FROM},
+    cards::{card_fields, read_card, ONLINE_FROM},
+    cards_options::RIGHTS_JOIN,
     cards_query::Filters,
     AppDb,
 };
@@ -58,10 +59,10 @@ impl AppDb {
                     .query_row(params_from_iter(&filters.values), |r| r.get(0))?;
                 let limit = filters.bind(i64::from(limit));
                 let offset = filters.bind(i64::from(query.offset));
+                let fields = card_fields();
                 let mut stmt = tx.prepare_cached(&format!(
-                    "SELECT {CARD_FIELDS} {ONLINE_FROM} {READY} {} {filter}
-                     ORDER BY {order} LIMIT ?{limit} OFFSET ?{offset}",
-                    filters.rights_join
+                    "SELECT {fields} {ONLINE_FROM} {READY} {RIGHTS_JOIN} {filter}
+                     ORDER BY {order} LIMIT ?{limit} OFFSET ?{offset}"
                 ))?;
                 let items = stmt
                     .query_map(params_from_iter(&filters.values), read_card)?

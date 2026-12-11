@@ -48,9 +48,13 @@ export function IndexProgress({ foreground }: { foreground: string | null }) {
     status.timed_out > 0 && `超时 ${status.timed_out}`,
     (status.inaccessible ?? 0) > 0 && `暂不可读 ${status.inaccessible}`,
   ].filter(Boolean).join(" · ");
+  const visible = !!foreground || show;
   return <div role="status" aria-hidden={!foreground && !show} data-index-progress
-    className={`pointer-events-none fixed bottom-12 right-3 z-[85] max-w-[min(36rem,90vw)] rounded-md bg-[#202024]/95 px-3 py-2 text-xs text-zinc-200 shadow-lg ring-1 ring-white/10 transition-opacity duration-300 motion-reduce:transition-none ${foreground || show ? "opacity-100" : "opacity-0"}`}>
-    {foreground && <div data-foreground-index>{foreground} · 浏览、搜索和拖出仍可用</div>}
-    {show && <div data-background-enrichment>{background}</div>}
+    className={`pointer-events-none fixed bottom-12 right-3 z-[85] flex max-w-[min(36rem,90vw)] items-start gap-2.5 rounded-[10px] bg-ink-3/95 px-3 py-2 text-[12px] text-zinc-200 shadow-float backdrop-blur-md transition-[opacity,translate] duration-300 ease-out-quint motion-reduce:transition-none ${visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"}`}>
+    <span aria-hidden="true" className={`mt-[5px] size-1.5 shrink-0 rounded-full ${active || foreground ? "bg-sky-400 motion-safe:animate-pulse" : "bg-emerald-400"}`} />
+    <div className="min-w-0 space-y-0.5">
+      {foreground && <div data-foreground-index>{foreground} · 浏览、搜索和拖出仍可用</div>}
+      {show && <div data-background-enrichment className="text-fg-muted">{background}</div>}
+    </div>
   </div>;
 }

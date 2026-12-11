@@ -21,21 +21,21 @@ use crate::{
     models::{ExtraJson, IpcError, TrashEntry, TrashKind},
 };
 
-const META: &str = "entry.json";
-pub(super) const PAYLOAD: &str = "payload";
+pub(crate) const META: &str = "entry.json";
+pub(crate) const PAYLOAD: &str = "payload";
 const MAX_META: u64 = 32 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
-pub(super) struct Metadata {
+pub(crate) struct Metadata {
     pub version: u32,
     pub root_id: String,
     pub trash_id: String,
     pub original_rel_path: String,
     pub kind: TrashKind,
     pub trashed_at: String,
-    pub assets: Vec<Association>,
-    pub order: OrderBranch,
+    pub(in crate::folders) assets: Vec<Association>,
+    pub(in crate::folders) order: OrderBranch,
     #[serde(flatten)]
     pub extra: ExtraJson,
 }
@@ -67,6 +67,25 @@ pub(super) struct Association {
 }
 
 impl Metadata {
+    pub(crate) fn empty_folder(root_id: &str, trash_id: &str, rel: &str, trashed_at: &str) -> Self {
+        Self {
+            version: 1,
+            root_id: root_id.into(),
+            trash_id: trash_id.into(),
+            original_rel_path: rel.into(),
+            kind: TrashKind::Folder,
+            trashed_at: trashed_at.into(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn is_empty_folder(&self, rel: &str, trashed_at: &str) -> bool {
+        self.directory()
+            && self.original_rel_path == rel
+            && self.trashed_at == trashed_at
+            && self.assets.is_empty()
+    }
+
     fn validate(&self, root_id: &str, trash_id: &str) -> Result<(), IpcError> {
         validate_uuid(&self.root_id)?;
         validate_uuid(&self.trash_id)?;
@@ -105,7 +124,7 @@ impl Metadata {
         Ok(())
     }
 
-    pub(super) fn save(&self, dir: &Path) -> Result<(), IpcError> {
+    pub(crate) fn save(&self, dir: &Path) -> Result<(), IpcError> {
         self.validate(&self.root_id, &self.trash_id)?;
         let encoded = serde_json::to_vec(self).map_err(|_| invalid())?;
         if encoded.len() as u64 > MAX_META / 2 {
@@ -117,7 +136,7 @@ impl Metadata {
         write_json(dir, META, self).map_err(io_error)
     }
 
-    pub(super) fn view(&self) -> TrashEntry {
+    pub(crate) fn view(&self) -> TrashEntry {
         TrashEntry {
             root_id: self.root_id.clone(),
             trash_id: self.trash_id.clone(),
@@ -129,12 +148,12 @@ impl Metadata {
         }
     }
 
-    pub(super) fn directory(&self) -> bool {
+    pub(crate) fn directory(&self) -> bool {
         self.kind == TrashKind::Folder
     }
 }
 
-pub(super) fn vault(mut root: PinnedDir, create: bool) -> Result<Option<PinnedDir>, IpcError> {
+pub(crate) fn vault(mut root: PinnedDir, create: bool) -> Result<Option<PinnedDir>, IpcError> {
     let path = root.path.join(TRASH);
     if !super::paths::present(&path)? {
         if !create {
@@ -146,7 +165,17 @@ pub(super) fn vault(mut root: PinnedDir, create: bool) -> Result<Option<PinnedDi
     Ok(Some(root))
 }
 
-pub(super) fn open(
+pub(crate) fn open(
+    vault: &PinnedDir,
+    root_id: &str,
+    id: &str,
+) -> Result<(PinnedDir, Metadata), IpcError> {
+    let (dir, data) = open_metadata(vault, root_id, id)?;
+    source(&dir, PAYLOAD, data.directory(), false)?;
+    Ok((dir, data))
+}
+
+pub(crate) fn open_metadata(
     vault: &PinnedDir,
     root_id: &str,
     id: &str,
@@ -181,11 +210,10 @@ pub(super) fn open(
     }
     let data: Metadata = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     data.validate(root_id, id)?;
-    source(&dir, PAYLOAD, data.directory(), false)?;
     Ok((dir, data))
 }
 
-pub(super) fn ids(vault: &PinnedDir) -> Result<Vec<String>, IpcError> {
+pub(crate) fn ids(vault: &PinnedDir) -> Result<Vec<String>, IpcError> {
     let mut ids = Vec::new();
     for entry in fs::read_dir(&vault.path)? {
         let entry = entry?;
@@ -199,8 +227,11 @@ pub(super) fn ids(vault: &PinnedDir) -> Result<Vec<String>, IpcError> {
     Ok(ids)
 }
 
-pub(super) fn remove_empty_entry(dir: PinnedDir) -> io::Result<()> {
+pub(crate) fn remove_empty_entry(dir: PinnedDir) -> io::Result<()> {
     let path = dir.path.clone();
+    if super::paths::present(&path.join(PAYLOAD))? {
+        return Err(io::ErrorKind::DirectoryNotEmpty.into());
+    }
     // Only dispose of the two known app-created names; never recursively delete an entry envelope.
     fs::remove_file(dir.path.join(META))?;
     drop(dir);

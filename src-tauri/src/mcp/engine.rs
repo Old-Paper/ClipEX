@@ -10,7 +10,10 @@ use rusqlite::TransactionBehavior;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{execute::execute, tools_ai, tools_read, undo::Journal};
+use super::{
+    ai_status, execute, tool_error::ToolError, tools_ai, tools_read, undo::Journal,
+    write_budget::WriteBudget,
+};
 use crate::{
     db::AppDb,
     guard::Guard,
@@ -28,6 +31,7 @@ pub(super) struct Engine {
     sink: RwLock<Option<Arc<Sink>>>,
     device_id: String,
     ai: Option<Arc<crate::ai::AiService>>,
+    budget: Mutex<WriteBudget>,
 }
 
 impl Engine {
@@ -48,6 +52,7 @@ impl Engine {
             sink: RwLock::new(None),
             device_id,
             ai: None,
+            budget: Mutex::default(),
         }
     }
 
@@ -72,7 +77,9 @@ impl Engine {
         if Uuid::parse_str(&id).is_err() {
             return Err(invalid_args());
         }
-        let result = self.write(Mutation::Undo { id, dry_run: false })?;
+        let result = self
+            .write(Mutation::Undo { id, dry_run: false })
+            .map_err(|err| err.base)?;
         serde_json::from_value(result).map_err(|_| internal())
     }
 
@@ -81,18 +88,22 @@ impl Engine {
         name: &str,
         mut args: Value,
         writes: bool,
-    ) -> Result<Value, IpcError> {
+    ) -> Result<Value, ToolError> {
         match name {
             "clipex_list_libraries"
             | "clipex_list_folders"
             | "clipex_list_tags"
             | "clipex_find_duplicates"
             | "clipex_search_assets"
-            | "clipex_get_assets_detail" => tools_read::call(&self.db, &self.data, name, args),
+            | "clipex_get_assets_detail" => Ok(tools_read::call(&self.db, &self.data, name, args)?),
+            "clipex_ai_queue_status" => {
+                let roots = tools_read::online_roots(&self.db, &self.data)?;
+                Ok(ai_status::status(&self.db, self.ai.as_ref(), &roots, args)?)
+            }
             "clipex_list_recent_batches" if args.as_object().is_some_and(|a| a.is_empty()) => {
                 Ok(json!({"items": self.list()?}))
             }
-            "clipex_list_recent_batches" => Err(invalid_args()),
+            "clipex_list_recent_batches" => Err(invalid_args().into()),
             "clipex_undo_batch"
             | "clipex_merge_or_rename_tags"
             | "clipex_batch_tag_assets"
@@ -100,55 +111,74 @@ impl Engine {
             | "clipex_enqueue_ai_analyze"
             | "clipex_manage_folders"
             | "clipex_batch_fill_rights"
-            | "clipex_batch_update_assets" => {
+            | "clipex_batch_update_assets"
+            | "clipex_delete_assets" => {
                 if !writes {
                     return Err(IpcError::new(
                         "mcp_write_disabled",
                         "请在 ClipEX 设置中开启「允许外部 AI 批量整理」。",
-                    ));
+                    )
+                    .into());
                 }
                 let fields = args.as_object_mut().ok_or_else(invalid_args)?;
                 let dry_run = match fields.remove("dry_run") {
                     None => false,
                     Some(Value::Bool(value)) => value,
-                    _ => return Err(invalid_args()),
+                    _ => return Err(invalid_args().into()),
                 };
-                if name == "clipex_undo_batch" {
-                    let id = fields
-                        .remove("batch_id")
-                        .and_then(|v| v.as_str().map(str::to_owned))
-                        .ok_or_else(invalid_args)?;
-                    if !fields.is_empty() || Uuid::parse_str(&id).is_err() {
-                        return Err(invalid_args());
+                self.budget.lock().unwrap().take()?;
+                match name {
+                    "clipex_undo_batch" => {
+                        let id = fields
+                            .remove("batch_id")
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                            .ok_or_else(invalid_args)?;
+                        if !fields.is_empty() || Uuid::parse_str(&id).is_err() {
+                            return Err(invalid_args().into());
+                        }
+                        self.write(Mutation::Undo { id, dry_run })
                     }
-                    return self.write(Mutation::Undo { id, dry_run });
+                    "clipex_delete_assets" => self.write(Mutation::Delete { args, dry_run }),
+                    "clipex_enqueue_ai_analyze" => {
+                        let (_import, _scan) = self.lock_operations()?;
+                        let roots = tools_read::online_roots(&self.db, &self.data)?;
+                        Ok(tools_ai::enqueue(
+                            &self.db,
+                            self.ai.as_ref(),
+                            args,
+                            &roots,
+                            dry_run,
+                        )?)
+                    }
+                    _ => self.write(Mutation::Organize {
+                        name: name.to_owned(),
+                        args,
+                        dry_run,
+                    }),
                 }
-                if name == "clipex_enqueue_ai_analyze" {
-                    let _import = self.import.try_lock().map_err(|_| {
-                        IpcError::new("folder_busy", "另一项素材或目录操作正在进行。")
-                    })?;
-                    let roots = tools_read::online_roots(&self.db, &self.data)?;
-                    return tools_ai::enqueue(self.ai.as_ref(), args, &roots, dry_run);
-                }
-                self.write(Mutation::Organize {
-                    name: name.to_owned(),
-                    args,
-                    dry_run,
-                })
             }
-            _ => Err(IpcError::new("mcp_unknown_tool", "未注册该整理工具。")),
+            _ => Err(IpcError::new("mcp_unknown_tool", "未注册该整理工具。").into()),
         }
     }
 
-    fn write(&self, mutation: Mutation) -> Result<Value, IpcError> {
-        let _import = self
-            .import
-            .try_lock()
-            .map_err(|_| IpcError::new("folder_busy", "另一项素材或目录操作正在进行。"))?;
-        let _scan = self
+    fn lock_operations(
+        &self,
+    ) -> Result<(std::sync::MutexGuard<'_, ()>, std::sync::MutexGuard<'_, ()>), IpcError> {
+        let import = self.import.try_lock().map_err(|_| {
+            IpcError::new(
+                "folder_busy",
+                "另一项素材或目录操作正在进行，请等待完成后重试。",
+            )
+        })?;
+        let scan = self
             .scan
             .try_lock()
-            .map_err(|_| IpcError::new("scan_busy", "索引扫描正在进行，暂不能执行整理。"))?;
+            .map_err(|_| IpcError::new("scan_busy", "索引扫描正在进行，请等待扫描结束后重试。"))?;
+        Ok((import, scan))
+    }
+
+    fn write(&self, mutation: Mutation) -> Result<Value, ToolError> {
+        let (_import, _scan) = self.lock_operations()?;
         let work = if mutation.moves_files() {
             self.guard.as_ref().map(|g| g.begin_work()).transpose()?
         } else {
@@ -162,14 +192,19 @@ impl Engine {
         let device_id = self.device_id.clone();
         let (value, summary) = self.db.writer().try_execute(move |conn| {
             Ok((|| {
-                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 if cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
-                    return Err(IpcError::new(
-                        "guard_paused",
-                        "守护已暂停磁盘整理，请稍后重试。",
+                    return Err(
+                        IpcError::new("guard_paused", "守护已暂停磁盘整理，请稍后重试。").into(),
+                    );
+                }
+                if let Mutation::Delete { args, dry_run } = &mutation {
+                    return Ok((
+                        execute::delete(conn, &data, &online, args.clone(), *dry_run)?,
+                        None,
                     ));
                 }
-                execute(&db, tx, &data, &online, &mutation, &device_id)
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                execute::execute(&db, tx, &data, &online, &mutation, &device_id)
             })())
         })??;
         if let Some(view) = summary {
@@ -191,19 +226,22 @@ pub(super) enum Mutation {
         args: Value,
         dry_run: bool,
     },
+    Delete {
+        args: Value,
+        dry_run: bool,
+    },
 }
 
 impl Mutation {
     fn moves_files(&self) -> bool {
         match self {
-            Self::Undo { dry_run, .. } => !dry_run,
+            Self::Undo { dry_run, .. } | Self::Delete { dry_run, .. } => !dry_run,
             Self::Organize { name, dry_run, .. } => {
                 !dry_run
                     && matches!(
                         name.as_str(),
                         "clipex_batch_move_assets"
                             | "clipex_batch_update_assets"
-                            | "clipex_enqueue_ai_analyze"
                             | "clipex_manage_folders"
                     )
             }

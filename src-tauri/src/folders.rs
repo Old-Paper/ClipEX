@@ -17,7 +17,7 @@ mod restore;
 mod tests;
 mod trash;
 mod tree;
-mod vault;
+pub(crate) mod vault;
 
 use std::{
     io::{self, Write},

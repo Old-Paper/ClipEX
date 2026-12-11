@@ -4,6 +4,7 @@
 import type { AssetCardQuery } from "../types/generated/AssetCardQuery";
 import type { CardMediaKind } from "../types/generated/CardMediaKind";
 import type { CardRightsFilter } from "../types/generated/CardRightsFilter";
+import type { CopyrightStatus } from "../types/generated/CopyrightStatus";
 import type { ImportedWithin } from "../types/generated/ImportedWithin";
 
 export type DurationUnit = "seconds" | "minutes";
@@ -11,6 +12,7 @@ export type DurationDraft = { min: string; max: string; unit: DurationUnit };
 export type BrowseFilters = {
   kinds: CardMediaKind[];
   rights: CardRightsFilter[];
+  copyright: (CopyrightStatus | null)[];
   ratings: number[];
   duration: DurationDraft;
   imported: ImportedWithin | null;
@@ -22,7 +24,7 @@ export const BROWSE_FILTER_DEBOUNCE_MS = 150;
 
 export function defaultBrowseFilters(): BrowseFilters {
   return {
-    kinds: [], rights: [], ratings: [], duration: { min: "", max: "", unit: "seconds" },
+    kinds: [], rights: [], copyright: [], ratings: [], duration: { min: "", max: "", unit: "seconds" },
     imported: null, untagged: false, hasNote: false,
   };
 }
@@ -56,7 +58,7 @@ export function durationBounds(duration: DurationDraft) {
   return { min, max, invalid };
 }
 
-type BrowseQuery = Pick<AssetCardQuery, "media_kinds" | "rights_badges" | "ratings" |
+type BrowseQuery = Pick<AssetCardQuery, "media_kinds" | "rights_badges" | "copyright_statuses" | "ratings" |
   "duration_min_secs" | "duration_max_secs" | "imported_within" | "untagged" | "has_note">;
 
 export function serializeBrowseFilters(filters: BrowseFilters): BrowseQuery {
@@ -64,6 +66,7 @@ export function serializeBrowseFilters(filters: BrowseFilters): BrowseQuery {
   return {
     media_kinds: filters.kinds.length ? [...filters.kinds].sort() : null,
     rights_badges: filters.rights.length ? [...filters.rights].sort() : null,
+    copyright_statuses: filters.copyright.length ? [...filters.copyright].sort() : null,
     ratings: filters.ratings.length ? [...filters.ratings].sort((a, b) => a - b) : null,
     duration_min_secs: invalid ? null : min,
     duration_max_secs: invalid ? null : max,
@@ -76,7 +79,7 @@ export function serializeBrowseFilters(filters: BrowseFilters): BrowseQuery {
 export function countBrowseFilters(filters: BrowseFilters): number {
   const query = serializeBrowseFilters(filters);
   return (query.media_kinds?.length ?? 0) + (query.rights_badges?.length ?? 0)
-    + (query.ratings?.length ?? 0)
+    + (query.ratings?.length ?? 0) + (query.copyright_statuses?.length ?? 0)
     + Number(query.duration_min_secs !== null || query.duration_max_secs !== null)
     + Number(Boolean(query.imported_within)) + Number(Boolean(query.untagged)) + Number(Boolean(query.has_note));
 }

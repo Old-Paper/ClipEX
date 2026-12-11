@@ -128,6 +128,7 @@
     "allow-portal-clear-directory-memory",
     "allow-portal-set-default-directory",
     "allow-edit-assets-recorded",
+    "allow-set-asset-copyright-statuses",
     "allow-replay-asset-edits",
     "allow-move-assets-recorded",
     "allow-replay-asset-moves",

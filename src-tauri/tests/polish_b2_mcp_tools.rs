@@ -17,18 +17,21 @@ fn b2_tools_public_catalog_and_dispatch() {
     let folders = "clipex_manage_folders";
     let duplicates = "clipex_find_duplicates";
     let ai = "clipex_enqueue_ai_analyze";
+    let status = "clipex_ai_queue_status";
+    let delete = "clipex_delete_assets";
     let disabled = f.client(false);
     let listed = disabled.rpc("tools/list", json!({}));
     let entries = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(entries.len(), 15);
-    for name in [rights, folders, duplicates, ai] {
+    assert_eq!(entries.len(), 17);
+    for name in [rights, folders, duplicates, ai, status, delete] {
         assert!(entries.iter().any(|tool| tool["name"] == name));
     }
-    for name in [rights, folders, ai] {
+    for name in [rights, folders, ai, delete] {
         let result = disabled.rpc(
             "tools/call",
             json!({"name":name,"arguments":{"dry_run":true}}),
         );
+        assert_eq!(result["error"]["code"], -32001);
         assert_eq!(result["error"]["data"]["code"], "mcp_write_disabled");
     }
     let groups = disabled.ok(duplicates, json!({"mode":"hash","root_id":f.root_id}));
@@ -64,5 +67,6 @@ fn b2_tools_public_catalog_and_dispatch() {
         "tools/call",
         json!({"name":ai,"arguments":{"asset_ids":[f.second]}}),
     );
-    assert_eq!(result["error"]["data"]["code"], "mcp_ai_not_configured");
+    let error = fixture::support::client::tool_result(&result, true);
+    assert_eq!(error["error"]["code"], "mcp_ai_not_configured");
 }

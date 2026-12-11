@@ -1,0 +1,104 @@
+/* 职责：定义全局曲线动效：弹层/菜单/对话框/提示条/抽屉进退场、控件状态过渡与减少动效降级。 */
+/* 输入：theme.css 的缓动曲线与时长变量；原生 dialog、role="menu" 等语义元素。 */
+/* 输出：animate-* 工具类与 base 层过渡；只动 opacity/scale/translate，不改布局属性。 */
+@theme {
+  --animate-pop-in: clipex-pop-in 180ms var(--ease-out-quint) both;
+  --animate-pop-up: clipex-pop-up 200ms var(--ease-out-quint) both;
+  --animate-fade-in: clipex-fade-in 160ms var(--ease-out-quint) both;
+  --animate-toast-in: clipex-toast-in 320ms var(--ease-spring) both;
+  --animate-drawer-in: clipex-drawer-in 260ms var(--ease-out-quint) both;
+  --animate-stage-in: clipex-stage-in 340ms var(--ease-out-expo) both;
+  --animate-rise-in: clipex-rise-in 260ms var(--ease-out-quint) both;
+}
+
+@keyframes clipex-pop-in {
+  from { opacity: 0; scale: 0.96; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes clipex-pop-up {
+  from { opacity: 0; scale: 0.97; translate: 0 6px; }
+  to { opacity: 1; scale: 1; translate: 0 0; }
+}
+
+@keyframes clipex-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes clipex-toast-in {
+  from { opacity: 0; translate: 0 14px; scale: 0.98; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@keyframes clipex-drawer-in {
+  from { opacity: 0; translate: 18px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes clipex-stage-in {
+  from { opacity: 0; scale: 0.965; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes clipex-rise-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@layer base {
+  /* 控件状态切换统一走短促的 quint 曲线；:where 归零优先级，任何工具类都可覆盖。 */
+  :where(button, a, summary, input, select, textarea,
+    [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="switch"]) {
+    transition-property: color, background-color, border-color, outline-color, box-shadow, opacity, scale;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-out-quint);
+  }
+
+  /* 菜单与弹层：只动 opacity 与 scale，不与定位用的 translate 冲突。 */
+  :where([role="menu"], [role="listbox"], [data-browse-popup], [data-testid="color-filter-popup"], [data-folder-popup]) {
+    transform-origin: top center;
+    animation: clipex-pop-in 180ms var(--ease-out-quint) both;
+  }
+
+  /* 原生对话框：进场 expo 缩放淡入，退场用 allow-discrete 保留一帧淡出；关闭后立即不可交互。 */
+  :where(dialog) {
+    opacity: 0;
+    scale: 0.965;
+    transition-property: opacity, scale, overlay, display;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-in-quad);
+    transition-behavior: allow-discrete;
+  }
+  :where(dialog[open]) {
+    opacity: 1;
+    scale: 1;
+    transition-duration: 260ms;
+    transition-timing-function: var(--ease-out-expo);
+  }
+  :where(dialog:not([open])) { pointer-events: none; }
+  :where(dialog)::backdrop {
+    opacity: 0;
+    transition-property: opacity, overlay, display;
+    transition-duration: 140ms;
+    transition-behavior: allow-discrete;
+    backdrop-filter: blur(2px);
+  }
+  :where(dialog[open])::backdrop { opacity: 1; transition-duration: 220ms; }
+  :where(dialog:not([open]))::backdrop { pointer-events: none; }
+
+  @starting-style {
+    :where(dialog[open]) { opacity: 0; scale: 0.965; }
+    :where(dialog[open])::backdrop { opacity: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

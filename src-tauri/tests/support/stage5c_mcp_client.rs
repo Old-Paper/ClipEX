@@ -62,25 +62,33 @@ impl Client {
 
     pub fn ok(&self, name: &str, arguments: Value) -> Value {
         let response = self.call(name, arguments);
-        assert!(response.get("error").is_none(), "{name}: {response}");
-        assert_ne!(response["result"]["isError"], true, "{name}: {response}");
-        let text = response["result"]["content"][0]["text"]
-            .as_str()
-            .expect("MCP text content");
-        serde_json::from_str(text).unwrap()
+        tool_result(&response, false).clone()
     }
 
     pub fn refused(&self, name: &str, arguments: Value) {
         let response = self.call(name, arguments);
-        assert!(
-            response["error"]["code"].is_number() || response["result"]["isError"] == true,
-            "{name} was unexpectedly permitted: {response}"
-        );
+        assert_eq!(response["error"]["code"], -32602, "{name}: {response}");
+        assert!(response.get("result").is_none(), "{name}: {response}");
     }
 
     fn call(&self, name: &str, arguments: Value) -> Value {
         self.rpc("tools/call", json!({"name": name, "arguments": arguments}))
     }
+}
+
+pub fn tool_result(response: &Value, is_error: bool) -> &Value {
+    assert!(response.get("error").is_none(), "{response}");
+    let result = &response["result"];
+    assert_eq!(result["isError"], is_error, "{response}");
+    let content = result["content"].as_array().expect("MCP content array");
+    assert_eq!(content.len(), 1, "{response}");
+    assert_eq!(content[0]["type"], "text");
+    let text = content[0]["text"].as_str().expect("MCP text content");
+    let decoded: Value = serde_json::from_str(text).expect("JSON tool content");
+    let structured = &result["structuredContent"];
+    assert!(structured.is_object(), "{response}");
+    assert_eq!(&decoded, structured, "{response}");
+    structured
 }
 
 pub fn request(method: &str, params: Value) -> Value {

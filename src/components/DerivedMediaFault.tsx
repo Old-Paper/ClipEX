@@ -9,7 +9,7 @@ import { MediaEngineLink } from "./MediaEngineLink";
 export function DerivedMediaFault({ card, broken }: { card: AssetCardView; broken: boolean }) {
   const health = useEngineHealth();
   const reason = derivedFaultReason(card, broken, health);
-  return <div data-derived-fault={card.media_type} className="relative z-[1] flex min-w-0 flex-col items-start rounded bg-[#211e20] px-1.5 py-0.5 text-[11px] leading-tight text-amber-200">
+  return <div data-derived-fault={card.media_type} className="relative z-[1] flex min-w-0 flex-col items-start rounded-[5px] bg-amber-400/10 px-1.5 py-0.5 text-[11px] leading-tight text-amber-200 ring-1 ring-amber-400/20">
     <span title={reason}>{reason}</span>
     <MediaEngineLink />
   </div>;

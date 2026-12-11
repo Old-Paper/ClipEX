@@ -1,7 +1,7 @@
 // 职责：调整和折叠标签区，并恢复本机分区比例。
 // 输入：侧栏尺寸、拖动位置与标签树。
 // 输出：受上下限约束的目录和标签分区。
-import { ChevronDown, ChevronRight, Tags, X } from "lucide-react";
+import { ChevronRight, Tags, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Library } from "../hooks/useLibrary";
 import { DEFAULT_TAG_RATIO, tagHeight } from "../lib/folderSidebar";
@@ -34,7 +34,6 @@ export function TagSection({ lib, onSelect }: { lib: Library; onSelect: () => vo
     try { localStorage.setItem(KEY, String(next)); } catch { /* Session only. */ }
   }
   const pixels = tagHeight(height, ratio);
-  const Icon = open ? ChevronDown : ChevronRight;
   return (
     <>
     {open && <div role="separator" tabIndex={0} aria-label="调整标签区高度" aria-orientation="horizontal"
@@ -51,16 +50,17 @@ export function TagSection({ lib, onSelect }: { lib: Library; onSelect: () => vo
         const next = (pixels + (event.key === "ArrowUp" ? 10 : -10)) / (height - 8);
         save(event.key === "Home" ? DEFAULT_TAG_RATIO : tagHeight(height, next) / (height - 8));
       }} />}
-    <section ref={section} style={open ? { height: pixels, minHeight: 100 } : undefined} className="flex shrink-0 flex-col p-2" aria-label="标签">
-      <div className="flex items-center gap-1">
+    <section ref={section} style={open ? { height: pixels, minHeight: 100 } : undefined} className="flex shrink-0 flex-col px-2 pb-2 pt-1" aria-label="标签">
+      <div className="flex items-center gap-0.5">
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}
-          className="flex h-7 w-full items-center gap-1.5 rounded px-1.5 text-left text-zinc-300 hover:bg-white/[0.05]">
-          <Icon size={12} className="text-zinc-500" /><Tags size={13} className="text-zinc-500" /><span className="flex-1">标签</span>
+          className="group flex h-7 w-full items-center gap-1.5 rounded-ctl px-1.5 text-left text-[11px] font-medium tracking-wide text-fg-faint hover:bg-white/[0.04] hover:text-zinc-200">
+          <ChevronRight size={12} className={`transition-transform duration-200 ease-out-quint ${open ? "rotate-90" : ""}`} />
+          <Tags size={13} className="text-fg-faint group-hover:text-fg-muted" /><span className="flex-1">标签</span>
         </button>
         {lib.tagPrefix && <button type="button" aria-label="清除标签筛选" onClick={() => lib.setTagPrefix(null)}
-          className="rounded p-1 text-sky-300 hover:text-sky-100"><X size={13} /></button>}
+          className="grid size-6 shrink-0 place-items-center rounded-ctl text-sky-300 hover:bg-accent-soft hover:text-sky-100 active:scale-[.94]"><X size={13} /></button>}
       </div>
-      <div id={id} hidden={!open} className="min-h-0 overflow-y-auto pt-1">
+      <div id={id} hidden={!open} className="min-h-0 overflow-y-auto pt-0.5">
         <TagTree tags={lib.tags} active={lib.tagPrefix} onSelect={(path) => { onSelect(); lib.setTagPrefix(path); }} />
       </div>
     </section>

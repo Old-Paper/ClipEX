@@ -3,7 +3,7 @@
 # 输出：clipex_lib 库与桌面可执行文件（产品可执行名由 tauri.conf.json 的 mainBinaryName 固定为 ClipEX）。
 [package]
 name = "clipex"
-version = "0.2.0"
+version = "0.3.0"
 description = "ClipEX — 轻量本地素材管理器"
 authors = ["ClipEX contributors"]
 license = "MIT"
@@ -54,7 +54,11 @@ flate2 = "1"
 [target.'cfg(windows)'.dependencies]
 ring = "0.17"
 webview2-com = "0.39.1"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+] }
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

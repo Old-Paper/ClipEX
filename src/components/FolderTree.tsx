@@ -1,7 +1,7 @@
 // 职责：渲染可排序、搜索和展开的实体目录；保留目录行命中契约。
 // 输入：单根目录节点、当前选中范围、编辑目标、搜索和拖放提示。
 // 输出：选择、上下文菜单、指针拖拽、就地编辑及可见目录计数。
-import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { parentPath, sameFolder, type FolderLocation, type FolderSort } from "../lib/folderSidebar";
 import type { FolderDrop } from "../hooks/useFolderDrag";
@@ -123,7 +123,7 @@ export function FolderTree({ rootId, nodes, activePath, includeSubfolders, query
 }
 
 function indent(depth: number): CSSProperties {
-  return { paddingInlineStart: Math.min(depth, 8) * 10 };
+  return { paddingInlineStart: Math.min(depth, 8) * 12 };
 }
 
 interface RowProps extends RowEvents {
@@ -151,7 +151,7 @@ export function FolderRow({ location, name, title, depth, active, count, open, o
       data-folder-dragging={sameFolder(location, cues.source) || undefined}
       data-folder-drop={sameFolder(location, cues.drop?.target ?? null) ? cues.drop?.edge : undefined}
       data-folder-current={active || undefined}
-      className="folder-sidebar-row data-[inbox-drop-active]:bg-sky-950 data-[inbox-drop-active]:ring-1 data-[inbox-drop-active]:ring-sky-400"
+      className="folder-sidebar-row group"
       style={indent(depth)}
       onContextMenu={(e) => { if (!editor) onContext(e, location, name); }}
     >
@@ -165,11 +165,11 @@ export function FolderRow({ location, name, title, depth, active, count, open, o
           aria-current={active ? "true" : undefined}
           onPointerDown={(e) => onDragStart(e, location)}
           onClick={() => onSelect(location)}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded pr-2 text-left"
+          className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-ctl pr-2 text-left"
         >
-          <Icon size={14} className={`shrink-0 ${active ? "text-sky-300" : "text-zinc-500"}`} />
+          <Icon size={14} className={`shrink-0 transition-colors duration-150 ${active ? "text-sky-300" : "text-fg-faint group-hover:text-fg-muted"}`} />
           <span className="min-w-0 flex-1 truncate">{name}</span>
-          {count !== undefined && <span className="text-[10.5px] tabular-nums text-zinc-400">{count}</span>}
+          {count !== undefined && <span className={`text-[11px] tabular-nums ${active ? "text-sky-200/70" : "text-fg-faint"}`}>{count}</span>}
         </button>
       )}
     </div>
@@ -177,16 +177,15 @@ export function FolderRow({ location, name, title, depth, active, count, open, o
 }
 
 function FolderDisclosure({ name, open, onToggle }: { name: string; open: boolean; onToggle: () => void }) {
-  const Icon = open ? ChevronDown : ChevronRight;
   return (
     <button
       type="button"
       aria-label={`${open ? "收起" : "展开"} ${name}`}
       aria-expanded={open}
       onClick={onToggle}
-      className="grid h-5 w-5 shrink-0 place-items-center rounded text-zinc-500 hover:bg-white/10 hover:text-zinc-200"
+      className="grid h-5 w-5 shrink-0 place-items-center rounded-[4px] text-fg-faint hover:bg-white/[0.08] hover:text-zinc-200"
     >
-      <Icon size={12} />
+      <ChevronRight size={12} className={`transition-transform duration-200 ease-out-quint ${open ? "rotate-90" : ""}`} />
     </button>
   );
 }

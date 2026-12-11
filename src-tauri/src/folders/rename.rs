@@ -24,7 +24,7 @@ fn check(meta: fs::Metadata, directory: bool) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-pub(super) fn open_rename(source: &Path, directory: bool) -> io::Result<fs::File> {
+pub(crate) fn open_rename(source: &Path, directory: bool) -> io::Result<fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
         DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,

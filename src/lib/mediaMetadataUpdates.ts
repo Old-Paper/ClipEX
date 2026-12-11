@@ -6,7 +6,7 @@ import type { AssetCardView } from "../types/generated/AssetCardView";
 import type { MediaMetadataUpdate } from "../types/generated/MediaMetadataUpdate";
 
 export type CardPatch = Partial<Pick<AssetCardView, "has_note" | "rating" | "file_name" | "media_type"
-  | "duration_ms" | "width" | "height" | "thumb_status" | "thumb_rel_path">>;
+  | "duration_ms" | "width" | "height" | "thumb_status" | "thumb_rel_path" | "copyright_status">>;
 
 const pathParts = (path: string) => path.toLowerCase().split(/[\\/]+/).filter(Boolean);
 
@@ -31,7 +31,7 @@ export function planMediaUpdates(query: AssetCardQuery | Omit<AssetCardQuery, "o
     // The database owns membership (including other filters and pagination).
     // Only insertions or metadata-sensitive membership/order can affect ordinary unloaded pages.
     reconcile ||= update.replaced_asset_id != null || (!loadedIds.has(asset_id) && update.inserted)
-      || query.media_type !== null || !!query.media_kinds?.length || query.color_lab != null
+      || query.media_type !== null || !!query.media_kinds?.length || !!query.copyright_statuses?.length || query.color_lab != null
       || query.sort_field === "kind" || query.sort_field === "duration"
       || query.duration_min_secs != null || query.duration_max_secs != null;
   }

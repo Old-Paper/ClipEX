@@ -77,20 +77,23 @@ fn authentication_and_loopback_guards() {
             "clipex_list_tags",
             SEARCH,
             "clipex_get_assets_detail",
-            MERGE,
             "clipex_batch_tag_assets",
             MOVE,
             UPDATE,
             "clipex_list_recent_batches",
             UNDO,
+            MERGE,
             "clipex_batch_fill_rights",
             "clipex_find_duplicates",
             "clipex_manage_folders",
             "clipex_enqueue_ai_analyze",
+            "clipex_ai_queue_status",
+            "clipex_delete_assets",
         ]
     );
     for name in [MERGE, MOVE, UNDO] {
         let failure = client.rpc("tools/call", json!({"name":name,"arguments":{}}));
+        assert_eq!(failure["error"]["code"], -32001);
         assert_eq!(failure["error"]["data"]["code"], "mcp_write_disabled");
     }
     let large = request("ping", json!({"padding":"x".repeat(256*1024)}));
@@ -215,7 +218,12 @@ fn rejects_traversal_bad_names_large_batches_and_undo_collisions() {
         json!({"asset_ids":[f.first],"target_rel_dir":DEST,"create_dir_if_missing":true}),
     );
     fs::write(f.library.join(SOURCE), b"external conflict").unwrap();
-    c.refused(UNDO, json!({"batch_id":moved["batch_id"]}));
+    let refusal = c.rpc(
+        "tools/call",
+        json!({"name":UNDO,"arguments":{"batch_id":moved["batch_id"]}}),
+    );
+    let error = support::client::tool_result(&refusal, true);
+    assert_eq!(error["error"]["code"], "mcp_undo_conflict");
     assert_eq!(
         fs::read(f.library.join(SOURCE)).unwrap(),
         b"external conflict"

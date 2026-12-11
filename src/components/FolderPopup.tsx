@@ -1,18 +1,22 @@
 // 职责：在窄侧栏外展示可键盘操作、自动贴边的目录浮动菜单。
 // 输入：触发坐标与项目列表（含禁用或危险操作提示）。
 // 输出：动作选择和外侧按下、滚轮、失焦或 Escape 关闭。
+import { Check } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { menuPosition } from "../lib/menuPosition";
 import { cancelHover } from "../preview/engine";
 
 export interface FolderPopupItem {
   label: string;
+  testId?: string;
   icon?: ReactNode;
   groupStart?: boolean;
   keepOpen?: boolean;
   checked?: boolean;
   disabled?: boolean;
   danger?: boolean;
+  /** Keyboard hint drawn by CSS (::after), so it never enters textContent. */
+  shortcut?: string;
   run: () => void;
 }
 
@@ -80,6 +84,7 @@ export function FolderPopup({ x, y, label, items, onClose }: {
     node.style.left = `${menuPosition(x, node.offsetWidth, window.innerWidth)}px`;
     node.style.top = `${menuPosition(y, node.offsetHeight, window.innerHeight)}px`;
   }, [x, y, items]);
+  const iconColumn = items.some((item) => item.icon);
   return (
     <div
       ref={menu}
@@ -90,18 +95,22 @@ export function FolderPopup({ x, y, label, items, onClose }: {
       onKeyDown={navigate}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map(({ label: text, icon, checked, danger, disabled, run, keepOpen, groupStart }) => (
+      {items.map(({ label: text, testId, icon, checked, danger, disabled, run, keepOpen, groupStart, shortcut }) => (
         <Fragment key={text}>
-        {groupStart && <hr className="my-1 border-white/10" />}
+        {groupStart && <hr className="mx-1 my-1 h-px border-0 bg-line" />}
         <button
           type="button"
           role={checked === undefined ? "menuitem" : "menuitemradio"}
           aria-checked={checked}
+          data-testid={testId}
           data-danger={danger || undefined}
+          data-shortcut={shortcut}
           disabled={disabled}
           onClick={() => { if (!keepOpen) onClose(); run(); }}
         >
-          {icon}{text}
+          {iconColumn && <span className="folder-popup-icon" aria-hidden="true">{icon}</span>}
+          <span className="min-w-0 flex-1">{text}</span>
+          {checked !== undefined && <Check size={13} strokeWidth={2.4} className="folder-popup-check" aria-hidden="true" />}
         </button>
         </Fragment>
       ))}

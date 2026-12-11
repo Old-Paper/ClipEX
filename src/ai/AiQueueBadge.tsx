@@ -10,7 +10,7 @@ import { controlAiQueue, startAiBatch } from "./ipc";
 import { runAiQueueCommand, useAiRuntime } from "./runtime";
 import { aiErrorText, summarizeAiQueue } from "./uiRules.mjs";
 
-const button = "rounded border border-white/10 px-2 py-1 text-zinc-100 hover:bg-white/10 disabled:opacity-40";
+const button = "h-7 rounded-ctl border border-line-strong bg-white/[0.03] px-2.5 text-zinc-100 hover:border-line-hover hover:bg-white/[0.06] active:scale-[.97] disabled:opacity-40";
 
 export function AiQueueBadge({ root, roots, scopeEpoch, readScope }: {
   root: RootInfo | null;
@@ -48,14 +48,14 @@ export function AiQueueBadge({ root, roots, scopeEpoch, readScope }: {
     }}>
       <button type="button" data-testid="ai-queue" aria-label={`AI 队列：${label}`} aria-controls="ai-queue-controls" aria-expanded={open}
         title={`AI 队列：${label}`} onClick={() => { setOpen(!open); setConfirm(null); }}
-        className="inline-flex h-7 items-center gap-1 rounded border border-white/[0.08] px-1.5 text-[11px] text-sky-200 hover:bg-white/[0.08]">
+        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-sky-400/25 bg-accent-soft px-2 text-[11px] text-sky-100 hover:border-sky-400/45 aria-expanded:border-sky-400/60 active:scale-[.97]">
         <Sparkles size={12} aria-hidden />
         <span data-testid="ai-queue-state" data-phase={phase} className="whitespace-nowrap">
           <span className="hidden min-[1100px]:inline">AI · </span>{label}{!idle && progress && ` ${progress}`}
         </span>
       </button>
-      {open && <section id="ai-queue-controls" aria-label="AI 队列操作" className="absolute right-0 top-full z-[80] mt-2 w-64 space-y-2.5 rounded border border-white/15 bg-[#242429] p-3 text-[11px] text-zinc-300 shadow-xl">
-        <p className="font-medium text-zinc-100">AI 队列 · {label}</p>
+      {open && <section id="ai-queue-controls" aria-label="AI 队列操作" className="absolute right-0 top-full z-[80] mt-2 w-72 origin-top-right animate-pop-in space-y-2.5 rounded-card bg-ink-3 p-3.5 text-[12px] leading-relaxed text-fg-muted shadow-float">
+        <p className="text-[13px] font-semibold text-zinc-100">AI 队列 · {label}</p>
         {queueRoot && <p className="truncate" title={queueRoot.display_path}>任务库：{queueRoot.display_path}</p>}
         {!!queue?.total && <p>完成 {queue.completed} / {queue.total} · 待处理 {queue.pending}</p>}
         {phase === "editor_pause" && <p>剪辑避让解除后，批处理自动继续。</p>}

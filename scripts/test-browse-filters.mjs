@@ -3,7 +3,7 @@
 // 输出：默认值、落盘、重置、计数、单位和查询序列化断言。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { semanticSort } from '../src/ai/searchRules.mjs';
+import { makeLocalSearchRequest, makeSemanticSearchRequest, semanticSort } from '../src/ai/searchRules.mjs';
 import { BROWSE_PREFERENCES_KEY, DEFAULT_BROWSE_PREFERENCES, SORT_LABELS,
   readBrowsePreferences, writeBrowsePreferences } from '../src/lib/browsePreferences.ts';
 import { BROWSE_FILTER_DEBOUNCE_MS, changeDurationUnit, countBrowseFilters, defaultBrowseFilters,
@@ -35,15 +35,37 @@ test('sort, list and three visibility switches survive a fresh read', () => {
 
 test('clip filters bind exact values and count choices, including zero stars', () => {
   const filters = { ...defaultBrowseFilters(), kinds: ['video', 'audio'], rights: ['unfilled', 'missing_certificate'],
+    copyright: [null, 'copyrighted', 'copyright_free'],
     ratings: [5, 0], duration: { min: '0', max: '1.5', unit: 'minutes' }, imported: 'last7d',
     untagged: true, hasNote: true };
   assert.equal(BROWSE_FILTER_DEBOUNCE_MS, 150);
-  assert.equal(countBrowseFilters(filters), 10);
+  assert.equal(countBrowseFilters(filters), 13);
   assert.deepEqual(serializeBrowseFilters(filters), {
     media_kinds: ['audio', 'video'], rights_badges: ['missing_certificate', 'unfilled'], ratings: [0, 5],
+    copyright_statuses: ['copyright_free', 'copyrighted', null],
     duration_min_secs: 0, duration_max_secs: 90, imported_within: 'last7d', untagged: true, has_note: true,
   });
   assert.deepEqual(toggleChoice(toggleChoice([0], 5, true), 0, false), [5]);
+});
+
+test('unmarked is a selected value, not the absence of a copyright filter', () => {
+  const filters = defaultBrowseFilters();
+  assert.equal(serializeBrowseFilters(filters).copyright_statuses, null);
+  filters.copyright = toggleChoice(filters.copyright, null, true);
+  assert.deepEqual(serializeBrowseFilters(filters).copyright_statuses, [null]);
+  assert.equal(countBrowseFilters(filters), 1);
+  assert.deepEqual(toggleChoice(filters.copyright, null, false), []);
+});
+
+test('copyright status and authorization filters reach local and explicit semantic AI requests', () => {
+  const filters = { ...defaultBrowseFilters(), copyright: ['unknown_pending', null], rights: ['pixabay_certified'] };
+  const query = { ...serializeBrowseFilters(filters), root_id: 'lib', media_type: null, offset: 0, limit: 32 };
+  const local = makeLocalSearchRequest(query, 'BGM', null, null);
+  const semantic = makeSemanticSearchRequest(semanticSort(query, false), 'BGM', null);
+  for (const request of [local, semantic]) {
+    assert.deepEqual(request.query.copyright_statuses, [null, 'unknown_pending']);
+    assert.deepEqual(request.query.rights_badges, ['pixabay_certified']);
+  }
 });
 
 test('filter reset clears all fields independently of persisted sorting', () => {
@@ -52,6 +74,7 @@ test('filter reset clears all fields independently of persisted sorting', () => 
   writeBrowsePreferences(storage, prefs);
   const edited = defaultBrowseFilters();
   edited.kinds.push('video');
+  edited.copyright.push('copyright_free');
   edited.duration.max = '40';
   const reset = defaultBrowseFilters();
   assert.equal(countBrowseFilters(reset), 0);

@@ -19,6 +19,10 @@ use crate::{
     state::AppState,
 };
 
+#[path = "live_copyright_tests.rs"]
+mod copyright;
+use copyright::png;
+
 struct Library {
     state: AppState,
     root: PathBuf,
@@ -139,14 +143,6 @@ impl Library {
     }
 }
 
-fn png(path: &Path, width: u32, height: u32, seed: u8) {
-    image::RgbImage::from_fn(width, height, |x, y| {
-        image::Rgb([x.wrapping_mul(y) as u8, x as u8 ^ seed, y as u8])
-    })
-    .save_with_format(path, image::ImageFormat::Png)
-    .unwrap();
-}
-
 #[test]
 fn create_and_delete_are_visible_and_duplicate_notifications_are_noops() {
     let lib = Library::new();
@@ -187,9 +183,8 @@ fn same_path_replacement_keeps_edits_and_refreshes_derived_metadata() {
     let id = lib.add("clip.png", 8, 4, 20);
     let before = lib.enrich(&id);
     let edits = lib.save_edits(&id);
-    let old_fingerprint = lib.row(&id).fingerprint;
+    let old = lib.row(&id);
     let path = lib.root.join("clip.png");
-    let old_size = fs::metadata(&path).unwrap().len();
     let staging = lib.root.join("clip.png.part");
     png(&staging, 47, 23, 90);
     fs::rename(&staging, &path).unwrap();
@@ -208,11 +203,11 @@ fn same_path_replacement_keeps_edits_and_refreshes_derived_metadata() {
         .resolve_asset_path(&id, &lib.state.data_dir)
         .unwrap();
     let size = fs::metadata(&path).unwrap().len();
-    assert_ne!(size, old_size);
+    assert_ne!(size, old.stamp.size as u64);
     assert_eq!(resolved.size_bytes, size.to_string());
     assert!(Path::new(&resolved.thumb_abs_path.unwrap()).is_file());
     let fingerprint = lib.row(&id).fingerprint;
-    assert_ne!(fingerprint, old_fingerprint);
+    assert_ne!(fingerprint, old.fingerprint);
     assert_eq!(fingerprint, fast_fingerprint(&path).unwrap());
     lib.assert_edits(&id, edits);
     assert_eq!(lib.rows().len(), 1);
@@ -232,7 +227,9 @@ fn app_move_and_trash_already_committed_are_not_reapplied() {
         false,
     )
     .unwrap();
-    let [receipt] = receipts.as_slice() else { panic!("expected one move receipt") };
+    let [receipt] = receipts.as_slice() else {
+        panic!("expected one move receipt")
+    };
     assert_eq!(receipt.asset_id, id);
     let moved = "organized/clip.png";
     for _ in 0..2 {

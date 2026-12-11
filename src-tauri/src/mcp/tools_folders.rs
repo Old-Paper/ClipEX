@@ -1,11 +1,13 @@
 // 职责：规划在线库目录操作与重命名索引快照。
 // 输入：受控目录请求、在线根及单写者事务。
 // 输出：无副作用预览、可重放的目录和索引前后态。
+#[path = "tools_folders_archive.rs"]
+mod archive;
 #[path = "tools_folders_disk.rs"]
 mod disk;
 pub(super) use disk::{apply_change as apply, Applied};
 
-use std::{fs, path::Path};
+use std::path::Path;
 
 use rusqlite::{params, Transaction};
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::{
     engine::invalid_args,
+    tool_error::ToolError,
     undo::{Change, Plan},
 };
 use crate::{
@@ -38,6 +41,8 @@ enum Input {
     RemoveEmpty {
         root_id: String,
         relative_path: String,
+        #[serde(default)]
+        ignore_sidecar_files: bool,
     },
 }
 
@@ -57,6 +62,7 @@ enum Operation {
         rows: Vec<Indexed>,
     },
     RemoveEmpty(String),
+    ArchiveSidecars(archive::Archive),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +73,7 @@ struct Indexed {
 }
 
 pub(super) fn move_dirs(root: &PinnedDir, dirs: &[String], reverse: bool) -> Result<(), IpcError> {
-    disk::apply(root, &Operation::Create(dirs.to_vec()), reverse)
+    disk::change_created(root, dirs, reverse)
 }
 
 pub(super) fn move_dirs_at(
@@ -75,7 +81,7 @@ pub(super) fn move_dirs_at(
     dirs: &[String],
     after: bool,
 ) -> Result<bool, IpcError> {
-    disk::matches(root, &Operation::Create(dirs.to_vec()), after)
+    disk::created_at(root, dirs, after)
 }
 
 fn valid(path: &str) -> Result<(), IpcError> {
@@ -118,7 +124,7 @@ pub(super) fn plan(
     data: &Path,
     args: Value,
     online: &[String],
-) -> Result<Plan, IpcError> {
+) -> Result<Plan, ToolError> {
     let input: Input = serde_json::from_value(args).map_err(|_| invalid_args())?;
     let (root_id, rel) = match &input {
         Input::Create {
@@ -133,6 +139,7 @@ pub(super) fn plan(
         | Input::RemoveEmpty {
             root_id,
             relative_path,
+            ..
         } => (root_id, relative_path),
     };
     valid(rel)?;
@@ -146,7 +153,7 @@ pub(super) fn plan(
             let mut paths = Vec::new();
             for leaf in relative_path.split('/') {
                 if is_ignored_path(&pinned.path.join(join(&current, leaf)), true) {
-                    return Err(invalid_args());
+                    return Err(invalid_args().into());
                 }
                 if paths.is_empty() && present(&parent.path.join(leaf))? {
                     parent.child(leaf, false)?;
@@ -171,7 +178,7 @@ pub(super) fn plan(
             let (parent, _) = disk::split(&from);
             let to = join(parent, new_name);
             if from == to || is_ignored_path(&pinned.path.join(&to), true) {
-                return Err(invalid_args());
+                return Err(invalid_args().into());
             }
             drop(source);
             disk::rename_ready(&pinned, &from, &to)?;
@@ -180,18 +187,13 @@ pub(super) fn plan(
             (Operation::Rename { from, to, rows }, preview)
         }
         Input::RemoveEmpty {
-            ref relative_path, ..
+            ref relative_path,
+            ignore_sidecar_files,
+            ..
         } => {
             let mut dir = pinned.clone();
             dir.descend(relative_path)?;
-            if fs::read_dir(&dir.path)?.next().is_some() {
-                return Err(IpcError::new(
-                    "mcp_folder_not_empty",
-                    "只允许移除不含任何子项的空目录。",
-                ));
-            }
-            let preview = json!({"op":"remove_empty","relative_path":dir.rel});
-            (Operation::RemoveEmpty(dir.rel), preview)
+            archive::plan(tx, root_id, &dir, ignore_sidecar_files)?
         }
     };
     let affected_count = match &op {
@@ -259,7 +261,7 @@ pub(super) fn is_at(
     online: &[String],
 ) -> Result<bool, IpcError> {
     let root = root(tx, data, &change.root_id, online)?;
-    disk::matches(&root, &change.op, after).and_then(|matches| {
+    disk::matches(tx, &root, change, after).and_then(|matches| {
         if !matches {
             return Ok(false);
         }

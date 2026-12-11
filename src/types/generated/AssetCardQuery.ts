@@ -3,8 +3,9 @@ import type { AssetSortDir } from "./AssetSortDir";
 import type { AssetSortField } from "./AssetSortField";
 import type { CardMediaKind } from "./CardMediaKind";
 import type { CardRightsFilter } from "./CardRightsFilter";
+import type { CopyrightStatus } from "./CopyrightStatus";
 import type { ImportedWithin } from "./ImportedWithin";
 import type { LabColor } from "./LabColor";
 import type { MediaType } from "./MediaType";
 
-export type AssetCardQuery = { root_id: string | null, media_type: MediaType | null, folder_rel_path?: string | null, include_subfolders?: boolean, search_text?: string | null, tag_prefix?: string | null, min_rating?: number | null, color_lab?: LabColor | null, color_tolerance?: number | null, only_with_notes?: boolean | null, sort_field?: AssetSortField | null, sort_dir?: AssetSortDir | null, media_kinds?: Array<CardMediaKind> | null, rights_badges?: Array<CardRightsFilter> | null, ratings?: Array<number> | null, duration_min_secs?: number | null, duration_max_secs?: number | null, imported_within?: ImportedWithin | null, untagged?: boolean | null, has_note?: boolean | null, offset: number, limit: number, };
+export type AssetCardQuery = { root_id: string | null, media_type: MediaType | null, folder_rel_path?: string | null, include_subfolders?: boolean, search_text?: string | null, tag_prefix?: string | null, min_rating?: number | null, color_lab?: LabColor | null, color_tolerance?: number | null, only_with_notes?: boolean | null, sort_field?: AssetSortField | null, sort_dir?: AssetSortDir | null, media_kinds?: Array<CardMediaKind> | null, rights_badges?: Array<CardRightsFilter> | null, copyright_statuses?: Array<CopyrightStatus | null> | null, ratings?: Array<number> | null, duration_min_secs?: number | null, duration_max_secs?: number | null, imported_within?: ImportedWithin | null, untagged?: boolean | null, has_note?: boolean | null, offset: number, limit: number, };

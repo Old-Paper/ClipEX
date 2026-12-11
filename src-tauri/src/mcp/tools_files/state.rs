@@ -27,6 +27,8 @@ pub(in crate::mcp) struct Item {
     pub(super) before: Snapshot,
     pub(super) after: Snapshot,
     pub(super) file: super::disk::Identity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) sidecars: Vec<super::sidecars::Sidecar>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -173,13 +175,16 @@ pub(super) fn insert_location_key(
     Ok(())
 }
 
-pub(super) fn target_free(tx: &Transaction<'_>, key: &str, id: &str) -> Result<(), IpcError> {
-    let exists: bool = tx.query_row(
+pub(super) fn target_indexed(tx: &Transaction<'_>, key: &str) -> rusqlite::Result<bool> {
+    tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM locations WHERE path_key=?1)",
         [key],
         |r| r.get(0),
-    )?;
-    if exists {
+    )
+}
+
+pub(super) fn target_free(tx: &Transaction<'_>, key: &str, id: &str) -> Result<(), IpcError> {
+    if target_indexed(tx, key)? {
         return Err(conflict(id));
     }
     Ok(())

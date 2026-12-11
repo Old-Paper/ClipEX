@@ -5,8 +5,12 @@ use std::{collections::HashSet, path::Path};
 
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::{note, online_roots, projection, specs, validate_relative};
+use super::{
+    fields::{Fields, DETAIL_FIELDS},
+    note, online_roots, projection, specs, validate_relative,
+};
 use crate::{
     db::{tags::read_tags, AppDb},
     folders::paths::PinnedDir,
@@ -15,7 +19,7 @@ use crate::{
     rights_rules::{EffectiveRightsBadge, CERTIFICATE_WHITESPACE},
 };
 
-pub(in crate::mcp) const DETAIL_LIMIT: usize = 50;
+pub(in crate::mcp) const DETAIL_LIMIT: usize = 500;
 
 const QUERY: &str = "SELECT l.root_id,l.rel_path,l.file_name,COALESCE(m.media_type,'other'),
     a.rating,n.body,m.duration_ms,m.width,m.height,m.video_codec,
@@ -32,11 +36,12 @@ const QUERY: &str = "SELECT l.root_id,l.rel_path,l.file_name,COALESCE(m.media_ty
 #[serde(deny_unknown_fields)]
 pub(super) struct Args {
     asset_ids: Vec<String>,
+    fields: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
 pub(super) struct Page {
-    items: Vec<Detail>,
+    items: Vec<Value>,
     missing: Vec<String>,
 }
 
@@ -75,11 +80,12 @@ struct Rights {
 }
 
 pub(super) fn get(db: &AppDb, data: &Path, args: Args) -> Result<Page, IpcError> {
+    let fields = Fields::new(args.fields, DETAIL_FIELDS)?;
     let mut ids = args.asset_ids;
     if !(1..=DETAIL_LIMIT).contains(&ids.len()) {
         return Err(IpcError::new(
             "mcp_detail_limit",
-            "asset_ids 必须包含 1 至 50 个素材 ID。",
+            format!("asset_ids 必须包含 1 至 {DETAIL_LIMIT} 个素材 ID。"),
         ));
     }
     for id in &ids {
@@ -93,7 +99,8 @@ pub(super) fn get(db: &AppDb, data: &Path, args: Args) -> Result<Page, IpcError>
         items: vec![],
         missing: vec![],
     };
-    db.read(|conn| {
+    let mut items = db.read(|conn| {
+        let mut items = Vec::new();
         let tx = conn.unchecked_transaction()?;
         {
             let mut stmt = tx.prepare_cached(QUERY)?;
@@ -101,7 +108,7 @@ pub(super) fn get(db: &AppDb, data: &Path, args: Args) -> Result<Page, IpcError>
             for id in ids {
                 let item = stmt
                     .query_row([id.as_str(), CERTIFICATE_WHITESPACE, &scope], |row| {
-                        read(row, &id)
+                        read(row, &id, &fields)
                     })
                     .optional()?;
                 let Some(mut item) = item.filter(|item| {
@@ -112,18 +119,28 @@ pub(super) fn get(db: &AppDb, data: &Path, args: Args) -> Result<Page, IpcError>
                     page.missing.push(id);
                     continue;
                 };
-                item.tags = read_tags(&tx, &id)?
-                    .into_iter()
-                    .map(|tag| note::redact_paths(&tag).into_owned())
-                    .collect();
-                page.items.push(item);
+                if fields.includes("tags") {
+                    item.tags = read_tags(&tx, &id)?
+                        .into_iter()
+                        .map(|tag| note::redact_paths(&tag).into_owned())
+                        .collect();
+                }
+                items.push(item);
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(items)
     })?;
+    if fields.includes("specs") {
+        enrich(data, &roots, &mut items);
+    }
+    page.items = fields.project(items)?;
+    Ok(page)
+}
+
+fn enrich(data: &Path, roots: &[crate::db::MediaRoot], items: &mut [Detail]) {
     if let Ok(cache) = PinnedDir::existing(&data.join("cache/media_preview")) {
-        for item in &mut page.items {
+        for item in items {
             if let Some(root) = roots.iter().find(|root| root.root_id == item.root_id) {
                 if let Some(specs) =
                     specs::cached(&cache, root, data, &item.asset_id, &item.relative_path)
@@ -133,10 +150,9 @@ pub(super) fn get(db: &AppDb, data: &Path, args: Args) -> Result<Page, IpcError>
             }
         }
     }
-    Ok(page)
 }
 
-fn read(row: &Row<'_>, id: &str) -> rusqlite::Result<Detail> {
+fn read(row: &Row<'_>, id: &str, fields: &Fields) -> rusqlite::Result<Detail> {
     let body = projection::text(row, 5)?;
     let facts = projection::rule_input(row, [13, 14, 17, 18])?;
     let ai = projection::safe_text(row.get(10)?, 64)
@@ -158,7 +174,11 @@ fn read(row: &Row<'_>, id: &str) -> rusqlite::Result<Detail> {
         tags: Vec::new(),
         has_note: !body.trim().is_empty(),
         note_summary: note::summary(body),
-        note_body: note::redact_paths(body).into_owned(),
+        note_body: if fields.includes("note_body") {
+            note::redact_paths(body).into_owned()
+        } else {
+            String::new()
+        },
         specs: specs::Summary {
             duration_ms: row.get(6)?,
             width: row.get(7)?,

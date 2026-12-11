@@ -1,7 +1,7 @@
 // 职责：将卡片查询选项转换为参数化谓词与白名单顺序。
 // 输入：共享查询 DTO 与分页 SQL 参数缓冲。
 // 输出：可组合的筛选及可重复的全序。
-use super::cards_query::Filters;
+use super::{cards_query::Filters, copyright_evidence::EFFECTIVE};
 use crate::models::{
     AssetCardQuery, AssetSortDir, AssetSortField, CardMediaKind, CardRightsFilter, ImportedWithin,
     IpcError,
@@ -36,6 +36,7 @@ pub(super) fn order(query: &AssetCardQuery) -> String {
 
 pub(super) fn needs_rights(query: &AssetCardQuery) -> bool {
     query.sort_field == Some(AssetSortField::RightsStatus)
+        || query.copyright_statuses.as_ref().is_some_and(|s| !s.is_empty())
         || query
             .rights_badges
             .as_ref()
@@ -53,6 +54,21 @@ pub(super) fn apply(filters: &mut Filters, query: &AssetCardQuery) -> Result<(),
                 CardMediaKind::Image => "image".to_owned(),
             }),
         );
+    }
+    if let Some(statuses) = query.copyright_statuses.as_deref().filter(|s| !s.is_empty()) {
+        let mut clauses = Vec::new();
+        // Bound parameter count by the preset set, even for repeated IPC values.
+        for status in crate::models::CopyrightStatus::ALL {
+            if statuses.contains(&Some(status)) {
+                let param = filters.bind(status.as_str().to_owned());
+                clauses.push(format!("({EFFECTIVE})=?{param}"));
+            }
+        }
+        if statuses.contains(&None) {
+            clauses.push(format!("({EFFECTIVE}) IS NULL"));
+        }
+        filters.add("m.media_type IN ('audio','video')".to_owned());
+        filters.add(format!("({})", clauses.join(" OR ")));
     }
     if let Some(ratings) = &query.ratings {
         for &rating in ratings {

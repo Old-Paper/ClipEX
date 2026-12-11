@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "clipex"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "crypto_secretbox",
@@ -449,6 +449,7 @@ dependencies = [
  "uuid",
  "webview2-com",
  "windows 0.62.2",
+ "windows-core 0.62.2",
  "windows-sys 0.61.2",
  "zeroize",
 ]

@@ -2,6 +2,7 @@
 // 输入：AppDb、可信本机库身份、快照 JSON、私有快照与冲突目录。
 // 输出：原子发布的 JSON、合并统计或包含失败原因的错误。
 mod conflicts;
+mod copyright_badge;
 mod json;
 mod portable;
 mod record;
@@ -156,26 +157,42 @@ fn apply_snapshot(
         let local = sync_meta::read_record(&tx, remote.kind(), &remote.row.asset_id)?
             .map(Record::from_local)
             .transpose()?;
-        if let Some(local) = local {
+        let mut applied = false;
+        if let Some(local) = &local {
             let ordering = remote.key().cmp(&local.key());
             if ordering != Ordering::Equal && remote.hash != local.hash {
                 let loser = if ordering == Ordering::Greater {
-                    &local
+                    local
                 } else {
                     remote
                 };
                 conflicts::archive(dir, library, loser)?;
                 counts.conflicts += 1;
             }
-            if ordering != Ordering::Greater {
-                counts.unchanged += 1;
-                continue;
+            if ordering == Ordering::Greater {
+                sync_meta::write_record(&tx, &stored_winner(remote, local)?)?;
+                applied = true;
             }
-            sync_meta::write_record(&tx, &stored_winner(remote, &local)?)?;
         } else {
             sync_meta::write_record(&tx, &remote.row)?;
+            applied = true;
         }
-        counts.applied += 1;
+        if let Some(badge) = &remote.badge {
+            if badge.wins(local.as_ref().and_then(|record| record.badge.as_ref())) {
+                sync_meta::apply_copyright_status(
+                    &tx,
+                    &remote.row.asset_id,
+                    badge.status,
+                    &serde_json::to_string(&badge.raw)?,
+                )?;
+                applied = true;
+            }
+        }
+        if applied {
+            counts.applied += 1;
+        } else {
+            counts.unchanged += 1;
+        }
     }
     for row in rights {
         db_rights::apply_lww(&tx, row)?;
@@ -187,6 +204,9 @@ fn apply_snapshot(
 fn stored_winner(remote: &Record, local: &Record) -> Result<SyncRow, MergeError> {
     let mut winner = remote.row.clone();
     let mut extra = portable::retain_local(&local.row.extra_json, &winner.extra_json)?;
+    if let Some(badge) = &local.badge {
+        extra.insert(copyright_badge::KEY.into(), badge.raw.clone());
+    }
     if let (Data::Note(incoming), Data::Note(previous), Some(revision)) =
         (&winner.data, &local.row.data, local.note_revision)
     {

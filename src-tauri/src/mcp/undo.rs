@@ -36,9 +36,14 @@ impl Change {
     pub(super) fn roots(&self, tx: &Transaction<'_>) -> Result<Vec<String>, IpcError> {
         use std::collections::BTreeSet;
         let roots: BTreeSet<_> = match self {
-            Self::Tags(change) => change.assets.iter()
+            Self::Tags(change) => change
+                .assets
+                .iter()
                 .map(|asset| tools_rights::asset_roots(tx, &asset.id))
-                .collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect(),
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect(),
             Self::Files(change) => change.items.iter().map(|item| item.root.clone()).collect(),
             Self::Rights(change) => change.0.iter().map(|item| item.root.clone()).collect(),
             Self::Folders(change) => std::iter::once(change.root_id.clone()).collect(),
@@ -67,7 +72,7 @@ impl Change {
         reverse: bool,
         online: &[String],
         device: &str,
-    ) -> Result<Option<Applied>, IpcError> {
+    ) -> Result<Option<Applied>, super::tool_error::ToolError> {
         match self {
             Self::Tags(change) => {
                 tools_tags::apply(tx, change, reverse, online)?;
@@ -87,25 +92,10 @@ impl Change {
     }
 }
 
-pub(super) enum Applied {
-    Files(tools_files::AppliedFiles),
-    Folders(tools_folders::Applied),
-}
+#[path = "undo_applied.rs"]
+mod applied;
 
-impl Applied {
-    pub(super) fn rollback(self) -> Result<(), IpcError> {
-        match self {
-            Self::Files(files) => files.rollback(),
-            Self::Folders(folders) => folders.rollback(),
-        }
-    }
-
-    pub(super) fn commit(self) {
-        if let Self::Files(files) = self {
-            files.commit();
-        }
-    }
-}
+use applied::Applied;
 
 const FILE: &str = "mcp_undo.json";
 const RETAINED: usize = 20;
@@ -213,13 +203,18 @@ impl Journal {
         online: &[String],
         id: &str,
     ) -> Result<McpBatchSummary, IpcError> {
+        self.check_no_pending()?;
+        Ok(self.checked_undo(tx, data, online, id)?.view)
+    }
+
+    pub(super) fn check_no_pending(&self) -> Result<(), IpcError> {
         if self.pending.is_some() {
             return Err(IpcError::new(
                 "mcp_recovery_pending",
                 "请先完成上次整理恢复。",
             ));
         }
-        Ok(self.checked_undo(tx, data, online, id)?.view)
+        Ok(())
     }
 
     pub(super) fn checked_undo(

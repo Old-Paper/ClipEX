@@ -124,6 +124,7 @@ fn main() {
         "portal_clear_directory_memory",
         "portal_set_default_directory",
         "edit_assets_recorded",
+        "set_asset_copyright_statuses",
         "replay_asset_edits",
         "move_assets_recorded",
         "replay_asset_moves",

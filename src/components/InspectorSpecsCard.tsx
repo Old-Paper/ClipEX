@@ -27,34 +27,30 @@ export function InspectorSpecsCard({ card, indexedSize, indexedCodec, reloadToke
   reloadToken: number;
   scopeEpoch: number;
   readScope: ScopeReader;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const { state, specs, code } = useAssetMediaSpecs(card.asset_id, reloadToken, scopeEpoch, readScope);
   const kind = specs && specs.kind !== "other" ? specs.kind : card.media_type ?? "other";
   const ext = card.ext || (/\.([^./\\]+)$/.exec(card.file_name ?? "")?.[1] ?? "");
   const alert = code && Object.prototype.hasOwnProperty.call(MEDIA_ERRORS, code) ? MEDIA_ERRORS[code] : null;
   return (
-    <section data-testid="inspector-specs" data-state={state} aria-label="素材规格" className="mt-1.5 space-y-2">
-      <dl className="grid gap-1 text-[11px]">
+    <section data-testid="inspector-specs" data-state={state} aria-label="素材规格" className="mt-3 space-y-2 border-t border-line pt-3">
+      {children}
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
+        <h4 className="text-[11px] font-medium tracking-wide text-fg-faint">{MEDIA_LABEL[kind === "psd" || kind === "exr" ? "image" : kind]}规格</h4>
+        {kind === "audio" && specs?.kind === "audio" && <AudioQuality specs={specs} />}
+      </div>
+      {alert && <p role="status" className="rounded-ctl bg-amber-400/[0.06] px-2 py-1 text-[11px] text-amber-300/90">{alert}</p>}
+      <dl className="grid gap-y-1 text-[11px] leading-[1.45]">
         <Field spec="file-size" label="大小" value={formatFileSize(specs?.fileSize ?? indexedSize ?? card.size_bytes)} />
         <Field spec="modified" label="修改时间" value={modified(specs?.modifiedAtMs)} />
+        <Field spec="format" label="格式" value={ext.toUpperCase() || (specs?.kind === "image" ? specs.format : null)} />
+        {kind === "audio" && <AudioFields specs={specs?.kind === "audio" ? specs : null} fallbackDuration={card.duration_ms} />}
+        {kind === "video" && <VideoFields specs={specs?.kind === "video" ? specs : null} card={card} indexedCodec={indexedCodec} />}
+        {(kind === "image" || kind === "psd" || kind === "exr") && (
+          <ImageFields specs={specs?.kind === "image" || specs?.kind === "psd" || specs?.kind === "exr" ? specs : null} card={card} />
+        )}
       </dl>
-      {children}
-      {alert && <p role="status" className="text-[11px] text-amber-300/85">{alert}</p>}
-      <div className="rounded-md border border-white/[0.08] bg-black/10 px-2.5 py-2">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
-          <h4 className="text-[11px] font-medium text-zinc-300">{MEDIA_LABEL[kind === "psd" || kind === "exr" ? "image" : kind]}规格</h4>
-          {kind === "audio" && specs?.kind === "audio" && <AudioQuality specs={specs} />}
-        </div>
-        <dl className="grid gap-1 text-[11px]">
-          <Field spec="format" label="格式" value={ext.toUpperCase() || (specs?.kind === "image" ? specs.format : null)} />
-          {kind === "audio" && <AudioFields specs={specs?.kind === "audio" ? specs : null} fallbackDuration={card.duration_ms} />}
-          {kind === "video" && <VideoFields specs={specs?.kind === "video" ? specs : null} card={card} indexedCodec={indexedCodec} />}
-          {(kind === "image" || kind === "psd" || kind === "exr") && (
-            <ImageFields specs={specs?.kind === "image" || specs?.kind === "psd" || specs?.kind === "exr" ? specs : null} card={card} />
-          )}
-        </dl>
-      </div>
     </section>
   );
 }
@@ -71,7 +67,7 @@ function AudioQuality({ specs }: { specs: Audio }) {
     : rate >= 128_000 ? "标准" : "低码率 <128k";
   if (!label) return null;
   return (
-    <span data-testid="audio-quality" className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] text-sky-200">
+    <span data-testid="audio-quality" className="rounded-full border border-sky-400/25 bg-accent-soft px-1.5 py-px text-[10px] font-medium text-sky-200">
       {label}
     </span>
   );
@@ -127,9 +123,9 @@ function ImageFields({ specs, card }: { specs: Still | null; card: AssetCardView
 
 function Field({ spec, label, value }: { spec: string; label: string; value?: string | null }) {
   return (
-    <div data-spec={spec} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2">
-      <dt className="text-zinc-400">{label}</dt>
-      <dd className="selectable-text break-words text-zinc-200 tabular-nums">{value || EMPTY}</dd>
+    <div data-spec={spec} className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-baseline gap-2">
+      <dt className="text-fg-faint">{label}</dt>
+      <dd className={`selectable-text break-words tabular-nums ${value ? "text-zinc-200" : "text-fg-faint"}`}>{value || EMPTY}</dd>
     </div>
   );
 }

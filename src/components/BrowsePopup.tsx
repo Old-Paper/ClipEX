@@ -1,12 +1,13 @@
 // 职责：为排序、筛选和视图控件提供定位、边界与统一关闭行为。
 // 输入：触发器标签、弹层内容及可选键盘焦点管理。
 // 输出：视口内的弹层、外部点击关闭与 Esc 焦点归还。
+import { ChevronDown } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-export const POPUP_BUTTON = "flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-white/10 px-2 text-[11px] text-zinc-200 hover:bg-white/10 aria-expanded:bg-white/10";
+export const POPUP_BUTTON = "flex h-7 min-w-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl px-2 text-[12px] text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100 active:scale-[.97] aria-expanded:bg-accent-soft aria-expanded:text-sky-100";
 
-export function BrowsePopup({ label, children, name, menu = false }: {
-  label: ReactNode; children: (close: () => void) => ReactNode; name: string; menu?: boolean;
+export function BrowsePopup({ label, children, name, menu = false, testId, caret = true }: {
+  label: ReactNode; children: (close: () => void) => ReactNode; name: string; menu?: boolean; testId?: string; caret?: boolean;
 }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);
@@ -52,17 +53,19 @@ export function BrowsePopup({ label, children, name, menu = false }: {
       close();
     }
   }}>
-    <button ref={anchor} type="button" className={POPUP_BUTTON} title={name} aria-expanded={open}
+    <button ref={anchor} type="button" className={`${POPUP_BUTTON} group${caret ? " pr-1.5" : ""}`} title={name} data-testid={testId} aria-expanded={open}
       aria-controls={open ? id : undefined} aria-haspopup={menu ? "menu" : undefined}
       onClick={() => setOpen(!open)} onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
         if (menu && !open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
           event.preventDefault();
           event.stopPropagation();
           setOpen(true);
         }
-      }}>{label}</button>
-    {open && <div id={id} ref={panel} role={menu ? "menu" : "group"} aria-label={name}
-      className="fixed z-50 overflow-y-auto rounded-md border border-white/15 bg-[#242429] p-1.5 text-[12px] text-zinc-200 shadow-xl"
+      }}>{label}{caret && <ChevronDown size={12} aria-hidden="true"
+        className="-ml-0.5 text-fg-faint transition-transform duration-200 ease-out-quint group-hover:text-fg-muted group-aria-expanded:rotate-180 group-aria-expanded:text-sky-300" />}</button>
+    {open && <div id={id} ref={panel} data-browse-popup role={menu ? "menu" : "group"} aria-label={name}
+      className="fixed z-50 overflow-y-auto rounded-card bg-ink-3 p-1 text-[12px] text-zinc-200 shadow-float"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== anchor.current) setOpen(false);
       }}

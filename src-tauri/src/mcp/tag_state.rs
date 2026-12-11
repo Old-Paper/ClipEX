@@ -64,18 +64,7 @@ pub(super) fn bindings(tx: &Transaction<'_>, tag: &str) -> Result<BTreeSet<Strin
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub(super) fn read(tx: &Transaction<'_>, id: &str, online: &[String]) -> Result<State, IpcError> {
-    let mut locations =
-        tx.prepare_cached("SELECT root_id FROM locations WHERE asset_id=?1 AND missing=0")?;
-    let roots: Vec<String> = locations
-        .query_map([id], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    if !roots.iter().any(|root| online.contains(root)) {
-        return Err(IpcError::new(
-            "mcp_offline_asset",
-            format!("素材不在在线范围内：{id}"),
-        ));
-    }
+pub(super) fn read(tx: &Transaction<'_>, id: &str) -> Result<State, IpcError> {
     let mut query = tx.prepare_cached("SELECT tag FROM asset_tags WHERE asset_id=?1 LIMIT 2001")?;
     let tags: BTreeSet<String> = query
         .query_map([id], |row| row.get(0))?
